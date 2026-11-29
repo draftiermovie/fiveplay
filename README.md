@@ -155,6 +155,8 @@ The original Platformer Kit models reference a shared `Textures/colormap.png`, w
 
 Settings has sliders for mouse sensitivity, field of view and audio volume (drag, click the rail, or use the arrow keys), and toggles for fullscreen (borderless), shadows and the FPS counter, plus crosshair and 1080p/1440p/4K window size. Everything is saved. Settings is also reachable from the pause menu without leaving the match; Back or Escape returns to the pause menu. The FPS counter (top right, on by default) shows the smoothed frame rate and frame time: green at 60+ FPS, amber at 30+, red below. The selected resolution is requested from the window manager; desktop limits may affect its actual size. PLAY starts a five-minute match. Health regenerates after five seconds without damage. Bots respawn after three seconds; the player redeploys from the spectator screen after three seconds.
 
+Each arena has signs with callouts such as North Underpass, West Cargo and South Upper Deck. The kill-cam and spectator HUD use those same names for the combatant you’re watching.
+
 ## Source map
 
 - `game.rs`: session state, settings, pause and cursor capture.

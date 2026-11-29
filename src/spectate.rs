@@ -25,6 +25,8 @@ pub struct Spectate {
     /// Combatant being followed after the kill-cam.
     pub focus: Option<usize>,
     pub focus_hp: f32,
+    /// The current camera target’s location, measured at their feet.
+    pub location: Option<&'static str>,
     /// Pending target switch from the on-screen buttons (-1 / +1).
     pub cycle: i32,
 }
@@ -118,7 +120,9 @@ pub fn camera(
 
     if spec.kill_cam() {
         // Turn towards the killer and zoom in on them.
-        if let Some((_, tr)) = spec.killer.and_then(find) {
+        let killer = spec.killer.and_then(find);
+        spec.location = killer.and_then(|(_, tr)| crate::callouts::at(session.map, tr.translation));
+        if let Some((_, tr)) = killer {
             let target = tr.translation + Vec3::Y * 1.3;
             if target.distance(cam.translation) > 0.5 {
                 let look = cam.looking_at(target, Vec3::Y).rotation;
@@ -162,7 +166,9 @@ pub fn camera(
         (None, _) => Some(candidates[0]),
     };
 
-    if let Some((bot, tr)) = spec.focus.and_then(find) {
+    let target = spec.focus.and_then(find);
+    spec.location = target.and_then(|(_, tr)| crate::callouts::at(session.map, tr.translation));
+    if let Some((bot, tr)) = target {
         spec.focus_hp = bot.health;
         // Chase camera: behind and above the shoulder, looking past them.
         let rotation = Quat::from_rotation_y(bot.yaw);
