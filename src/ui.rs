@@ -146,6 +146,7 @@ pub struct UiAssets {
     pub bar_fill: Handle<Image>,
     pub banner: Handle<Image>,
     pub hexagon: Handle<Image>,
+    pub player_preview: Handle<Image>,
     /// Vote card images.
     pub map_sector05: Handle<Image>,
     pub map_skyreach: Handle<Image>,
@@ -167,6 +168,7 @@ impl UiAssets {
             &self.bar_fill,
             &self.banner,
             &self.hexagon,
+            &self.player_preview,
             &self.map_sector05,
             &self.map_skyreach,
             &self.map_foundry,
@@ -562,11 +564,50 @@ fn menu_screen(
                 });
             }
             Screen::Loadout => {
-                column_panel(p, &ui.panel_blue, 32., 38., |p| {
-                    for (i, weapon) in WEAPONS.iter().enumerate() {
-                        weapon_button(p, ui, weapon.name, i == arsenal.selected, Action::Weapon(i));
-                    }
-                    button(p, ui, "BACK", Action::Back);
+                p.spawn(Node {
+                    column_gap: px(16),
+                    row_gap: px(16),
+                    flex_wrap: FlexWrap::Wrap,
+                    align_items: AlignItems::Start,
+                    ..default()
+                })
+                .with_children(|row| {
+                    column_panel(row, &ui.panel_blue, 32., 38., |p| {
+                        for (i, weapon) in WEAPONS.iter().enumerate() {
+                            weapon_button(
+                                p,
+                                ui,
+                                weapon.name,
+                                i == arsenal.selected,
+                                Action::Weapon(i),
+                            );
+                        }
+                        button(p, ui, "BACK", Action::Back);
+                    });
+                    row.spawn(panel(
+                        &ui.panel_dark,
+                        20.,
+                        Color::WHITE,
+                        Node {
+                            width: px(246),
+                            max_width: percent(100),
+                            padding: UiRect::all(px(12)),
+                            flex_direction: FlexDirection::Column,
+                            row_gap: px(8),
+                            ..default()
+                        },
+                    ))
+                    .with_children(|preview| {
+                        text(preview, "SENTINEL / PLAYER MODEL", 14., SKY);
+                        preview.spawn((
+                            ImageNode::new(ui.player_preview.clone()),
+                            Node {
+                                width: percent(100),
+                                aspect_ratio: Some(320. / 366.),
+                                ..default()
+                            },
+                        ));
+                    });
                 });
             }
             Screen::Settings => {
@@ -1091,6 +1132,7 @@ pub fn setup(mut commands: Commands, assets: Res<AssetServer>) {
         bar_fill: assets.load("ui/adventure/bar_fill.png"),
         banner: assets.load("ui/adventure/banner.png"),
         hexagon: assets.load("ui/adventure/hexagon.png"),
+        player_preview: assets.load("ui/sentinel-preview.png"),
         map_sector05: assets.load("ui/maps/sector05.png"),
         map_skyreach: assets.load("ui/maps/skyreach.png"),
         map_foundry: assets.load("ui/maps/foundry.png"),

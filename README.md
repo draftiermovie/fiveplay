@@ -9,7 +9,7 @@ A Windows-first Rust FPS project using Bevy 0.20.1 and Avian3D 0.8.0.
 3. **Presentation** — unique authored weapon meshes, rigged reload and firing animation, spatial audio, final music, centered loading branding and fades, scalable menu layouts, settings persistence and key rebinding.
 4. **Performance and multiplayer** — profile 1080p/1440p/4K on named hardware, quality presets and frame-time instrumentation; authoritative server, prediction, reconciliation, lag compensation and anti-cheat boundaries.
 
-This is a staged foundation, not a finished commercial shooter. Online play uses a small dedicated server (see Multiplayer); there are no accounts. Character models are procedural (built from primitives) rather than authored, rigged meshes. Crouching and sliding lower the collision capsule. Try the low passages in Sector 05. Release crouch to stand when there is enough overhead clearance. No 60 FPS claim is made before hardware profiling.
+This is a staged foundation, not a finished commercial shooter. Online play uses a small dedicated server (see Multiplayer); there are no accounts. The Sentinel is an animated Kenney character used for remote players and offline bots. The Loadout screen shows a preview. Crouching and sliding lower the collision capsule. Try the low passages in Sector 05. Release crouch to stand when there is enough overhead clearance. No 60 FPS claim is made before hardware profiling.
 
 ## Run
 
@@ -49,6 +49,10 @@ bash tools/build-linux.sh
 ```
 
 The script installs the system libraries Bevy needs (apt, dnf, pacman or zypper; it asks for your sudo password), installs or updates Rust 1.97.1+ through rustup, compiles a release build and packages it with its assets in `dist/fiveplay`. That folder is self-contained and can be copied anywhere. The first compile takes roughly 20–40 minutes. Settings and stats are saved to `~/.local/share/fiveplay/save.cfg`.
+
+## Model credits
+
+The Sentinel is adapted from Kenney’s [Blocky Characters](https://kenney.nl/assets/blocky-characters) with a FivePlay aiming pose. Sector 05 and Skyreach use Kenney’s [Space Kit](https://kenney.nl/assets/space-kit), [Prototype Kit](https://kenney.nl/assets/prototype-kit), [Platformer Kit](https://kenney.nl/assets/platformer-kit) and [Nature Kit](https://kenney.nl/assets/nature-kit). These models are CC0 and are bundled with the game. The GLB conversions came from the [TGE Assets mirror](https://github.com/Hidencod/tge-assets).
 
 ## Controls
 
@@ -137,13 +141,13 @@ Shots are tested against hit areas matching the model: head (2.5× damage, heads
 
 Each match's map is chosen in the pre-match vote.
 
-- **Sector 05**: the original enclosed concrete arena with pillar rows and central cover.
-- **Skyreach**: an open grass arena built from the Kenney Platformer Kit models in `assets/models/`: a two-step central hill, low and high walls for cover, two-step sniper perches on the flanks, and patrol drones circling overhead.
+- **Sector 05**: the original enclosed concrete arena with pillar rows and central cover. Kenney station panels, deck plates and cargo models dress the arena.
+- **Skyreach**: an open grass arena with Kenney Platformer and Nature Kit models, including a floating cliff rim and trees. A two-step central hill, cover, sniper perches and patrol drones fill the arena.
 - **Foundry**: a container yard at dusk. A raised furnace deck in the middle (the hill), a 2 m gantry along each end wall reached by a 1 m step at either end, shipping containers (one stacked two high) and concrete pillars that break up long sightlines, smokestacks beyond the walls and warm work lights. The layout is mirrored, so neither side has an advantage.
 
 The vote card images in `assets/ui/maps/` are captured from the menu camera: `FIVEPLAY_THUMBNAIL=foundry cargo run` saves `foundry-thumbnail.png` with the UI hidden and exits; scale it to 640x360.
 
-The kit models reference a shared `Textures/colormap.png`, which is not included. Without it every model gets a flat colour, and Bevy logs one `Path not found` error for the texture on startup. To use the original look, copy `Textures/colormap.png` from the Platformer Kit download into `assets/models/Textures/` and rebuild (assets are embedded at build time), or run with `FIVEPLAY_ASSETS=disk`.
+The original Platformer Kit models reference a shared `Textures/colormap.png`, which is not included. Without it those models use a flat colour, and Bevy logs one `Path not found` error for the texture on startup. To use the original look, copy `Textures/colormap.png` from the Platformer Kit download into `assets/models/Textures/` and rebuild (assets are embedded at build time), or run with `FIVEPLAY_ASSETS=disk`.
 
 Settings has sliders for mouse sensitivity, field of view and audio volume (drag, click the rail, or use the arrow keys), and toggles for fullscreen (borderless), shadows and the FPS counter, plus crosshair and 1080p/1440p/4K window size. Everything is saved. Settings is also reachable from the pause menu without leaving the match; Back or Escape returns to the pause menu. The FPS counter (top right, on by default) shows the smoothed frame rate and frame time: green at 60+ FPS, amber at 30+, red below. The selected resolution is requested from the window manager; desktop limits may affect its actual size. PLAY starts a five-minute match. Health regenerates after five seconds without damage. Bots respawn after three seconds; the player redeploys from the spectator screen after three seconds.
 
@@ -162,7 +166,7 @@ Settings has sliders for mouse sensitivity, field of view and audio volume (drag
 - `combat.rs`: bot state, soldier hit areas and effect cleanup.
 - `vote.rs`: the pre-match vote (options, bot votes, reveal) and the fade transition into the match.
 - `spectate.rs`: kill-cam and spectator camera while dead, redeploy countdown.
-- `soldier.rs`: the procedural soldier model, first-person arms, animation and colours.
+- `soldier.rs`: the Sentinel avatar, movement animation, first-person arms and team colours.
 - `ui.rs`: menus, HUD, FPS counter, loadout, settings and measured loading display.
 - `audio.rs`: generated shots and menu audio.
 - `net.rs`: online play: connecting, server snapshots driving the remote avatars, standings and the local player's health, death and respawn. The socket lives in a task on the background runtime and talks to the game through two small bounded channels.
