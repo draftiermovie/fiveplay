@@ -7,6 +7,9 @@ use crate::{
 use avian3d::prelude::*;
 use bevy::prelude::*;
 use fiveplay_net::arena::{Paint, foundry_blocks as shared_foundry_blocks};
+
+mod callout_signs;
+
 /// Build steps on the loading screen: arena, bots, settle.
 pub const STAGES: usize = 3;
 #[derive(Resource, Default)]
@@ -645,6 +648,8 @@ pub fn switch_map(
     palette: Res<Palette>,
     mut meshes: ResMut<Assets<Mesh>>,
     pieces: Query<Entity, With<MapPiece>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    mut images: ResMut<Assets<Image>>,
     mut clear: ResMut<ClearColor>,
     mut sun: Single<&mut DirectionalLight, With<Sun>>,
 ) {
@@ -691,6 +696,14 @@ pub fn switch_map(
             });
         }
     }
+    callout_signs::spawn(
+        &mut commands,
+        session.map,
+        &mut meshes,
+        &mut materials,
+        &mut images,
+        &palette.metal,
+    );
     loaded.0 = Some(session.map);
 }
 pub fn build(

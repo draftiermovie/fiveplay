@@ -999,6 +999,7 @@ fn death_hud(root: &mut ChildSpawnerCommands, ui: &UiAssets, title: &str) {
     .with_children(|p| {
         column_panel(p, &ui.panel_dark, 18., 22., |p| {
             label(p, "", 15., Color::WHITE, 8);
+            label(p, "", 14., SKY, 13);
             p.spawn(Node {
                 width: percent(100),
                 flex_direction: FlexDirection::Row,
@@ -1290,6 +1291,9 @@ pub fn refresh(
                 9 => spectate.redeploy_line(&settings, &pad),
                 11 => vote.status(&pad),
                 12 => net.status.clone(),
+                13 => spectate
+                    .location
+                    .map_or_else(String::new, |name| format!("AT  {name}")),
                 10 => {
                     if pad.active {
                         pad.style.help()

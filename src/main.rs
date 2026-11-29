@@ -3,6 +3,7 @@
 mod ai;
 mod audio;
 mod background;
+mod callouts;
 mod combat;
 mod controls;
 mod embedded;
