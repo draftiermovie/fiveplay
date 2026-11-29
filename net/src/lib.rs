@@ -798,6 +798,25 @@ mod tests {
                 assert!(spots.contains(&[-s[0], -s[1]]), "{s:?} has no mirror");
             }
         }
+        // Every box stands on open floor: clear of all cover on its map
+        // (by a box's half width plus a little room to walk up to it).
+        for map in [MAP_SECTOR05, MAP_SKYREACH, MAP_FOUNDRY] {
+            for i in 0..SUPPLY_COUNT {
+                let [x, z] = supply_spot(map, i);
+                for (centre, size) in arena::spawn_cover(map) {
+                    let top = centre[1] + size[1] * 0.5;
+                    if top < 0.1 {
+                        continue; // floor slabs and stripes
+                    }
+                    let inside = (x - centre[0]).abs() < size[0] * 0.5 + 0.6
+                        && (z - centre[2]).abs() < size[2] * 0.5 + 0.6;
+                    assert!(
+                        !inside,
+                        "map {map} box {i} at {x},{z} is in {centre:?} {size:?}"
+                    );
+                }
+            }
+        }
         assert_eq!(supply_kind(0), SUPPLY_HEALTH);
         assert_eq!(supply_kind(1), SUPPLY_HEALTH);
         assert!((2..SUPPLY_COUNT).all(|i| supply_kind(i) == SUPPLY_AMMO));

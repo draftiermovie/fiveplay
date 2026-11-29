@@ -195,6 +195,10 @@ jobs:
     permissions:
       contents: write
     steps:
+      # Full history and tags, for the release notes.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/download-artifact@v4
         with:
           path: dist
@@ -206,8 +210,12 @@ jobs:
           TAG: ${{ inputs.release_tag || github.ref_name }}
         run: |
           ls -l dist
+          # What changed since the previous release, from the commit messages,
+          # and which file to download.
+          bash tools/release-notes.sh "$TAG" "${{ github.repository }}" > notes.md
+          cat notes.md
           gh release create "$TAG" dist/* \
             --repo "${{ github.repository }}" \
             --target "${{ github.sha }}" \
-            --title "$TAG" \
-            --generate-notes
+            --title "FivePlay $TAG" \
+            --notes-file notes.md

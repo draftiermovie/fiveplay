@@ -83,6 +83,8 @@ pub enum Action {
     EditServer,
     /// Start or finish typing the name other players see online.
     EditName,
+    /// Install (or open the page of) the newer release on offer.
+    Update,
 }
 #[derive(Resource)]
 pub struct UiState(pub Screen);
@@ -471,6 +473,7 @@ fn menu_screen(
     pad: &crate::gamepad::Pad,
     vote: &crate::vote::Vote,
     net: &crate::net::Net,
+    updater: &crate::update::Updater,
 ) {
     let screen = session.screen;
     let title = screen_title(screen, session, board);
@@ -485,7 +488,7 @@ fn menu_screen(
                 banner_title(p, ui, &title);
                 text(
                     p,
-                    &format!("TACTICAL ARENA  /  {}", session.map.name()),
+                    &format!("TACTICAL ARENA  /  V{}", crate::update::VERSION),
                     13.,
                     BLUE,
                 );
@@ -530,6 +533,10 @@ fn menu_screen(
             Screen::Menu => {
                 column_panel(p, &ui.panel_blue, 32., 38., |p| {
                     text(p, "01 / READY TO DEPLOY", 13., SKY);
+                    if let Some(caption) = updater.button() {
+                        primary_button(p, ui, &caption, Action::Update);
+                        label(p, "", 12., SKY, 13);
+                    }
                     primary_button(p, ui, "PLAY", Action::Play);
                     let online = if net.failed {
                         "RETRY CONNECTION"
@@ -999,7 +1006,7 @@ fn death_hud(root: &mut ChildSpawnerCommands, ui: &UiAssets, title: &str) {
     .with_children(|p| {
         column_panel(p, &ui.panel_dark, 18., 22., |p| {
             label(p, "", 15., Color::WHITE, 8);
-            label(p, "", 14., SKY, 13);
+            label(p, "", 14., SKY, 14);
             p.spawn(Node {
                 width: percent(100),
                 flex_direction: FlexDirection::Row,
@@ -1178,7 +1185,7 @@ pub fn refresh(
     mut labels: Query<(&Label, &mut Text)>,
     mut bars: Query<&mut Node, With<LoadingBar>>,
     mut reticles: Query<(&mut ImageNode, &mut UiTransform), With<Crosshair>>,
-    (board, rebind, objective, spectate, pad, vote, net): (
+    (board, rebind, objective, spectate, pad, vote, net, updater): (
         Res<Scoreboard>,
         Res<Rebind>,
         Res<crate::objective::Objective>,
@@ -1186,6 +1193,7 @@ pub fn refresh(
         Res<crate::gamepad::Pad>,
         Res<crate::vote::Vote>,
         Res<crate::net::Net>,
+        Res<crate::update::Updater>,
     ),
 ) {
     let screen = session.screen;
@@ -1291,7 +1299,8 @@ pub fn refresh(
                 9 => spectate.redeploy_line(&settings, &pad),
                 11 => vote.status(&pad),
                 12 => net.status.clone(),
-                13 => spectate
+                13 => updater.status(),
+                14 => spectate
                     .location
                     .map_or_else(String::new, |name| format!("AT  {name}")),
                 10 => {
@@ -1372,6 +1381,7 @@ pub fn refresh(
                     &pad,
                     &vote,
                     &net,
+                    &updater,
                 );
             }
         });
@@ -1388,7 +1398,16 @@ pub fn interact(
     mut exit: MessageWriter<AppExit>,
     spatial: avian3d::prelude::SpatialQuery,
     mut bots: Query<(&mut crate::combat::Bot, &mut Transform, &mut Visibility), Without<Player>>,
-    (mut board, mut rebind, mut objective, mut spectate, mut vote, mut net, mut supplies): (
+    (
+        mut board,
+        mut rebind,
+        mut objective,
+        mut spectate,
+        mut vote,
+        mut net,
+        mut supplies,
+        mut updater,
+    ): (
         ResMut<Scoreboard>,
         ResMut<Rebind>,
         ResMut<crate::objective::Objective>,
@@ -1396,6 +1415,7 @@ pub fn interact(
         ResMut<crate::vote::Vote>,
         ResMut<crate::net::Net>,
         ResMut<crate::supply::Supplies>,
+        ResMut<crate::update::Updater>,
     ),
 ) {
     for action in actions.0.drain(..) {
@@ -1547,6 +1567,7 @@ pub fn interact(
                 net.toggle_editing(false);
                 state.0 = Screen::Loading;
             }
+            Action::Update => updater.activate(),
             Action::EditName => {
                 net.toggle_editing(true);
                 state.0 = Screen::Loading;

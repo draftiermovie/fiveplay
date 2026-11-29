@@ -443,7 +443,10 @@ async fn connection(
             all.iter().find(|a| a.is_ipv4()).or(all.first()).copied()
         });
     let Some(server) = found else {
-        let reason = format!("CANNOT FIND {}. CHECK THE HOSTNAME AND PORT.", endpoint.to_uppercase());
+        let reason = format!(
+            "CANNOT FIND {}. CHECK THE HOSTNAME AND PORT.",
+            endpoint.to_uppercase()
+        );
         let _ = events.send(Event::Failed(reason)).await;
         return;
     };
@@ -815,7 +818,9 @@ pub fn update(
     let silent = net.clock - net.last_recv;
     if net.link == Link::Connecting && net.clock - net.started > proto::TIMEOUT {
         let endpoint = Net::endpoint(&net.address).to_uppercase();
-        net.fail(&format!("NO RESPONSE FROM {endpoint}. CHECK THE ADDRESS AND PORT."));
+        net.fail(&format!(
+            "NO RESPONSE FROM {endpoint}. CHECK THE ADDRESS AND PORT."
+        ));
         return;
     }
     if net.link != Link::Connecting && silent > proto::TIMEOUT {

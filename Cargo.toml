@@ -1,6 +1,6 @@
 [package]
 name = "fiveplay"
-version = "0.6.0"
+version = "0.7.0"
 edition = "2024"
 description = "Arena shooter against bots or other players online"
 
@@ -22,6 +22,10 @@ avian3d = "0.8.0"
 fiveplay-net = { path = "net" }
 # Only for the window icon type; the same version Bevy uses.
 winit = { version = "0.30", default-features = false }
+# Update check: GitHub's release JSON (already used by Bevy) and checking
+# the downloaded file's SHA-256.
+serde_json = "1"
+sha2 = "0.10"
 tokio = { version = "1.54.1", default-features = false, features = ["rt", "net", "sync", "macros", "time"] }
 
 [lints.rust]
