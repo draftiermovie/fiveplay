@@ -85,6 +85,13 @@ pub enum Action {
     EditName,
     /// Install (or open the page of) the newer release on offer.
     Update,
+    /// Cycle the graphics preset and the frame-rate limit.
+    Quality,
+    FpsCap,
+    /// Open the server browser, ask the servers again, or join row `n`.
+    Browser,
+    RefreshServers,
+    JoinServer(usize),
 }
 #[derive(Resource)]
 pub struct UiState(pub Screen);
@@ -208,13 +215,24 @@ fn column_panel(
     padding: f32,
     children: impl FnOnce(&mut ChildSpawnerCommands),
 ) {
+    sized_panel(parent, image, border, padding, 430., children);
+}
+/// A `column_panel` of another width (the server browser's is wide).
+fn sized_panel(
+    parent: &mut ChildSpawnerCommands,
+    image: &Handle<Image>,
+    border: f32,
+    padding: f32,
+    width: f32,
+    children: impl FnOnce(&mut ChildSpawnerCommands),
+) {
     parent
         .spawn(panel(
             image,
             border,
             Color::WHITE,
             Node {
-                width: px(430),
+                width: px(width),
                 max_width: percent(100),
                 ..default()
             },
@@ -442,6 +460,7 @@ fn screen_title(screen: Screen, session: &Session, board: &Scoreboard) -> String
         Screen::Settings => "OPERATIONS / SETTINGS",
         Screen::Controls => "OPERATIONS / CONTROLS",
         Screen::Vote => "VOTE FOR THE NEXT MATCH",
+        Screen::Servers => "SERVER BROWSER",
         Screen::Profile => "SERVICE RECORD",
         Screen::Paused => "MATCH PAUSED",
         Screen::Dead => {
@@ -476,6 +495,7 @@ fn menu_screen(
     vote: &crate::vote::Vote,
     net: &crate::net::Net,
     updater: &crate::update::Updater,
+    browser: &crate::browser::Browser,
 ) {
     let screen = session.screen;
     let title = screen_title(screen, session, board);
@@ -546,6 +566,7 @@ fn menu_screen(
                         "PLAY ONLINE"
                     };
                     button(p, ui, online, Action::Online);
+                    button(p, ui, "SERVER BROWSER", Action::Browser);
                     let cursor = if net.editing { "_" } else { "" };
                     let address = if net.address.is_empty() && !net.editing {
                         "CLICK TO ENTER".to_string()
@@ -674,8 +695,26 @@ fn menu_screen(
                         button(
                             p,
                             ui,
-                            &format!("SHADOWS / {}", on(settings.shadows)),
+                            &format!("QUALITY / {}", settings.quality.name()),
+                            Action::Quality,
+                        );
+                        button(
+                            p,
+                            ui,
+                            &format!(
+                                "SHADOWS / {}",
+                                on(settings.quality.shadows(settings.shadows))
+                            ),
                             Action::Shadows,
+                        );
+                        button(
+                            p,
+                            ui,
+                            &format!(
+                                "FPS LIMIT / {}",
+                                crate::graphics::fps_cap_name(settings.fps_cap)
+                            ),
+                            Action::FpsCap,
                         );
                         button(
                             p,
@@ -836,6 +875,30 @@ fn menu_screen(
                         primary_button(p, ui, "PLAY AGAIN", Action::Play);
                     }
                     button(p, ui, "MAIN MENU", Action::Back);
+                });
+            }
+            Screen::Servers => {
+                sized_panel(p, &ui.panel_blue, 32., 38., 900., |p| {
+                    let entries = browser.entries();
+                    if entries.is_empty() {
+                        text(p, "LOOKING FOR SERVERS...", 14., SKY);
+                    }
+                    for (i, entry) in entries.iter().enumerate() {
+                        let row = crate::browser::describe(entry);
+                        if crate::browser::joinable(entry) {
+                            button(p, ui, &row, Action::JoinServer(i));
+                        } else {
+                            text(p, &row, 13., MUTED);
+                        }
+                    }
+                    text(
+                        p,
+                        "RECENT SERVERS, THIS GAME'S SERVER AND THE PUBLIC LIST",
+                        11.,
+                        MUTED,
+                    );
+                    button(p, ui, "REFRESH", Action::RefreshServers);
+                    button(p, ui, "BACK", Action::Back);
                 });
             }
             Screen::Vote => {
@@ -1187,7 +1250,7 @@ pub fn refresh(
     mut labels: Query<(&Label, &mut Text)>,
     mut bars: Query<&mut Node, With<LoadingBar>>,
     mut reticles: Query<(&mut ImageNode, &mut UiTransform), With<Crosshair>>,
-    (board, rebind, objective, spectate, pad, vote, net, updater): (
+    (board, rebind, objective, spectate, pad, vote, net, updater, browser): (
         Res<Scoreboard>,
         Res<Rebind>,
         Res<crate::objective::Objective>,
@@ -1196,6 +1259,7 @@ pub fn refresh(
         Res<crate::vote::Vote>,
         Res<crate::net::Net>,
         Res<crate::update::Updater>,
+        Res<crate::browser::Browser>,
     ),
 ) {
     let screen = session.screen;
@@ -1381,6 +1445,7 @@ pub fn refresh(
                     &vote,
                     &net,
                     &updater,
+                    &browser,
                 );
             }
         });
@@ -1392,7 +1457,6 @@ pub fn interact(
     mut state: ResMut<UiState>,
     mut arsenal: ResMut<Arsenal>,
     mut player: Single<(&mut Player, &mut Transform)>,
-    mut lights: Query<&mut DirectionalLight>,
     mut window: Single<&mut Window>,
     mut exit: MessageWriter<AppExit>,
     spatial: avian3d::prelude::SpatialQuery,
@@ -1406,6 +1470,7 @@ pub fn interact(
         mut net,
         mut supplies,
         mut updater,
+        mut browser,
     ): (
         ResMut<Scoreboard>,
         ResMut<Rebind>,
@@ -1415,6 +1480,7 @@ pub fn interact(
         ResMut<crate::net::Net>,
         ResMut<crate::supply::Supplies>,
         ResMut<crate::update::Updater>,
+        ResMut<crate::browser::Browser>,
     ),
 ) {
     for action in actions.0.drain(..) {
@@ -1532,10 +1598,22 @@ pub fn interact(
                 session.screen = Screen::Playing;
             }
             Action::Shadows => {
-                settings.shadows = !settings.shadows;
-                for mut light in &mut lights {
-                    light.shadow_maps_enabled = settings.shadows;
+                // On Low there are no shadows: turning them on raises the
+                // preset to Medium.
+                if settings.quality == crate::graphics::Quality::Low {
+                    settings.quality = crate::graphics::Quality::Medium;
+                    settings.shadows = true;
+                } else {
+                    settings.shadows = !settings.shadows;
                 }
+                state.0 = Screen::Loading;
+            }
+            Action::Quality => {
+                settings.quality = settings.quality.next();
+                state.0 = Screen::Loading;
+            }
+            Action::FpsCap => {
+                settings.fps_cap = crate::graphics::next_fps_cap(settings.fps_cap);
                 state.0 = Screen::Loading;
             }
             Action::Crosshair => {
@@ -1571,6 +1649,19 @@ pub fn interact(
                 state.0 = Screen::Loading;
             }
             Action::Update => updater.activate(),
+            Action::Browser => {
+                session.screen = Screen::Servers;
+                browser.refresh(browser_addresses(&net));
+            }
+            Action::RefreshServers => browser.refresh(browser_addresses(&net)),
+            Action::JoinServer(i) => {
+                if let Some(entry) = browser.entries().get(i) {
+                    net.address = entry.address.clone();
+                    net.connect();
+                    session.screen = Screen::Menu;
+                    state.0 = Screen::Loading;
+                }
+            }
             Action::EditName => {
                 net.toggle_editing(true);
                 state.0 = Screen::Loading;
@@ -1580,6 +1671,38 @@ pub fn interact(
                 state.0 = Screen::Loading;
             }
         }
+    }
+}
+
+/// Servers the browser asks: the one on the main menu, recent ones and the
+/// server built into this copy of the game (the public list is added by the
+/// browser itself).
+fn browser_addresses(net: &crate::net::Net) -> Vec<String> {
+    let mut list = vec![net.address.clone()];
+    list.extend(net.recent.iter().cloned());
+    if let Some(builtin) = option_env!("FIVEPLAY_DEFAULT_SERVER") {
+        list.push(builtin.into());
+    }
+    list
+}
+/// Keeps an open server browser fresh: rebuilds it when answers arrive and
+/// asks again every few seconds.
+pub fn browser(
+    time: Res<Time>,
+    session: Res<Session>,
+    net: Res<crate::net::Net>,
+    mut browser: ResMut<crate::browser::Browser>,
+    mut state: ResMut<UiState>,
+) {
+    if session.screen != Screen::Servers {
+        return;
+    }
+    browser.since_refresh += time.delta_secs();
+    if browser.since_refresh > crate::browser::REFRESH_EVERY {
+        browser.refresh(browser_addresses(&net));
+    }
+    if browser.changed() {
+        state.0 = Screen::Loading;
     }
 }
 

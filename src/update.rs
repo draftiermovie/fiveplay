@@ -220,7 +220,7 @@ fn curl() -> Command {
     Command::new("curl")
 }
 /// Fetches `url` (follows redirects, fails on HTTP errors), as text.
-fn fetch(url: &str) -> Result<String, String> {
+pub fn fetch(url: &str) -> Result<String, String> {
     let output = curl()
         .args([
             "-fsSL",

@@ -3,11 +3,13 @@
 mod ai;
 mod audio;
 mod background;
+mod browser;
 mod combat;
 mod controls;
 mod embedded;
 mod game;
 mod gamepad;
+mod graphics;
 mod models;
 mod nameplates;
 mod net;
@@ -83,6 +85,7 @@ fn main() {
         .or_else(|| std::env::var("USER").ok())
         .unwrap_or_default();
     let mut net = net::Net::new(address, name);
+    net.recent = saved.recent.clone();
     net.auto_connect = connect.is_some();
 
     let mut app = App::new();
@@ -117,6 +120,7 @@ fn main() {
     .init_resource::<spectate::Spectate>()
     .init_resource::<supply::Supplies>()
     .init_resource::<update::Updater>()
+    .init_resource::<browser::Browser>()
     .init_resource::<gamepad::Pad>()
     .init_resource::<gamepad::PadFocus>()
     .init_resource::<vote::Vote>()
@@ -185,8 +189,11 @@ fn main() {
         )
             .chain(),
     )
-    .add_systems(Update, (window_icon, update::update))
-    .add_systems(Last, save::autosave);
+    .add_systems(
+        Update,
+        (window_icon, update::update, graphics::apply, ui::browser),
+    )
+    .add_systems(Last, (save::autosave, graphics::frame_cap).chain());
     if std::env::var("FIVEPLAY_THUMBNAIL").is_ok() {
         app.add_systems(Update, thumbnail.after(ui::fps));
     } else if smoke && connect.is_some() {
@@ -313,6 +320,21 @@ fn smoke_test(
                 tr.translation.z
             );
         }
+    }
+    // FIVEPLAY_TEST_BROWSER: open the server browser, screenshot it, exit.
+    if std::env::var_os("FIVEPLAY_TEST_BROWSER").is_some() {
+        if *stage == 0 && t > 3.0 && session.screen == Screen::Menu {
+            actions.0.push(ui::Action::Browser);
+            *stage = 1;
+        } else if *stage == 1 && t > 8.0 {
+            commands
+                .spawn(Screenshot::primary_window())
+                .observe(save_to_disk("browser-preview.png"));
+            *stage = 2;
+        } else if *stage == 2 && t > 9.5 {
+            exit.write(AppExit::Success);
+        }
+        return;
     }
     if t > 30.0 && *stage == 0 {
         error!("Smoke test timed out before reaching the main menu");
@@ -487,29 +509,44 @@ fn online_smoke_test(
         }
     } else if *stage == 1 && since > 3. {
         *stage = 2;
+        // FIVEPLAY_TEST_SHOOT: walk up beside the first enemy (so nothing is
+        // in the way: the server checks line of sight), then fire.
         if std::env::var("FIVEPLAY_TEST_SHOOT").is_ok() {
-            let target = bots
-                .iter()
-                .find(|(b, _, _)| {
-                    b.health > 0. && score::enemies(session.mode, score::PLAYER, b.id())
-                })
-                .and_then(|(b, _, _)| net.server_id(b.index));
-            info!("online test: shooting server player {target:?}");
-            // Gun Game only accepts the ladder weapon (the assault rifle at
-            // first): three headshots kill.
-            let (weapon, shots) = if session.mode == Mode::GunGame {
-                (fiveplay_net::gun_weapon(0), 3)
-            } else {
-                (2, 1)
-            };
-            if let Some(victim) = target {
-                for _ in 0..shots {
-                    net.queue(fiveplay_net::ClientMsg::Hit {
-                        victim,
-                        weapon,
-                        zone: 0,
-                    });
-                }
+            let target = bots.iter().find(|(b, _, _)| {
+                b.health > 0. && score::enemies(session.mode, score::PLAYER, b.id())
+            });
+            if let Some((_, tr, _)) = target {
+                me.1.translation = tr.translation + Vec3::new(3., 1.5, 0.);
+                info!(
+                    "online test: walking up to the target at {}",
+                    tr.translation
+                );
+                *stage = 5;
+            }
+        }
+    } else if *stage == 5 && since > 4.5 {
+        *stage = 2;
+        let target = bots
+            .iter()
+            .find(|(b, _, _)| b.health > 0. && score::enemies(session.mode, score::PLAYER, b.id()))
+            .and_then(|(b, _, _)| net.server_id(b.index));
+        info!("online test: shooting server player {target:?}");
+        // Gun Game only accepts the ladder weapon (the assault rifle at
+        // first): three headshots kill.
+        let (weapon, shots) = if session.mode == Mode::GunGame {
+            (fiveplay_net::gun_weapon(0), 3)
+        } else {
+            (2, 1)
+        };
+        if let Some(victim) = target {
+            let tick = net.view_tick();
+            for _ in 0..shots {
+                net.queue(fiveplay_net::ClientMsg::Hit {
+                    victim,
+                    weapon,
+                    zone: 0,
+                    tick,
+                });
             }
         }
     } else if *stage == 2 && since > total - 2. {

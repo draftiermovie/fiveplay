@@ -11,7 +11,7 @@
 //! (alive, enemies, range, fire rate) before applying damage.
 
 pub const MAGIC: [u8; 2] = *b"FP";
-pub const VERSION: u8 = 6;
+pub const VERSION: u8 = 7;
 pub const DEFAULT_PORT: u16 = 7777;
 /// Players per server. The client shows remote players with its six bot
 /// avatars, so this is one local player plus six others at most.
@@ -317,6 +317,9 @@ pub enum ClientMsg {
         victim: u8,
         weapon: u8,
         zone: u8,
+        /// The server tick the shooter was seeing (its interpolated view of
+        /// the world); the server rewinds the victim to then to check the hit.
+        tick: u32,
     },
     Respawn,
     /// Fell out of the world.
@@ -334,6 +337,31 @@ pub enum ClientMsg {
     Pickup {
         index: u8,
     },
+    /// The server browser asks what is playing (no join needed); `nonce`
+    /// comes back in the reply.
+    Query {
+        nonce: u32,
+    },
+}
+
+/// Size of a server-browser query (padded; see `ClientMsg::Query`).
+pub const QUERY_BYTES: usize = 96;
+/// Longest server name shown in the browser.
+pub const SERVER_NAME_LEN: usize = 24;
+/// Keeps a server name printable and short; empty becomes `FIVEPLAY SERVER`.
+pub fn clean_server_name(name: &str) -> String {
+    let cleaned: String = name
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || " -_.!'#".contains(*c))
+        .take(SERVER_NAME_LEN)
+        .collect::<String>()
+        .trim()
+        .to_ascii_uppercase();
+    if cleaned.is_empty() {
+        "FIVEPLAY SERVER".into()
+    } else {
+        cleaned
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -372,6 +400,21 @@ pub enum ServerMsg {
         player: u8,
         index: u8,
     },
+    /// Reply to a server-browser query.
+    Info(ServerInfo),
+}
+
+/// What a server tells the browser.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct ServerInfo {
+    pub nonce: u32,
+    pub name: String,
+    pub map: u8,
+    pub mode: u8,
+    pub phase: u8,
+    pub players: u8,
+    pub bots: u8,
+    pub max_players: u8,
 }
 
 pub const PHASE_PLAYING: u8 = 0;
@@ -537,11 +580,21 @@ impl ClientMsg {
                 victim,
                 weapon,
                 zone,
+                tick,
             } => {
                 let mut w = Writer::new(4);
                 w.u8(*victim);
                 w.u8(*weapon);
                 w.u8(*zone);
+                w.u32(*tick);
+                w
+            }
+            ClientMsg::Query { nonce } => {
+                let mut w = Writer::new(11);
+                w.u32(*nonce);
+                // Padding: a query is never smaller than the reply, so a
+                // server cannot be used to amplify traffic at someone else.
+                w.0.resize(QUERY_BYTES, 0);
                 w
             }
             ClientMsg::Respawn => Writer::new(5),
@@ -585,7 +638,9 @@ impl ClientMsg {
                 victim: r.u8()?,
                 weapon: r.u8()?,
                 zone: r.u8()?,
+                tick: r.u32()?,
             },
+            11 if bytes.len() >= QUERY_BYTES => ClientMsg::Query { nonce: r.u32()? },
             5 => ClientMsg::Respawn,
             6 => ClientMsg::Fall,
             7 => ClientMsg::Bye,
@@ -693,6 +748,18 @@ impl ServerMsg {
                 w.u8(*player);
                 w
             }
+            ServerMsg::Info(i) => {
+                let mut w = Writer::new(9);
+                w.u32(i.nonce);
+                w.str(&i.name);
+                w.u8(i.map);
+                w.u8(i.mode);
+                w.u8(i.phase);
+                w.u8(i.players);
+                w.u8(i.bots);
+                w.u8(i.max_players);
+                w
+            }
             ServerMsg::Pickup { player, index } => {
                 let mut w = Writer::new(7);
                 w.u8(*player);
@@ -779,6 +846,16 @@ impl ServerMsg {
                 from: r.u8()?,
                 text: r.str()?,
             },
+            9 => ServerMsg::Info(ServerInfo {
+                nonce: r.u32()?,
+                name: r.str()?,
+                map: r.u8()?,
+                mode: r.u8()?,
+                phase: r.u8()?,
+                players: r.u8()?,
+                bots: r.u8()?,
+                max_players: r.u8()?,
+            }),
             8 => ServerMsg::Objective {
                 event: r.u8()?,
                 team: r.u8()?,
@@ -816,7 +893,9 @@ mod tests {
                 victim: 2,
                 weapon: 3,
                 zone: ZONE_HEAD,
+                tick: 123_456,
             },
+            ClientMsg::Query { nonce: 77 },
             ClientMsg::Respawn,
             ClientMsg::Fall,
             ClientMsg::Bye,
@@ -910,7 +989,25 @@ mod tests {
                 team: 1,
                 player: 4,
             },
+            ServerMsg::Info(ServerInfo {
+                nonce: 5,
+                name: "BEN'S ARENA".into(),
+                map: MAP_TIMBERLINE,
+                mode: MODE_KOTH,
+                phase: PHASE_PLAYING,
+                players: 2,
+                bots: 2,
+                max_players: 6,
+            }),
         ];
+        // The reply never outgrows the query, even with the longest name.
+        let reply = ServerMsg::Info(ServerInfo {
+            name: "X".repeat(SERVER_NAME_LEN),
+            ..Default::default()
+        });
+        assert!(reply.encode().len() <= QUERY_BYTES);
+        assert_eq!(clean_server_name("  ben's <arena>  "), "BEN'S ARENA");
+        assert_eq!(clean_server_name(""), "FIVEPLAY SERVER");
         for m in msgs {
             assert_eq!(ServerMsg::decode(&m.encode()), Some(m));
         }
@@ -921,8 +1018,13 @@ mod tests {
             victim: 1,
             weapon: 0,
             zone: 1,
+            tick: 9,
         }
         .encode();
+        // A query shorter than the padding is ignored.
+        let query = ClientMsg::Query { nonce: 1 }.encode();
+        assert!(query.len() == QUERY_BYTES);
+        assert!(ClientMsg::decode(&query[..40]).is_none());
         assert!(ClientMsg::decode(&bytes[..bytes.len() - 1]).is_none());
         assert!(ClientMsg::decode(b"XX\x01\x05").is_none());
         let mut old = bytes.clone();

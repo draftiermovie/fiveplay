@@ -30,6 +30,8 @@ pub struct SaveData {
     /// Multiplayer server address and player name.
     pub server: String,
     pub name: String,
+    /// Servers joined before, newest first.
+    pub recent: Vec<String>,
 }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct SettingsData {
@@ -43,6 +45,8 @@ pub struct SettingsData {
     pub bindings: Bindings,
     pub pad_sensitivity: f32,
     pub pad_invert: bool,
+    pub quality: crate::graphics::Quality,
+    pub fps_cap: u32,
 }
 impl From<&Settings> for SettingsData {
     fn from(s: &Settings) -> Self {
@@ -57,6 +61,8 @@ impl From<&Settings> for SettingsData {
             bindings: s.bindings,
             pad_sensitivity: s.pad_sensitivity,
             pad_invert: s.pad_invert,
+            quality: s.quality,
+            fps_cap: s.fps_cap,
         }
     }
 }
@@ -72,6 +78,8 @@ impl SettingsData {
         s.bindings = self.bindings;
         s.pad_sensitivity = self.pad_sensitivity;
         s.pad_invert = self.pad_invert;
+        s.quality = self.quality;
+        s.fps_cap = self.fps_cap;
     }
 }
 impl Default for SaveData {
@@ -84,6 +92,7 @@ impl Default for SaveData {
             career: Career::default(),
             server: String::new(),
             name: String::new(),
+            recent: Vec::new(),
         }
     }
 }
@@ -110,8 +119,11 @@ impl SaveData {
         );
         out.push_str(&format!("fullscreen={}\n", s.fullscreen));
         out.push_str(&format!(
-            "pad_sensitivity={}\npad_invert={}\n",
-            s.pad_sensitivity, s.pad_invert
+            "pad_sensitivity={}\npad_invert={}\nquality={}\nfps_cap={}\n",
+            s.pad_sensitivity,
+            s.pad_invert,
+            s.quality.key(),
+            s.fps_cap
         ));
         out.push_str(&format!(
             "server={}
@@ -119,6 +131,9 @@ name={}
 ",
             self.server, self.name
         ));
+        if !self.recent.is_empty() {
+            out.push_str(&format!("recent={}\n", self.recent.join(",")));
+        }
         for bind in Bind::ALL {
             if let Some(id) = key_id(s.bindings.get(bind)) {
                 out.push_str(&format!("{}={id}\n", bind.save_key()));
@@ -168,6 +183,16 @@ name={}
                         data.settings.pad_sensitivity = v.clamp(0.2, 3.);
                     }
                 }
+                "quality" => {
+                    if let Some(q) = crate::graphics::Quality::from_key(value) {
+                        data.settings.quality = q;
+                    }
+                }
+                "fps_cap" => {
+                    if let Some(v) = u().filter(|v| crate::graphics::FPS_CAPS.contains(v)) {
+                        data.settings.fps_cap = v;
+                    }
+                }
                 "pad_invert" => {
                     if let Ok(v) = value.parse() {
                         data.settings.pad_invert = v;
@@ -210,6 +235,14 @@ name={}
                     }
                 }
                 "name" if !value.is_empty() => data.name = fiveplay_net::clean_name(value),
+                "recent" => {
+                    data.recent = value
+                        .split(',')
+                        .map(crate::net::Net::clean_pasted_address)
+                        .filter(|a| !a.is_empty())
+                        .take(8)
+                        .collect();
+                }
                 "kills" => data.career.kills = u().unwrap_or(data.career.kills),
                 "deaths" => data.career.deaths = u().unwrap_or(data.career.deaths),
                 "matches" => data.career.matches = u().unwrap_or(data.career.matches),
@@ -275,6 +308,7 @@ fn snapshot(
         map: session.map,
         career: *career,
         server: net.address.clone(),
+        recent: net.recent.clone(),
         name: net.name.clone(),
     }
     .serialize()
@@ -339,6 +373,8 @@ mod tests {
                 fullscreen: true,
                 pad_sensitivity: 1.7,
                 pad_invert: true,
+                quality: crate::graphics::Quality::Medium,
+                fps_cap: 60,
                 bindings: {
                     let mut b = Bindings::default();
                     b.set(Bind::Jump, KeyCode::KeyF);
@@ -357,6 +393,7 @@ mod tests {
             },
             server: "play.example.com:7777".into(),
             name: "ACE".into(),
+            recent: vec!["play.example.com:7777".into(), "10.0.0.5".into()],
         };
         assert_eq!(SaveData::parse(&data.serialize()), data);
     }

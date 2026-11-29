@@ -13,6 +13,7 @@
 //! - `FIVEPLAY_VOTE`            `1` (default): players vote on the next map
 //!   and mode after each match; `0`: play the rotation in order
 //! - `FIVEPLAY_MAX_PLAYERS`     1-6 (default 6)
+//! - `FIVEPLAY_NAME`            name shown in players' server browsers
 //! - `FIVEPLAY_BOTS`            bots fill each match up to this many
 //!   combatants while anyone plays (default 4, `0` for none)
 //! - `FIVEPLAY_THREADS`         worker threads for parallel work (default 2,
@@ -103,6 +104,7 @@ fn main() -> std::process::ExitCode {
         max_players: env("FIVEPLAY_MAX_PLAYERS", MAX_PLAYERS).clamp(1, MAX_PLAYERS),
         vote: env("FIVEPLAY_VOTE", 1u8) != 0,
         bots: env("FIVEPLAY_BOTS", 4usize).min(MAX_PLAYERS),
+        name: clean_server_name(&env("FIVEPLAY_NAME", String::new())),
         ..Default::default()
     };
     let socket = match UdpSocket::bind(("0.0.0.0", port)) {
@@ -123,7 +125,8 @@ fn main() -> std::process::ExitCode {
             None
         });
     println!(
-        "FivePlay server (protocol {VERSION}) on UDP {port}, status on TCP {status_port}, {} players max, bots up to {}, map vote {}, rotation: {}",
+        "FivePlay server \"{}\" (protocol {VERSION}) on UDP {port}, status on TCP {status_port}, {} players max, bots up to {}, map vote {}, rotation: {}",
+        cfg.name,
         cfg.max_players,
         cfg.bots,
         if cfg.vote { "on" } else { "off" },

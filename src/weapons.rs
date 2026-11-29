@@ -384,10 +384,12 @@ pub fn update(
         {
             // Online the server decides: report the hit and show the marker.
             if let Some(server_id) = net.server_id(id) {
+                let tick = net.view_tick();
                 net.queue(ClientMsg::Hit {
                     victim: server_id,
                     weapon: index as u8,
                     zone: zone(head, mult),
+                    tick,
                 });
                 hurt = true;
                 session.hit = 0.15;

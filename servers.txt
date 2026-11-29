@@ -1,0 +1,12 @@
+# FivePlay public server list, shown in every player's SERVER BROWSER.
+# The game downloads this file from GitHub (master branch) each time the
+# browser opens, so adding a line here lists a server without a new release.
+#
+# One server per line: host or host:port (default port 7777). Lines starting
+# with # are comments. Only list servers whose UDP game port is open; the
+# browser asks each one what it is playing (name, map, mode, players, bots,
+# ping), and a server sets its name with FIVEPLAY_NAME.
+#
+# Example:
+# play.example.com
+# 203.0.113.7:7777

@@ -63,6 +63,96 @@ pub enum Link {
     Online,
 }
 
+/// Remote players are shown this far in the past, between two snapshots
+/// (two snapshot intervals at 20 Hz), so they move smoothly; a lost packet
+/// is bridged rather than seen as a stop.
+const INTERP_DELAY: f32 = 0.1;
+/// How much snapshot history is kept.
+const HISTORY: f32 = 1.;
+
+/// One remote player in one snapshot.
+#[derive(Clone, Copy)]
+struct Pose {
+    id: u8,
+    life: u16,
+    feet: Vec3,
+    yaw: f32,
+    pitch: f32,
+}
+/// Recent snapshots in server time, for interpolation.
+#[derive(Default)]
+struct Timeline {
+    /// (server seconds, every player's pose), oldest first.
+    frames: std::collections::VecDeque<(f32, Vec<Pose>)>,
+    /// Server time minus the local clock, from the fastest recent packet.
+    offset: Option<f32>,
+}
+impl Timeline {
+    fn push(&mut self, snap: &Snapshot, clock: f32) {
+        let time = snap.tick as f32 / proto::TICK_RATE;
+        if self.frames.back().is_some_and(|(t, _)| time <= *t) {
+            return; // late or repeated
+        }
+        // A packet that arrived quickly moves the estimate forward at once;
+        // slower ones only nudge it (clock drift), so jitter does not shake
+        // the picture.
+        let sample = time - clock;
+        self.offset = Some(match self.offset {
+            Some(o) if sample <= o => o + (sample - o) * 0.02,
+            _ => sample,
+        });
+        let poses = snap
+            .players
+            .iter()
+            .map(|p| Pose {
+                id: p.id,
+                life: p.life,
+                feet: Vec3::from(p.pos) - Vec3::Y * CENTRE_TO_FEET,
+                yaw: p.yaw,
+                pitch: p.pitch,
+            })
+            .collect();
+        self.frames.push_back((time, poses));
+        while self.frames.front().is_some_and(|(t, _)| time - t > HISTORY) {
+            self.frames.pop_front();
+        }
+    }
+    /// The server time being shown.
+    fn view_time(&self, clock: f32) -> Option<f32> {
+        Some(clock + self.offset? - INTERP_DELAY)
+    }
+    /// Player `id` at server time `time`: between the snapshots around it
+    /// (or the nearest one), jumping instead of sliding across a respawn.
+    fn sample(&self, id: u8, time: f32) -> Option<(Vec3, f32, f32)> {
+        let find =
+            |frame: &(f32, Vec<Pose>)| frame.1.iter().find(|p| p.id == id).map(|p| (frame.0, *p));
+        let before = self
+            .frames
+            .iter()
+            .rev()
+            .filter(|f| f.0 <= time)
+            .find_map(find);
+        let after = self.frames.iter().filter(|f| f.0 > time).find_map(find);
+        let pose = |p: Pose| (p.feet, p.yaw, p.pitch);
+        match (before, after) {
+            (Some((ta, a)), Some((tb, b))) if a.life == b.life => {
+                let k = ((time - ta) / (tb - ta)).clamp(0., 1.);
+                let turn = (b.yaw - a.yaw + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU)
+                    - std::f32::consts::PI;
+                Some((
+                    a.feet.lerp(b.feet, k),
+                    a.yaw + turn * k,
+                    a.pitch.lerp(b.pitch, k),
+                ))
+            }
+            (_, Some((_, b))) if before.is_none() => Some(pose(b)),
+            (Some((_, a)), None) => Some(pose(a)),
+            (_, Some((_, b))) => Some(pose(b)),
+            (None, None) => None,
+        }
+    }
+}
+
 /// Where a remote avatar should be, from the latest snapshot.
 #[derive(Clone, Copy)]
 struct Target {
@@ -77,6 +167,8 @@ pub struct Net {
     /// `host` or `host:port`, edited on the main menu and saved.
     pub address: String,
     pub name: String,
+    /// Servers joined before, newest first (saved; for the browser).
+    pub recent: Vec<String>,
     pub link: Link,
     /// One line for the main menu (connection progress or the last error).
     pub status: String,
@@ -106,6 +198,7 @@ pub struct Net {
     /// Bot index -> server id of the remote player it shows.
     pub slots: [Option<u8>; SLOTS],
     targets: [Option<Target>; SLOTS],
+    timeline: Timeline,
     was_alive: [bool; SLOTS],
     outbox: Vec<ClientMsg>,
     /// A match has been joined on this connection.
@@ -128,6 +221,25 @@ impl Net {
     /// Connected (or connecting) to a server.
     pub fn active(&self) -> bool {
         self.link != Link::Offline
+    }
+    /// Puts a server at the top of the recent list (at most eight).
+    pub fn remember(&mut self, address: String) {
+        let key = Self::endpoint(&address).to_lowercase();
+        if key.is_empty() {
+            return;
+        }
+        self.recent
+            .retain(|a| Self::endpoint(a).to_lowercase() != key);
+        self.recent.insert(0, address);
+        self.recent.truncate(8);
+    }
+    /// The server tick remote players are being shown at (sent with hits so
+    /// the server can check them against that moment).
+    pub fn view_tick(&self) -> u32 {
+        self.timeline.view_time(self.clock).map_or_else(
+            || self.latest.as_ref().map_or(0, |s| s.tick),
+            |t| (t.max(0.) * proto::TICK_RATE).round() as u32,
+        )
     }
     /// Queues a message for the server (hits, tracers, respawn requests).
     pub fn queue(&mut self, msg: ClientMsg) {
@@ -214,14 +326,16 @@ impl Net {
         if self.conn.take().is_some() {
             info!("Left the server: {status}");
         }
-        let (address, name, clock) = (
+        let (address, name, recent, clock) = (
             std::mem::take(&mut self.address),
             std::mem::take(&mut self.name),
+            std::mem::take(&mut self.recent),
             self.clock,
         );
         *self = Self {
             address,
             name,
+            recent,
             clock,
             status: status.into(),
             ..default()
@@ -655,7 +769,7 @@ type Match<'w> = (
     ResMut<'w, Actions>,
 );
 
-fn map_of(id: u8) -> Map {
+pub(crate) fn map_of(id: u8) -> Map {
     match id {
         proto::MAP_SKYREACH => Map::Skyreach,
         proto::MAP_FOUNDRY => Map::Foundry,
@@ -663,7 +777,7 @@ fn map_of(id: u8) -> Map {
         _ => Map::Sector05,
     }
 }
-fn mode_of(id: u8) -> Mode {
+pub(crate) fn mode_of(id: u8) -> Mode {
     match id {
         proto::MODE_TDM => Mode::TeamDeathmatch,
         proto::MODE_GUN => Mode::GunGame,
@@ -799,6 +913,8 @@ pub fn update(
                     net.my_id = id;
                     net.link = Link::Joining;
                     net.status = "JOINING MATCH".into();
+                    let joined = net.address.trim().to_string();
+                    net.remember(joined);
                 }
             }
             ServerMsg::Reject { reason } => {
@@ -815,6 +931,8 @@ pub fn update(
                         .as_ref()
                         .is_none_or(|l| snap.tick.wrapping_sub(l.tick) < u32::MAX / 2)
                 {
+                    let clock = net.clock;
+                    net.timeline.push(&snap, clock);
                     net.latest = Some(snap);
                 }
             }
@@ -880,6 +998,8 @@ pub fn update(
                     }
                 }
             }
+            // Browser replies go to the browser's own socket.
+            ServerMsg::Info(_) => {}
             ServerMsg::Objective {
                 event,
                 team,
@@ -1000,18 +1120,31 @@ pub fn update(
         }
     }
 
-    // Avatars glide towards the latest snapshot.
+    // Avatars follow the snapshots, shown slightly in the past and
+    // interpolated between them.
+    let view = net.timeline.view_time(net.clock);
     let ease = 1. - (-16. * dt).exp();
     for (mut bot, mut tr, _) in &mut bots {
         let Some(target) = net.targets.get(bot.index).copied().flatten() else {
             continue;
         };
-        tr.translation = tr.translation.lerp(target.feet, ease);
-        bot.yaw = target.yaw;
-        bot.aim_pitch = target.pitch;
+        let pose = view
+            .zip(net.server_id(bot.index))
+            .and_then(|(time, id)| net.timeline.sample(id, time));
+        let (feet, yaw, pitch) = match pose {
+            Some(pose) => pose,
+            None => (
+                tr.translation.lerp(target.feet, ease),
+                target.yaw,
+                target.pitch,
+            ),
+        };
+        tr.translation = feet;
+        bot.yaw = yaw;
+        bot.aim_pitch = pitch;
         bot.velocity = target.velocity;
         bot.kick = (bot.kick - dt).max(0.);
-        tr.rotation = Quat::from_rotation_y(target.yaw);
+        tr.rotation = Quat::from_rotation_y(yaw);
     }
 
     // Send this frame's state and anything queued.
@@ -1343,6 +1476,41 @@ mod tests {
         net.type_key(&Key::Character(" ace\t9!".into()));
         net.type_key(&Key::Enter);
         assert_eq!(net.name, "ME ACE9");
+    }
+    #[test]
+    fn remote_players_are_interpolated_between_snapshots() {
+        let snap = |tick: u32, x: f32, life: u16, yaw: f32| Snapshot {
+            tick,
+            players: vec![proto::PlayerState {
+                id: 4,
+                life,
+                yaw,
+                pos: [x, CENTRE_TO_FEET, 0.],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let mut t = Timeline::default();
+        // Snapshots every 3 ticks (0.1 s); each arrives 0.05 s after it was
+        // sent by the local clock.
+        t.push(&snap(30, 0., 1, 3.), 0.95);
+        t.push(&snap(33, 3., 1, -3.), 1.05);
+        // Halfway between the two: halfway along, and the yaw turned the
+        // short way across +/-pi.
+        let (feet, yaw, _) = t.sample(4, 1.05).unwrap();
+        assert!((feet.x - 1.5).abs() < 1e-4 && feet.y.abs() < 1e-4, "{feet}");
+        assert!(yaw.abs() > 3., "{yaw}");
+        // Past the newest snapshot it holds the last pose (no guessing).
+        assert_eq!(t.sample(4, 5.).unwrap().0.x, 3.);
+        // A respawn is a jump, not a slide across the map.
+        t.push(&snap(36, 40., 2, 0.), 1.15);
+        assert_eq!(t.sample(4, 1.15).unwrap().0.x, 40.);
+        // The view runs INTERP_DELAY behind the newest packet's server time.
+        let view = t.view_time(1.15).unwrap();
+        assert!((view - (1.2 - INTERP_DELAY)).abs() < 1e-3, "{view}");
+        // A late or repeated snapshot is ignored.
+        t.push(&snap(33, 99., 1, 0.), 1.2);
+        assert_eq!(t.frames.len(), 3);
     }
     #[test]
     fn objective_rules_match_the_offline_game() {

@@ -17,6 +17,8 @@ pub struct Config {
     /// Bots fill the match up to this many combatants while anyone plays
     /// (0: no bots).
     pub bots: usize,
+    /// Shown in players' server browsers.
+    pub name: String,
 }
 impl Default for Config {
     fn default() -> Self {
@@ -27,6 +29,7 @@ impl Default for Config {
             max_players: MAX_PLAYERS,
             vote: true,
             bots: 4,
+            name: clean_server_name(""),
         }
     }
 }
@@ -105,7 +108,15 @@ pub struct Player {
     pub vote: u8,
     /// A server bot's mind (`None` for people).
     pub bot: Option<crate::bots::Brain>,
+    /// Where this player was on each recent tick (newest last), so hits can
+    /// be checked against what the shooter saw.
+    pub history: std::collections::VecDeque<(u32, V3)>,
 }
+
+/// How far back hits are checked (ticks: half a second).
+pub const REWIND_TICKS: u32 = 15;
+/// Extra reach allowed on top of a weapon's range for a rewound hit.
+const HIT_SLACK: f32 = 1.5;
 
 pub struct Game {
     pub cfg: Config,
@@ -215,6 +226,11 @@ impl Game {
             self.join(addr, name);
             return;
         }
+        if let ClientMsg::Query { nonce } = msg {
+            let info = self.info(nonce);
+            self.send(addr, ServerMsg::Info(info));
+            return;
+        }
         let Some(id) = self.id_of(addr) else {
             return;
         };
@@ -257,7 +273,9 @@ impl Game {
                 victim,
                 weapon,
                 zone,
-            } => self.hit(id, victim as usize, weapon, zone),
+                tick,
+            } => self.hit(id, victim as usize, weapon, zone, tick),
+            ClientMsg::Query { .. } => {}
             ClientMsg::Respawn => {
                 let ready = self.players[id]
                     .as_ref()
@@ -452,6 +470,7 @@ impl Game {
             chat: CHAT_BURST,
             vote: NONE,
             bot,
+            history: Default::default(),
         });
     }
     pub(crate) fn smallest_team(&self) -> u8 {
@@ -506,6 +525,7 @@ impl Game {
         let p = self.players[id].as_mut().unwrap();
         p.alive = true;
         p.health = 100.;
+        p.history.clear();
         p.life = p.life.wrapping_add(1);
         p.attacker = NONE;
         p.hurt_time = 99.;
@@ -519,7 +539,36 @@ impl Game {
         }
     }
 
-    fn hit(&mut self, attacker: usize, victim: usize, weapon: u8, zone: u8) {
+    /// Where player `id` was at server `tick` (within the last
+    /// `REWIND_TICKS`; older or future ticks use the nearest kept).
+    pub fn position_at(&self, id: usize, tick: u32) -> Option<V3> {
+        let p = self.players[id].as_ref()?;
+        let oldest = self.tick.saturating_sub(REWIND_TICKS);
+        let tick = tick.clamp(oldest, self.tick);
+        Some(
+            p.history
+                .iter()
+                .rev()
+                .find(|(t, _)| *t <= tick)
+                .or(p.history.front())
+                .map_or(p.pos, |(_, pos)| *pos),
+        )
+    }
+    /// Is the straight line between two points clear of the map's cover?
+    pub(crate) fn clear_sight(&mut self, from: V3, to: V3) -> bool {
+        let map = self.current().0;
+        if self.nav.as_ref().is_none_or(|(m, _)| *m != map) {
+            self.nav = Some((map, crate::nav::Nav::new(map)));
+        }
+        self.nav
+            .as_ref()
+            .is_some_and(|(_, nav)| !nav.blocked(from, to))
+    }
+
+    /// A reported hit, checked against where the victim was on the tick the
+    /// shooter saw (lag compensation): in range, in sight past the map's
+    /// cover, within the weapon's fire rate.
+    fn hit(&mut self, attacker: usize, victim: usize, weapon: u8, zone: u8, tick: u32) {
         if self.phase != PHASE_PLAYING || victim >= MAX_PLAYERS || weapon as usize >= 5 {
             return;
         }
@@ -527,14 +576,29 @@ impl Game {
             return;
         }
         let rule = WEAPON_RULES[weapon as usize];
+        let seen = self.position_at(victim, tick).unwrap_or_default();
         let (a, v) = (
             self.players[attacker].as_ref().unwrap(),
             self.players[victim].as_ref().unwrap(),
         );
-        // Positions are up to a few packets old on both sides; allow slack.
-        if !a.alive || !v.alive || distance(a.pos, v.pos) > rule.range + 4. {
+        if !a.alive || !v.alive || distance(a.pos, seen) > rule.range + HIT_SLACK {
             return;
         }
+        // Some part of the victim (legs, chest or head) must be in sight of
+        // the shooter's eye; crouching lowers the eye, so try that too.
+        let feet = seen[1] - 0.87;
+        let eyes = [
+            [a.pos[0], a.pos[1] + 0.65, a.pos[2]],
+            [a.pos[0], a.pos[1] + 0.22, a.pos[2]],
+        ];
+        let parts = [0.5, 1.2, 1.7].map(|h| [seen[0], feet + h, seen[2]]);
+        let visible = eyes
+            .iter()
+            .any(|&eye| parts.iter().any(|&part| self.clear_sight(eye, part)));
+        if !visible {
+            return;
+        }
+        let a = self.players[attacker].as_ref().unwrap();
         // Gun Game: only the weapon the attacker's kill count allows.
         if self.mode() == MODE_GUN && weapon != gun_weapon(a.kills) {
             return;
@@ -681,6 +745,20 @@ impl Game {
             self.objective_step(dt);
         }
         self.step_bots(dt);
+        // Remember where everyone was this tick, for lag-compensated hits.
+        let tick = self.tick;
+        for p in self.players.iter_mut().flatten() {
+            if p.alive {
+                p.history.push_back((tick, p.pos));
+                while p
+                    .history
+                    .front()
+                    .is_some_and(|(t, _)| tick - t > REWIND_TICKS)
+                {
+                    p.history.pop_front();
+                }
+            }
+        }
         for t in &mut self.supplies {
             *t = (*t - dt).max(0.);
         }
@@ -703,6 +781,21 @@ impl Game {
                     .push(format!("vote picked {} {}", map_name(map), mode_name(mode)));
             }
             _ => self.restart_match(true),
+        }
+    }
+
+    /// What the server browser shows.
+    pub fn info(&self, nonce: u32) -> ServerInfo {
+        let (map, mode) = self.current();
+        ServerInfo {
+            nonce,
+            name: self.cfg.name.clone(),
+            map,
+            mode,
+            phase: self.phase,
+            players: self.humans() as u8,
+            bots: (self.count() - self.humans()) as u8,
+            max_players: self.cfg.max_players.min(MAX_PLAYERS) as u8,
         }
     }
 
@@ -847,6 +940,113 @@ mod tests {
     /// Standing at a spot on the floor (the protocol's capsule centre).
     fn stand(g: &mut Game, id: usize, at: V3) {
         place(g, id, [at[0], at[1] + 0.87, at[2]]);
+    }
+
+    #[test]
+    fn hits_are_checked_where_the_shooter_saw_the_victim() {
+        let mut g = game(MODE_FFA);
+        let a = hello(&mut g, 1, "a");
+        let b = hello(&mut g, 2, "b");
+        let hit = |g: &mut Game, tick| {
+            g.handle(
+                addr(1),
+                ClientMsg::Hit {
+                    victim: b as u8,
+                    weapon: 4,
+                    zone: 1,
+                    tick,
+                },
+            );
+            100. - g.players[b].as_ref().unwrap().health
+        };
+        // B runs along the open lane at z = 24, away from A.
+        place(&mut g, a, [-20., 0.87, 24.]);
+        place(&mut g, b, [0., 0.87, 24.]);
+        g.step(0.01);
+        let seen = g.tick;
+        for k in 1..=10 {
+            place(&mut g, b, [k as f32 * 6., 0.87, 24.]);
+            g.step(0.01);
+        }
+        // B is now 80 m away, beyond the sidearm's 75 m: a hit on where B
+        // is now fails, but A saw B 20 m away ten ticks ago, and that hit
+        // counts.
+        let now = g.tick;
+        assert_eq!(hit(&mut g, now), 0.);
+        assert!(hit(&mut g, seen) > 0.);
+        // Claims older than half a second use the oldest position kept.
+        assert_eq!(
+            g.position_at(b, 0),
+            g.players[b].as_ref().unwrap().history.front().map(|h| h.1)
+        );
+    }
+
+    #[test]
+    fn hits_through_walls_are_refused() {
+        let mut g = game(MODE_FFA);
+        let a = hello(&mut g, 1, "a");
+        let b = hello(&mut g, 2, "b");
+        // A pillar on Sector 05 (x 10.5..15.5, z 3.5..8.5) stands between them.
+        place(&mut g, a, [13., 0.87, 1.]);
+        place(&mut g, b, [13., 0.87, 11.]);
+        g.step(0.01);
+        let tick = g.tick;
+        g.handle(
+            addr(1),
+            ClientMsg::Hit {
+                victim: b as u8,
+                weapon: 0,
+                zone: 1,
+                tick,
+            },
+        );
+        assert_eq!(g.players[b].as_ref().unwrap().health, 100.);
+        // In the open it counts.
+        place(&mut g, a, [20., 0.87, 1.]);
+        place(&mut g, b, [20., 0.87, 11.]);
+        g.step(0.01);
+        let tick = g.tick;
+        g.handle(
+            addr(1),
+            ClientMsg::Hit {
+                victim: b as u8,
+                weapon: 0,
+                zone: 1,
+                tick,
+            },
+        );
+        assert!(g.players[b].as_ref().unwrap().health < 100.);
+    }
+
+    #[test]
+    fn the_browser_query_needs_no_join() {
+        let mut g = Game::new(Config {
+            name: clean_server_name("ben's arena"),
+            bots: 3,
+            rotation: vec![(MAP_TIMBERLINE, MODE_CTF)],
+            ..Default::default()
+        });
+        hello(&mut g, 1, "a");
+        g.step(0.01);
+        g.outbox.clear();
+        g.handle(addr(50), ClientMsg::Query { nonce: 9 });
+        assert_eq!(g.count(), 3, "querying does not join");
+        assert_eq!(
+            g.outbox,
+            [(
+                addr(50),
+                ServerMsg::Info(ServerInfo {
+                    nonce: 9,
+                    name: "BEN'S ARENA".into(),
+                    map: MAP_TIMBERLINE,
+                    mode: MODE_CTF,
+                    phase: PHASE_PLAYING,
+                    players: 1,
+                    bots: 2,
+                    max_players: 6,
+                })
+            )]
+        );
     }
 
     #[test]
@@ -1147,6 +1347,7 @@ mod tests {
                 victim: b as u8,
                 weapon: 2,
                 zone: ZONE_HEAD,
+                tick: g.tick,
             },
         );
         let pb = g.players[b].as_ref().unwrap();
@@ -1189,6 +1390,7 @@ mod tests {
                 victim: b as u8,
                 weapon: 3,
                 zone: 1,
+                tick: g.tick,
             },
         );
         assert_eq!(g.players[b].as_ref().unwrap().health, 100.);
@@ -1203,6 +1405,7 @@ mod tests {
                 victim: c as u8,
                 weapon: 0,
                 zone: 1,
+                tick: g.tick,
             },
         );
         assert_eq!(g.players[c].as_ref().unwrap().health, 100.);
@@ -1215,6 +1418,7 @@ mod tests {
                     victim: b as u8,
                     weapon: 4,
                     zone: 2,
+                    tick: g.tick,
                 },
             );
         }
@@ -1227,6 +1431,7 @@ mod tests {
                 victim: a as u8,
                 weapon: 0,
                 zone: 0,
+                tick: g.tick,
             },
         );
         g.handle(
@@ -1235,6 +1440,7 @@ mod tests {
                 victim: a as u8,
                 weapon: 0,
                 zone: 0,
+                tick: g.tick,
             },
         );
         assert_eq!(g.players[a].as_ref().unwrap().health, 100.);
@@ -1397,6 +1603,7 @@ mod tests {
                     victim: b as u8,
                     weapon,
                     zone: ZONE_HEAD,
+                    tick: g.tick,
                 },
             )
         };

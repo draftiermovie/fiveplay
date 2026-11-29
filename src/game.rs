@@ -19,6 +19,8 @@ pub enum Screen {
     Results,
     /// Pre-match map + mode vote.
     Vote,
+    /// The list of online servers.
+    Servers,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Mode {
@@ -164,6 +166,9 @@ pub struct Settings {
     /// Controller look speed multiplier and vertical inversion.
     pub pad_sensitivity: f32,
     pub pad_invert: bool,
+    /// Graphics preset and frame-rate limit (0 = none); see `graphics`.
+    pub quality: crate::graphics::Quality,
+    pub fps_cap: u32,
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -178,6 +183,8 @@ impl Default for Settings {
             bindings: default(),
             pad_sensitivity: 1.,
             pad_invert: false,
+            quality: default(),
+            fps_cap: 0,
         }
     }
 }

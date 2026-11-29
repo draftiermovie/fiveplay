@@ -26,6 +26,8 @@ services:
       FIVEPLAY_MAX_PLAYERS: ${FIVEPLAY_MAX_PLAYERS:-6}
       # 1: players vote on the next map and mode; 0: play the rotation.
       FIVEPLAY_VOTE: ${FIVEPLAY_VOTE:-1}
+      # Name shown in players' server browsers.
+      FIVEPLAY_NAME: ${FIVEPLAY_NAME:-FIVEPLAY SERVER}
       # Bots fill each match up to this many combatants; 0 for none.
       FIVEPLAY_BOTS: ${FIVEPLAY_BOTS:-4}
       # Worker threads for parallel work; capped at the CPU cores present.
