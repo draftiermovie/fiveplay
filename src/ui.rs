@@ -529,7 +529,12 @@ fn menu_screen(
                 column_panel(p, &ui.panel_blue, 32., 38., |p| {
                     text(p, "01 / READY TO DEPLOY", 13., SKY);
                     primary_button(p, ui, "PLAY", Action::Play);
-                    button(p, ui, "PLAY ONLINE", Action::Online);
+                    let online = if net.failed {
+                        "RETRY CONNECTION"
+                    } else {
+                        "PLAY ONLINE"
+                    };
+                    button(p, ui, online, Action::Online);
                     let cursor = if net.editing { "_" } else { "" };
                     let address = if net.address.is_empty() && !net.editing {
                         "CLICK TO ENTER".to_string()
@@ -549,7 +554,7 @@ fn menu_screen(
                         &format!("NAME / {}{cursor}", net.name),
                         Action::EditName,
                     );
-                    label(p, "", 13., SKY, 12);
+                    label(p, &net.status, 13., SKY, 12);
                     button(p, ui, "LOADOUT", Action::Loadout);
                     button(p, ui, "SETTINGS", Action::Settings);
                     button(p, ui, "PROFILE", Action::Profile);
@@ -1099,8 +1104,9 @@ pub fn setup(mut commands: Commands, assets: Res<AssetServer>) {
     commands.insert_resource(crate::models::Models::load(&assets));
     spawn_fps(&mut commands);
     commands.insert_resource(AudioBank {
-        blaster: assets.load("audio/blaster.ogg"),
-        blaster_repeater: assets.load("audio/blaster_repeater.ogg"),
+        shots: std::array::from_fn(|index| assets.load(format!("audio/shot{index}.wav"))),
+        reload_start: assets.load("audio/reload_start.wav"),
+        reload_ready: assets.load("audio/reload_ready.wav"),
         enemy_attack: assets.load("audio/enemy_attack.ogg"),
         enemy_hurt: assets.load("audio/enemy_hurt.ogg"),
         jumps: [
@@ -1124,7 +1130,7 @@ pub fn refresh(
     crosshairs: Res<Crosshairs>,
     ui: Res<UiAssets>,
     mouse: Res<ButtonInput<MouseButton>>,
-    mut state: ResMut<UiState>,
+    (mut state, mut failed): (ResMut<UiState>, Local<bool>),
     roots: Query<Entity, With<UiRoot>>,
     mut labels: Query<(&Label, &mut Text)>,
     mut bars: Query<&mut Node, With<LoadingBar>>,
@@ -1143,7 +1149,7 @@ pub fn refresh(
     for mut bar in &mut bars {
         bar.width = percent(progress.done as f32 / progress.total.max(1) as f32 * 100.);
     }
-    if state.0 == screen {
+    if state.0 == screen && (screen != Screen::Menu || *failed == net.failed) {
         for (tag, mut text) in &mut labels {
             let value = match tag.0 {
                 1 => format!(
@@ -1274,6 +1280,7 @@ pub fn refresh(
         return;
     }
     state.0 = screen;
+    *failed = net.failed;
     for entity in &roots {
         commands.entity(entity).despawn();
     }
@@ -1333,6 +1340,7 @@ pub fn interact(
     mut lights: Query<&mut DirectionalLight>,
     mut window: Single<&mut Window>,
     mut exit: MessageWriter<AppExit>,
+    spatial: avian3d::prelude::SpatialQuery,
     mut bots: Query<(&mut crate::combat::Bot, &mut Transform, &mut Visibility), Without<Player>>,
     (mut board, mut rebind, mut objective, mut spectate, mut vote, mut net, mut supplies): (
         ResMut<Scoreboard>,
@@ -1442,8 +1450,13 @@ pub fn interact(
                 }
                 *spectate = default();
                 session.damage = 0.;
+                let threats = bots.iter().filter_map(|(bot, tr, _)| {
+                    (bot.health > 0. && crate::score::enemies(session.mode, PLAYER, bot.id()))
+                        .then_some((tr.translation + Vec3::Y * 1.5, tr.translation))
+                });
+                let spawn = crate::world::covered_spawn(session.mode, PLAYER, threats, &spatial);
                 player.0.redeploy();
-                player.1.translation = crate::world::player_spawn(session.map, session.mode);
+                player.1.translation = spawn + Vec3::Y * (crate::player::FEET_OFFSET + 0.05);
                 let selected = arsenal.selected;
                 *arsenal = Arsenal::default();
                 arsenal.selected = selected;
@@ -1479,6 +1492,7 @@ pub fn interact(
                 settings.show_fps = !settings.show_fps;
                 state.0 = Screen::Loading;
             }
+            Action::Online if net.active() => {}
             Action::Online => {
                 net.connect();
                 state.0 = Screen::Loading;

@@ -8,6 +8,7 @@ pub struct Player {
     pub pitch: f32,
     pub velocity: Vec3,
     pub slide: f32,
+    pub crouched: bool,
     pub grounded: bool,
     pub hurt_time: f32,
 }
@@ -19,6 +20,7 @@ impl Default for Player {
             pitch: 0.,
             velocity: Vec3::ZERO,
             slide: 0.,
+            crouched: false,
             grounded: true,
             hurt_time: 0.,
         }
@@ -36,6 +38,19 @@ impl Player {
         };
     }
 }
+pub const FEET_OFFSET: f32 = 0.87;
+const RADIUS: f32 = 0.32;
+const STANDING_SEGMENT: f32 = 1.1;
+const CROUCH_SEGMENT: f32 = 0.54;
+const CROUCH_DROP: f32 = (STANDING_SEGMENT - CROUCH_SEGMENT) * 0.5;
+const COLLISION_SKIN: f32 = 0.02;
+
+impl Player {
+    pub fn eye_height(&self) -> f32 {
+        if self.crouched { 0.22 } else { 0.65 }
+    }
+}
+
 /// Radians per second at full right-stick deflection and sensitivity 1.
 const PAD_TURN: f32 = 3.;
 pub fn look(
@@ -96,7 +111,7 @@ pub fn movement(
     let (p, tr) = &mut *player;
     let binds = settings.bindings;
     let aiming = mouse.pressed(MouseButton::Right) || pad.aim;
-    let crouch = binds.pressed(&keys, Bind::Crouch) || pad.crouch;
+    let wants_crouch = binds.pressed(&keys, Bind::Crouch) || pad.crouch;
     let sprint = (binds.pressed(&keys, Bind::Sprint) || pad.sprint) && !aiming;
     if (binds.just_pressed(&keys, Bind::Crouch) || pad.crouch_just) && sprint && p.grounded {
         // Launch the slide at slide speed along the current direction of travel;
@@ -110,7 +125,27 @@ pub fn movement(
         }
     }
     p.slide = (p.slide - dt).max(0.);
-    let speed = if crouch {
+    let filter = SpatialQueryFilter::default();
+    let crouched_shape = Collider::capsule(RADIUS, CROUCH_SEGMENT);
+    if wants_crouch || p.slide > 0. {
+        p.crouched = true;
+    } else if p.crouched {
+        // Sweep the short capsule up to the standing head height. The
+        // swept volume covers the entire standing capsule at the same feet.
+        let hit = spatial.cast_shape(
+            &crouched_shape,
+            tr.translation - Vec3::Y * CROUCH_DROP,
+            Quat::IDENTITY,
+            Dir3::Y,
+            &ShapeCastConfig {
+                max_distance: 2. * CROUCH_DROP + COLLISION_SKIN,
+                ..default()
+            },
+            &filter,
+        );
+        p.crouched = hit.is_some();
+    }
+    let speed = if p.crouched {
         3.
     } else if sprint {
         9.
@@ -140,7 +175,7 @@ pub fn movement(
             Dir3::NEG_Y,
             1.08,
             true,
-            &SpatialQueryFilter::default(),
+            &filter,
         )
         .is_some();
     if p.grounded && !was_grounded && p.velocity.y < -3. {
@@ -158,24 +193,31 @@ pub fn movement(
         });
     }
     p.velocity.y -= 20. * dt;
-    // Sweep the player capsule along each axis; collider dimensions stay fixed while crouching.
+    // Keep the player transform anchored to the standing centre for spawns
+    // and networking. Only the swept collider changes size and centre.
+    let (shape, offset) = if p.crouched {
+        (crouched_shape, Vec3::NEG_Y * CROUCH_DROP)
+    } else {
+        (Collider::capsule(RADIUS, STANDING_SEGMENT), Vec3::ZERO)
+    };
     for axis in [Vec3::X, Vec3::Z, Vec3::Y] {
         let delta = axis * p.velocity.dot(axis) * dt;
         let distance = delta.length();
         if let Ok(dir) = Dir3::new(delta) {
-            let shape = Collider::capsule(0.32, 1.1);
             let hit = spatial.cast_shape(
                 &shape,
-                tr.translation,
+                tr.translation + offset,
                 Quat::IDENTITY,
                 dir,
                 &ShapeCastConfig {
-                    max_distance: distance + 0.02,
+                    max_distance: distance + COLLISION_SKIN,
                     ..default()
                 },
-                &SpatialQueryFilter::default(),
+                &filter,
             );
-            let allowed = hit.map_or(distance, |h| (h.distance - 0.02).max(0.).min(distance));
+            let allowed = hit.map_or(distance, |h| {
+                (h.distance - COLLISION_SKIN).clamp(0., distance)
+            });
             tr.translation += *dir * allowed;
             if allowed < distance {
                 let blocked_velocity = axis * p.velocity.dot(axis);
@@ -189,8 +231,9 @@ pub fn movement(
         tr.translation = crate::world::player_spawn(session.map, session.mode);
         p.velocity = Vec3::ZERO;
         p.slide = 0.;
+        p.crouched = false;
     }
-    let eye = if crouch || p.slide > 0. { 0.22 } else { 0.65 };
+    let eye = p.eye_height();
     let bob = if p.grounded {
         (time.elapsed_secs() * 12.).sin() * axis.length() * 0.025
     } else {
@@ -227,12 +270,14 @@ mod tests {
             pitch: -0.3,
             velocity: Vec3::new(12., -4., 0.),
             slide: 0.5,
+            crouched: true,
             grounded: false,
             hurt_time: 0.,
         };
         p.redeploy();
         assert_eq!(p.health, 100.);
         assert_eq!(p.slide, 0.);
+        assert!(!p.crouched);
         assert_eq!(p.velocity, Vec3::ZERO);
         assert_eq!((p.yaw, p.pitch), (1.2, -0.3));
     }

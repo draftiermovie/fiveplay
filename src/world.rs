@@ -6,6 +6,7 @@ use crate::{
 };
 use avian3d::prelude::*;
 use bevy::prelude::*;
+use fiveplay_net::arena::{Paint, foundry_blocks as shared_foundry_blocks};
 /// Build steps on the loading screen: arena, bots, settle.
 pub const STAGES: usize = 3;
 #[derive(Resource, Default)]
@@ -210,6 +211,15 @@ fn sector05(commands: &mut Commands, meshes: &mut Assets<Mesh>, palette: &Palett
             palette.blue.clone(),
             Vec3::new(0., 0.02, z),
             Vec3::new(55., 0.04, 0.15),
+        );
+    }
+    for (centre, size) in fiveplay_net::arena::low_passages() {
+        solid(
+            commands,
+            meshes,
+            palette.metal.clone(),
+            Vec3::from(centre),
+            Vec3::from(size),
         );
     }
     for x in [-24., 24.] {
@@ -421,74 +431,10 @@ fn skyreach(commands: &mut Commands, meshes: &mut Assets<Mesh>, models: &Models)
         commands.entity(drone).insert(orbit);
     }
 }
-/// Surface of a Foundry block.
-#[derive(Clone, Copy, PartialEq, Debug)]
-enum Paint {
-    Concrete,
-    Wall,
-    Metal,
-    Rust,
-    Teal,
-    Hazard,
-    Lamp,
-}
-/// Foundry's collidable geometry: (centre, size, paint). Floor top is y = 0.
-/// The layout is point-symmetric (x, z) -> (-x, -z), so neither side has an
-/// advantage, and it keeps every spawn point, both flag bases and the hill
-/// clear (see the test below).
-fn foundry_blocks() -> Vec<(Vec3, Vec3, Paint)> {
-    use Paint::*;
-    let mut blocks = vec![
-        (Vec3::new(0., -0.5, 0.), Vec3::new(60., 1., 60.), Concrete),
-        (Vec3::new(0., 3.5, -30.), Vec3::new(60., 7., 1.), Wall),
-        (Vec3::new(0., 3.5, 30.), Vec3::new(60., 7., 1.), Wall),
-        (Vec3::new(-30., 3.5, 0.), Vec3::new(1., 7., 60.), Wall),
-        (Vec3::new(30., 3.5, 0.), Vec3::new(1., 7., 60.), Wall),
-        // The furnace deck in the middle (the hill) with a crate on top.
-        (Vec3::new(0., 0.5, 0.), Vec3::new(10., 1., 10.), Metal),
-        (Vec3::new(0., 1.5, 0.), Vec3::new(2., 1., 2.), Hazard),
-    ];
-    // Hazard stripes around the deck (flat, walkable).
-    for (pos, size) in [
-        (Vec3::new(0., 0.02, 6.), Vec3::new(12.3, 0.04, 0.3)),
-        (Vec3::new(0., 0.02, -6.), Vec3::new(12.3, 0.04, 0.3)),
-        (Vec3::new(6., 0.02, 0.), Vec3::new(0.3, 0.04, 12.3)),
-        (Vec3::new(-6., 0.02, 0.), Vec3::new(0.3, 0.04, 12.3)),
-    ] {
-        blocks.push((pos, size, Hazard));
-    }
-    // One half of the yard; the other half is the same turned 180 degrees.
-    let half = [
-        // Gantry: a 2 m deck along the end wall, reached by a 1 m step at
-        // each end, with chest-high plates along its front edge.
-        (Vec3::new(0., 1., 24.), Vec3::new(18., 2., 5.), Metal),
-        (Vec3::new(10.5, 0.5, 24.), Vec3::new(3., 1., 5.), Metal),
-        (Vec3::new(-10.5, 0.5, 24.), Vec3::new(3., 1., 5.), Metal),
-        (Vec3::new(4.5, 2.55, 21.7), Vec3::new(4., 1.1, 0.4), Hazard),
-        (Vec3::new(-4.5, 2.55, 21.7), Vec3::new(4., 1.1, 0.4), Hazard),
-        // Shipping containers: lane blockers and a two-high stack.
-        (Vec3::new(12., 1.4, 9.), Vec3::new(2.6, 2.8, 6.5), Teal),
-        (Vec3::new(-7., 1.4, 14.), Vec3::new(6.5, 2.8, 2.6), Rust),
-        (Vec3::new(-16., 1.4, 4.), Vec3::new(2.6, 2.8, 6.5), Rust),
-        (Vec3::new(-16., 4.2, 4.), Vec3::new(2.6, 2.8, 6.5), Teal),
-        // Concrete pillars that break the long sightlines.
-        (Vec3::new(6., 2., 18.), Vec3::new(1.5, 4., 1.5), Wall),
-        (Vec3::new(-6., 2., 18.), Vec3::new(1.5, 4., 1.5), Wall),
-        // Waist-high crates and the walls beside each flag base.
-        (Vec3::new(8., 0.55, -3.), Vec3::new(1.6, 1.1, 1.6), Hazard),
-        (Vec3::new(20., 0.55, 12.), Vec3::new(1.6, 1.1, 1.6), Rust),
-        (Vec3::new(-20., 0.55, 12.), Vec3::new(1.6, 1.1, 1.6), Teal),
-        (Vec3::new(25., 0.55, 4.), Vec3::new(3., 1.1, 0.4), Hazard),
-        (Vec3::new(25., 0.55, -4.), Vec3::new(3., 1.1, 0.4), Hazard),
-        // Lamp strips high on the walls.
-        (Vec3::new(0., 5.5, 29.4), Vec3::new(50., 0.15, 0.1), Lamp),
-        (Vec3::new(29.4, 5.5, 0.), Vec3::new(0.1, 0.15, 50.), Lamp),
-    ];
-    for (pos, size, paint) in half {
-        blocks.push((pos, size, paint));
-        blocks.push((Vec3::new(-pos.x, pos.y, -pos.z), size, paint));
-    }
-    blocks
+fn foundry_blocks() -> impl Iterator<Item = (Vec3, Vec3, Paint)> {
+    shared_foundry_blocks()
+        .into_iter()
+        .map(|(centre, size, paint)| (Vec3::from(centre), Vec3::from(size), paint))
 }
 /// Dusk-lit container yard: a furnace deck in the middle, raised gantries at
 /// both ends, containers and pillars for cover.
@@ -685,6 +631,28 @@ pub fn player_spawn(map: Map, mode: Mode) -> Vec3 {
         Map::Foundry => Vec3::new(0., 1., 16.),
     }
 }
+/// Rank spawn points by enemy sightlines, then distance to the nearest enemy.
+pub fn covered_spawn(
+    mode: Mode,
+    id: usize,
+    threats: impl Iterator<Item = (Vec3, Vec3)>,
+    spatial: &SpatialQuery,
+) -> Vec3 {
+    let threats: Vec<_> = threats.collect();
+    (0..6)
+        .filter(|k| !mode.teams() || k % 2 == crate::score::team(id))
+        .map(|k| {
+            let feet = spawn_point(k);
+            let safety = fiveplay_net::arena::spawn_safety(threats.iter().map(|&(eye, body)| {
+                let distance = feet.distance(body);
+                let exposed = crate::ai::visible(spatial, eye, feet + Vec3::Y * 1.52);
+                (exposed, distance)
+            }));
+            (feet, safety)
+        })
+        .max_by(|a, b| a.1.compare(b.1))
+        .map_or(spawn_point(0), |(feet, _)| feet)
+}
 pub fn animate(
     time: Res<Time>,
     session: Res<Session>,
@@ -734,7 +702,7 @@ mod tests {
             let [x, z] = fiveplay_net::supply_spot(fiveplay_net::MAP_FOUNDRY, i);
             points.push(Vec3::new(x, 0., z));
         }
-        let blocks = foundry_blocks();
+        let blocks: Vec<_> = foundry_blocks().collect();
         for (pos, size, paint) in &blocks {
             let top = pos.y + size.y * 0.5;
             if top < 0.1 || *paint == Paint::Lamp {

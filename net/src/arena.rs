@@ -1,0 +1,207 @@
+//! Cover geometry and spawn scoring shared by the client and dedicated server.
+
+use crate::{MAP_FOUNDRY, MAP_SKYREACH, V3};
+use std::cmp::Ordering;
+
+#[derive(Clone, Copy)]
+pub struct SpawnSafety {
+    exposed_to: usize,
+    nearest: f32,
+}
+
+impl SpawnSafety {
+    pub fn compare(self, other: Self) -> Ordering {
+        other
+            .exposed_to
+            .cmp(&self.exposed_to)
+            .then_with(|| self.nearest.total_cmp(&other.nearest))
+    }
+}
+
+/// A spawn seen by fewer enemies wins. Equal exposure favours distance.
+pub fn spawn_safety(threats: impl Iterator<Item = (bool, f32)>) -> SpawnSafety {
+    threats.fold(
+        SpawnSafety {
+            exposed_to: 0,
+            nearest: f32::INFINITY,
+        },
+        |mut safety, (exposed, distance)| {
+            safety.exposed_to += exposed as usize;
+            safety.nearest = safety.nearest.min(distance);
+            safety
+        },
+    )
+}
+
+/// Two low roofs with side supports and a route through each.
+pub fn low_passages() -> [(V3, V3); 6] {
+    let roof = [5., 0.3, 3.];
+    let support = [0.4, 1.4, 3.];
+    [
+        ([0., 1.55, -10.], roof),
+        ([-2.3, 0.7, -10.], support),
+        ([2.3, 0.7, -10.], support),
+        ([0., 1.55, 10.], roof),
+        ([-2.3, 0.7, 10.], support),
+        ([2.3, 0.7, 10.], support),
+    ]
+}
+
+/// Surface of a Foundry block.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Paint {
+    Concrete,
+    Wall,
+    Metal,
+    Rust,
+    Teal,
+    Hazard,
+    Lamp,
+}
+/// Foundry's collidable geometry: (centre, size, paint). Floor top is y = 0.
+/// The layout is point-symmetric (x, z) -> (-x, -z), so neither side has an
+/// advantage, and it keeps every spawn point, both flag bases and the hill
+/// clear (see the test below).
+pub fn foundry_blocks() -> Vec<(V3, V3, Paint)> {
+    use Paint::*;
+    let mut blocks = vec![
+        ([0., -0.5, 0.], [60., 1., 60.], Concrete),
+        ([0., 3.5, -30.], [60., 7., 1.], Wall),
+        ([0., 3.5, 30.], [60., 7., 1.], Wall),
+        ([-30., 3.5, 0.], [1., 7., 60.], Wall),
+        ([30., 3.5, 0.], [1., 7., 60.], Wall),
+        // The furnace deck in the middle (the hill) with a crate on top.
+        ([0., 0.5, 0.], [10., 1., 10.], Metal),
+        ([0., 1.5, 0.], [2., 1., 2.], Hazard),
+    ];
+    // Hazard stripes around the deck (flat, walkable).
+    for (pos, size) in [
+        ([0., 0.02, 6.], [12.3, 0.04, 0.3]),
+        ([0., 0.02, -6.], [12.3, 0.04, 0.3]),
+        ([6., 0.02, 0.], [0.3, 0.04, 12.3]),
+        ([-6., 0.02, 0.], [0.3, 0.04, 12.3]),
+    ] {
+        blocks.push((pos, size, Hazard));
+    }
+    // One half of the yard; the other half is the same turned 180 degrees.
+    let half = [
+        // Gantry: a 2 m deck along the end wall, reached by a 1 m step at
+        // each end, with chest-high plates along its front edge.
+        ([0., 1., 24.], [18., 2., 5.], Metal),
+        ([10.5, 0.5, 24.], [3., 1., 5.], Metal),
+        ([-10.5, 0.5, 24.], [3., 1., 5.], Metal),
+        ([4.5, 2.55, 21.7], [4., 1.1, 0.4], Hazard),
+        ([-4.5, 2.55, 21.7], [4., 1.1, 0.4], Hazard),
+        // Shipping containers: lane blockers and a two-high stack.
+        ([12., 1.4, 9.], [2.6, 2.8, 6.5], Teal),
+        ([-7., 1.4, 14.], [6.5, 2.8, 2.6], Rust),
+        ([-16., 1.4, 4.], [2.6, 2.8, 6.5], Rust),
+        ([-16., 4.2, 4.], [2.6, 2.8, 6.5], Teal),
+        // Concrete pillars that break the long sightlines.
+        ([6., 2., 18.], [1.5, 4., 1.5], Wall),
+        ([-6., 2., 18.], [1.5, 4., 1.5], Wall),
+        // Waist-high crates and the walls beside each flag base.
+        ([8., 0.55, -3.], [1.6, 1.1, 1.6], Hazard),
+        ([20., 0.55, 12.], [1.6, 1.1, 1.6], Rust),
+        ([-20., 0.55, 12.], [1.6, 1.1, 1.6], Teal),
+        ([25., 0.55, 4.], [3., 1.1, 0.4], Hazard),
+        ([25., 0.55, -4.], [3., 1.1, 0.4], Hazard),
+        // Lamp strips high on the walls.
+        ([0., 5.5, 29.4], [50., 0.15, 0.1], Lamp),
+        ([29.4, 5.5, 0.], [0.1, 0.15, 50.], Lamp),
+    ];
+    for (pos, size, paint) in half {
+        blocks.push((pos, size, paint));
+        blocks.push(([-pos[0], pos[1], -pos[2]], size, paint));
+    }
+    blocks
+}
+
+/// Interior cover bounding boxes. The server has no physics world, so the
+/// spawn check uses the same Foundry blocks and interior cover dimensions.
+pub fn spawn_cover(map: u8) -> Vec<(V3, V3)> {
+    if map == MAP_FOUNDRY {
+        return foundry_blocks()
+            .into_iter()
+            .map(|(p, size, _)| (p, size))
+            .collect();
+    }
+    if map == MAP_SKYREACH {
+        let mut boxes = vec![
+            ([0., 0.5, 0.], [10.4, 1., 10.4]),
+            ([0., 1.5, 0.], [4.4, 1., 4.4]),
+        ];
+        for (x, z) in [(0., 13.), (0., -13.), (8., 20.), (-8., 20.), (8., -20.), (-8., -20.)] {
+            boxes.push(([x, 0.8, z], [4.4, 1.6, 1.4]));
+        }
+        for x in [-13., 13.] {
+            boxes.push(([x, 0.8, 0.], [1.4, 1.6, 4.4]));
+        }
+        for x in [-1., 1.] {
+            for z in [-1., 1.] {
+                boxes.push(([x * 12., 1.7, z * 10.5], [3., 3.4, 1.4]));
+                boxes.push(([x * 12.8, 1.7, z * 12.7], [1.4, 3.4, 3.]));
+                boxes.push(([x * 22., 0.5, z * 10.], [4.4, 1., 4.4]));
+                boxes.push(([x * 22., 1.25, z * 10.], [2.2, 0.5, 2.2]));
+            }
+        }
+        return boxes;
+    }
+    let mut boxes = Vec::from(low_passages());
+    for x in [-13., 13.] {
+        for z in [-18., -6., 6., 18.] {
+            boxes.push(([x, 1.8, z], [5., 3.6, 5.]));
+            boxes.push(([x, 3.65, z], [5.1, 0.1, 5.1]));
+        }
+    }
+    for x in [-5., 5.] {
+        boxes.push(([x, 1.1, 0.], [3., 2.2, 9.]));
+    }
+    boxes
+}
+
+/// Segment versus an axis-aligned box, using a shared interval along the ray.
+pub fn blocks_sight(from: V3, to: V3, centre: V3, size: V3) -> bool {
+    let (mut near, mut far) = (0_f32, 1_f32);
+    for axis in 0..3 {
+        let min = centre[axis] - size[axis] * 0.5;
+        let max = centre[axis] + size[axis] * 0.5;
+        let delta = to[axis] - from[axis];
+        if delta.abs() < f32::EPSILON {
+            if from[axis] < min || from[axis] > max {
+                return false;
+            }
+        } else {
+            let a = (min - from[axis]) / delta;
+            let b = (max - from[axis]) / delta;
+            near = near.max(a.min(b));
+            far = far.min(a.max(b));
+        }
+        if near > far {
+            return false;
+        }
+    }
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hidden_spawn_beats_distance_and_ties_use_distance() {
+        let hidden = spawn_safety([(false, 5.)].into_iter());
+        let exposed = spawn_safety([(true, 30.)].into_iter());
+        let exposed_near = spawn_safety([(true, 10.)].into_iter());
+        assert!(hidden.compare(exposed).is_gt());
+        assert!(exposed.compare(exposed_near).is_gt());
+    }
+
+    #[test]
+    fn sight_segment_must_reach_the_cover() {
+        let (centre, size) = ([0., 1., 0.], [2., 2., 2.]);
+        assert!(blocks_sight([-2., 1., 0.], [2., 1., 0.], centre, size));
+        assert!(!blocks_sight([-3., 1., 0.], [-2., 1., 0.], centre, size));
+        assert!(!blocks_sight([-2., 3., 0.], [2., 3., 0.], centre, size));
+    }
+}

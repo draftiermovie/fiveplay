@@ -217,6 +217,8 @@ pub fn clean_chat(text: &str) -> Option<String> {
 
 pub type V3 = [f32; 3];
 
+pub mod arena;
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum ClientMsg {
     Hello {

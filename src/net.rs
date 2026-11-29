@@ -37,7 +37,7 @@ use tokio::sync::mpsc::{self, error::TrySendError};
 /// Remote avatars: one per bot entity.
 const SLOTS: usize = COMBATANTS - 1;
 /// Feet sit this far below the capsule centre the protocol sends.
-const CENTRE_TO_FEET: f32 = 0.87;
+const CENTRE_TO_FEET: f32 = crate::player::FEET_OFFSET;
 /// Channel sizes between the game and the connection task. The game drains
 /// both every frame (about 30 messages a second each way), so these only
 /// fill during a long stall; then new messages are dropped, as UDP would,
@@ -79,6 +79,7 @@ pub struct Net {
     pub link: Link,
     /// One line for the main menu (connection progress or the last error).
     pub status: String,
+    pub failed: bool,
     /// The server address is being typed.
     pub editing: bool,
     /// The player name shown to others online is being typed.
@@ -183,11 +184,11 @@ impl Net {
         self.finish_name();
         let endpoint = Self::endpoint(&self.address);
         if endpoint.is_empty() {
-            self.status = "ENTER A SERVER ADDRESS FIRST".into();
+            self.fail("ENTER A SERVER ADDRESS FIRST");
             return;
         }
         let Some(runtime) = crate::background::handle() else {
-            self.status = "NETWORK ERROR: NO BACKGROUND THREAD".into();
+            self.fail("COULD NOT START NETWORK I/O. RETRY OR RESTART THE GAME.");
             return;
         };
         // The address lookup can take seconds; it happens in the task.
@@ -225,6 +226,10 @@ impl Net {
             ..default()
         };
         score::set_roster(None);
+    }
+    fn fail(&mut self, reason: &str) {
+        self.disconnect(reason);
+        self.failed = !self.address.trim().is_empty();
     }
     /// Starts or stops typing one of the two main-menu text fields; only
     /// one is edited at a time.
@@ -438,7 +443,7 @@ async fn connection(
             all.iter().find(|a| a.is_ipv4()).or(all.first()).copied()
         });
     let Some(server) = found else {
-        let reason = format!("CANNOT FIND {}", endpoint.to_uppercase());
+        let reason = format!("CANNOT FIND {}. CHECK THE HOSTNAME AND PORT.", endpoint.to_uppercase());
         let _ = events.send(Event::Failed(reason)).await;
         return;
     };
@@ -697,7 +702,8 @@ pub fn update(
     let messages = match net.receive() {
         Ok(messages) => messages,
         Err(reason) => {
-            net.disconnect(&reason);
+            net.fail(&reason);
+            session.screen = Screen::Menu;
             return;
         }
     };
@@ -712,7 +718,7 @@ pub fn update(
                 }
             }
             ServerMsg::Reject { reason } => {
-                net.disconnect(&format!("SERVER: {reason}"));
+                net.fail(&format!("SERVER REJECTED THE CONNECTION: {reason}"));
                 if session.screen != Screen::Menu {
                     session.screen = Screen::Menu;
                 }
@@ -809,11 +815,11 @@ pub fn update(
     let silent = net.clock - net.last_recv;
     if net.link == Link::Connecting && net.clock - net.started > proto::TIMEOUT {
         let endpoint = Net::endpoint(&net.address).to_uppercase();
-        net.disconnect(&format!("NO ANSWER FROM {endpoint}"));
+        net.fail(&format!("NO RESPONSE FROM {endpoint}. CHECK THE ADDRESS AND PORT."));
         return;
     }
     if net.link != Link::Connecting && silent > proto::TIMEOUT {
-        net.disconnect("CONNECTION LOST");
+        net.fail("CONNECTION LOST. RETRY TO REJOIN THE SERVER.");
         if session.screen != Screen::Menu {
             session.screen = Screen::Menu;
         }
@@ -1139,6 +1145,15 @@ mod tests {
             Event::Failed(reason) => assert!(reason.starts_with("CANNOT FIND"), "{reason}"),
             _ => panic!("expected the lookup to fail"),
         }
+    }
+    #[test]
+    fn connection_failure_keeps_address_for_retry() {
+        let mut net = Net::new("arena.example:7777".into(), "Rook".into());
+        net.fail("NO RESPONSE");
+        assert!(net.failed);
+        assert!(!net.active());
+        assert_eq!(net.address, "arena.example:7777");
+        assert_eq!(net.status, "NO RESPONSE");
     }
     #[test]
     fn name_entry_is_cleaned_and_exclusive_with_the_address() {
