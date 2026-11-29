@@ -9,7 +9,7 @@ A Windows-first Rust FPS project using Bevy 0.20.1 and Avian3D 0.8.0.
 3. **Presentation** — unique authored weapon meshes, rigged reload and firing animation, spatial audio, final music, centered loading branding and fades, scalable menu layouts, settings persistence and key rebinding.
 4. **Performance and multiplayer** — profile 1080p/1440p/4K on named hardware, quality presets and frame-time instrumentation; authoritative server, prediction, reconciliation, lag compensation and anti-cheat boundaries.
 
-This is a staged foundation, not a finished commercial shooter. Online play uses a small dedicated server (see Multiplayer); there are no accounts. Character models are procedural (built from primitives) rather than authored, rigged meshes. Crouching lowers the view but currently keeps the standing collision capsule. No 60 FPS claim is made before hardware profiling.
+This is a staged foundation, not a finished commercial shooter. Online play uses a small dedicated server (see Multiplayer); there are no accounts. Character models are procedural (built from primitives) rather than authored, rigged meshes. Crouching and sliding lower the collision capsule. Try the low passages in Sector 05. Release crouch to stand when there is enough overhead clearance. No 60 FPS claim is made before hardware profiling.
 
 ## Run
 
@@ -37,7 +37,7 @@ This produces `dist/FivePlay.exe`: everything (models, audio, UI images) is insi
 
 **Downloads:** each [GitHub release](https://github.com/draftiermovie/fiveplay/releases) has `FivePlay.exe` (the single file above), `FivePlay.msi`, a macOS `.dmg` and Linux AppImage and `.deb` packages. The MSI is a setup wizard: choose where to install and whether to add a desktop shortcut, and tick "Launch FivePlay" at the end; it adds a Start menu shortcut, shows the game's icon and links in Apps & Features (where Modify adds or removes the desktop shortcut), and a newer MSI upgrades an older install in place. The icon, the installer artwork and the exe's version details come from `packaging/icon.png`: after changing it run `python tools/make_icons.py` (needs Pillow) to rebuild `packaging/windows/fiveplay.ico`, `banner.bmp` and `dialog.bmp`.
 
-Original placeholder WAV assets are included. Regenerate them with `./tools/generate_audio.ps1` (Windows PowerShell) or `python tools/generate_audio.py` if Python is installed.
+Original WAV assets are included. Run `python tools/generate_audio.py` to regenerate the five firing sounds, reload start and ready cues, and menu music.
 
 ### Linux
 
@@ -123,7 +123,7 @@ Hold **Tab** during a match for the standings; the kill feed (kills and flag eve
 
 When you die the match keeps running. A short kill-cam turns towards your killer and shows their remaining health; then a chase camera follows a living combatant (your killer first, then teammates first in team modes). Switch with your left/right movement keys or the PREV/NEXT buttons. After a 3 s countdown, press Jump (Space) or click REDEPLOY. Escape pauses; Resume returns to spectating.
 
-Bots use a navigation grid sampled from each map's colliders and A* pathfinding, so they path around cover and climb 1 m ledges (the Skyreach hill and perches). Each bot targets the nearest visible enemy, preferring whoever last shot it, then holds its own preferred range while strafing; now and then it takes nearby high ground. Below 40 health it retreats to a spot its attacker cannot see and heals. Bot shots can miss, more often at range and against moving targets, and leave tracers. Bots respawn after three seconds at the spawn point furthest from their enemies.
+Bots use a navigation grid sampled from each map's colliders and A* pathfinding, so they path around cover and climb 1 m ledges (the Skyreach hill and perches). Each bot targets the nearest visible enemy, preferring whoever last shot it, then holds its own preferred range while strafing; now and then it takes nearby high ground. Below 40 health it retreats to a spot its attacker cannot see and heals. Bot shots can miss, more often at range and against moving targets, and leave tracers. Offline redeploys and dedicated-server spawns prefer points out of enemy sight, then favour the spawn farthest from the nearest enemy among equally exposed points.
 
 For an unattended AI check, `FIVEPLAY_SOAK=60 cargo run -- --smoke-test` keeps the last (Foundry) match running for 60 s; add `FIVEPLAY_SMOKE_MODE=kc` (or `ffa`, `tdm`, `ctf`, `koth`, `gun`) to choose the mode (the player is a spectator in smoke tests), logging each bot's plan every five seconds and the final standings.
 

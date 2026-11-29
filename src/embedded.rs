@@ -63,6 +63,13 @@ mod tests {
         for path in [
             "audio/menu.wav",
             "audio/blaster.ogg",
+            "audio/shot0.wav",
+            "audio/shot1.wav",
+            "audio/shot2.wav",
+            "audio/shot3.wav",
+            "audio/shot4.wav",
+            "audio/reload_start.wav",
+            "audio/reload_ready.wav",
             "models/blaster.glb",
             "ui/adventure/panel.png",
             "ui/maps/skyreach.png",

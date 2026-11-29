@@ -7,7 +7,7 @@ use crate::{
     player::Player,
     save::Career,
     score::{self, PLAYER, Scoreboard},
-    world::{LoadedMap, Palette, spawn_point},
+    world::{LoadedMap, Palette, covered_spawn},
 };
 use avian3d::prelude::*;
 use bevy::prelude::*;
@@ -292,7 +292,7 @@ fn rand(seed: &mut u64) -> f32 {
         .wrapping_add(1_442_695_040_888_963_407);
     (*seed >> 40) as f32 / (1u64 << 24) as f32
 }
-fn visible(spatial: &SpatialQuery, from: Vec3, to: Vec3) -> bool {
+pub(crate) fn visible(spatial: &SpatialQuery, from: Vec3, to: Vec3) -> bool {
     let delta = to - from;
     let distance = delta.length();
     let Ok(dir) = Dir3::new(delta) else {
@@ -351,25 +351,6 @@ fn passable(nav: &NavGrid, from: Vec3, to: Vec3) -> bool {
     let floor = nav.height_at(from).unwrap_or(from.y).max(from.y - 0.2);
     nav.walkable(cell) && nav.height[index(cell)] - floor <= STEP
 }
-/// The spawn point furthest from every living enemy of `id`.
-fn safest_spawn(mode: Mode, id: usize, bodies: &[Body]) -> Vec3 {
-    // In team modes only your own side's points (Red even, Blue odd).
-    (0..6)
-        .filter(|k| !mode.teams() || k % 2 == score::team(id))
-        .map(spawn_point)
-        .max_by(|a, b| {
-            let threat = |p: &Vec3| {
-                bodies
-                    .iter()
-                    .filter(|o| o.alive && score::enemies(mode, id, o.id))
-                    .map(|o| o.feet.distance(*p))
-                    .fold(f32::MAX, f32::min)
-            };
-            threat(a).total_cmp(&threat(b))
-        })
-        .unwrap_or(spawn_point(id - 1))
-}
-
 pub fn bots(
     mut commands: Commands,
     time: Res<Time>,
@@ -400,9 +381,9 @@ pub fn bots(
     let center = player.1.translation;
     let mut bodies = vec![Body {
         id: PLAYER,
-        feet: center - Vec3::Y * 0.87,
+        feet: center - Vec3::Y * crate::player::FEET_OFFSET,
         chest: center,
-        eye: center + Vec3::Y * 0.65,
+        eye: center + Vec3::Y * player.0.eye_height(),
         // In the smoke test the player is a spectator the bots ignore.
         alive: player.0.health > 0. && !options.smoke_test,
         speed: Vec2::new(player.0.velocity.x, player.0.velocity.z).length(),
@@ -427,7 +408,10 @@ pub fn bots(
             *visibility = Visibility::Hidden;
             if bot.respawn <= 0. {
                 bot.revive();
-                tr.translation = safest_spawn(mode, me, &bodies);
+                let threats = bodies.iter().filter_map(|o| {
+                    (o.alive && score::enemies(mode, me, o.id)).then_some((o.eye, o.feet))
+                });
+                tr.translation = covered_spawn(mode, me, threats, &spatial);
                 *visibility = Visibility::Inherited;
             }
             continue;
