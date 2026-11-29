@@ -14,6 +14,7 @@
 use crate::{
     combat::{Bot, Effect},
     game::*,
+    objective::Objective,
     player::Player,
     save::Career,
     score::{self, BLUE, COMBATANTS, PLAYER, RED, Roster, Scoreboard},
@@ -665,10 +666,89 @@ fn mode_of(id: u8) -> Mode {
     match id {
         proto::MODE_TDM => Mode::TeamDeathmatch,
         proto::MODE_GUN => Mode::GunGame,
+        proto::MODE_CTF => Mode::CaptureTheFlag,
+        proto::MODE_KOTH => Mode::KingOfTheHill,
+        proto::MODE_KC => Mode::KillConfirmed,
         _ => Mode::FreeForAll,
     }
 }
+/// This client's server team in the latest snapshot.
+fn my_team(net: &Net) -> Option<u8> {
+    let snap = net.latest.as_ref()?;
+    snap.players
+        .iter()
+        .find(|p| p.id == net.my_id)
+        .map(|p| p.team)
+}
+/// Shows the server's flags, hill and tags in the objective resource, in
+/// this client's colours (its own team is Blue).
+fn mirror_objective(net: &Net, snap: &Snapshot, my_team: u8, obj: &mut Objective) {
+    use crate::objective::{Flag, FlagState, Tag};
+    let colour = |team: u8| if team == my_team { BLUE } else { RED };
+    crate::objective::set_blue_west(my_team == 0);
+    for t in 0..2u8 {
+        let f = snap.flags[t as usize];
+        let state = match f.state {
+            proto::FLAG_CARRIED => net
+                .local_id(f.carrier)
+                .map_or(FlagState::Dropped, FlagState::Carried),
+            proto::FLAG_DROPPED => FlagState::Dropped,
+            _ => FlagState::Home,
+        };
+        obj.flags[colour(t)] = Flag {
+            state,
+            pos: Vec3::from(f.pos),
+            return_time: f.return_in,
+        };
+    }
+    obj.hill_owner = match snap.hill {
+        proto::HILL_TEAM0 => Some(colour(0)),
+        proto::HILL_TEAM1 => Some(colour(1)),
+        _ => None,
+    };
+    obj.contested = snap.hill == proto::HILL_CONTESTED;
+    obj.tags = snap
+        .tags
+        .iter()
+        .map(|&(pos, team)| Tag {
+            pos: Vec3::from(pos),
+            team: colour(team),
+            time: proto::rules::TAG_TIME,
+        })
+        .collect();
+}
+/// The kill-feed line (and, for this player, the notice) for an objective
+/// event, in this client's colours.
+fn objective_text(net: &Net, event: u8, team: u8, player: u8) -> (String, Option<&'static str>) {
+    let mine = my_team(net) == Some(team);
+    let flag = if mine { "BLUE" } else { "RED" };
+    let who = net.local_id(player).map_or("?".into(), score::name);
+    let me = player == net.my_id;
+    match event {
+        proto::EV_FLAG_TAKEN => (
+            format!("{who} TOOK THE {flag} FLAG"),
+            me.then_some("YOU HAVE THE FLAG  /  RETURN TO BASE"),
+        ),
+        proto::EV_FLAG_DROPPED => (format!("{who} DROPPED THE {flag} FLAG"), None),
+        proto::EV_FLAG_RETURNED => (format!("{who} RETURNED THE {flag} FLAG"), None),
+        proto::EV_FLAG_RESET => (format!("THE {flag} FLAG RETURNED"), None),
+        proto::EV_FLAG_CAPTURED => (
+            format!("{who} CAPTURED THE {flag} FLAG"),
+            Some(if mine {
+                "THE ENEMY CAPTURED YOUR FLAG"
+            } else {
+                "FLAG CAPTURED"
+            }),
+        ),
+        proto::EV_TAG_CONFIRMED => (
+            format!("{who} CONFIRMED A KILL"),
+            me.then_some("KILL CONFIRMED  +1"),
+        ),
+        _ => (format!("{who} DENIED A KILL"), me.then_some("KILL DENIED")),
+    }
+}
 type Extras<'w> = (
+    ResMut<'w, Objective>,
     Res<'w, Palette>,
     ResMut<'w, Assets<Mesh>>,
     ResMut<'w, crate::supply::Supplies>,
@@ -686,7 +766,7 @@ pub fn update(
     loaded: Res<LoadedMap>,
     (mut bots, mut player, spatial): World3d,
     (mut board, mut career, mut spectate, mut arsenal, mut actions): Match,
-    (palette, mut meshes, mut supplies, mut vote, mut state): Extras,
+    (mut objective, palette, mut meshes, mut supplies, mut vote, mut state): Extras,
 ) {
     let dt = time.delta_secs();
     net.clock += dt;
@@ -799,6 +879,18 @@ pub fn update(
                     }
                 }
             }
+            ServerMsg::Objective {
+                event,
+                team,
+                player,
+            } => {
+                let (line, notice) = objective_text(&net, event, team, player);
+                board.announce(line);
+                if let Some(notice) = notice {
+                    session.notice = notice.into();
+                    session.notice_time = 3.;
+                }
+            }
             ServerMsg::Chat { from, text } => {
                 let who = if from == net.my_id {
                     net.name.clone()
@@ -879,6 +971,9 @@ pub fn update(
                 &spatial,
             );
             supplies.set_available(snap.supplies);
+            if let Some(team) = my_team(&net) {
+                mirror_objective(&net, &snap, team, &mut objective);
+            }
             if snap.phase == proto::PHASE_VOTE {
                 let options = snap
                     .vote_options
@@ -970,7 +1065,7 @@ fn apply(
     career.deaths += me.deaths.saturating_sub(net.seen.1) as u32;
     net.seen = (me.kills, me.deaths);
     let (mine, theirs) = if me.team == 0 { (0, 1) } else { (1, 0) };
-    if session.mode == Mode::TeamDeathmatch {
+    if session.mode.teams() {
         session.blue = snap.team_score[mine] as u32;
         session.red = snap.team_score[theirs] as u32;
     } else {
@@ -1247,6 +1342,21 @@ mod tests {
         net.type_key(&Key::Character(" ace\t9!".into()));
         net.type_key(&Key::Enter);
         assert_eq!(net.name, "ME ACE9");
+    }
+    #[test]
+    fn objective_rules_match_the_offline_game() {
+        use crate::objective as obj;
+        assert_eq!(proto::score_limit(proto::MODE_CTF) as u32, obj::CTF_LIMIT);
+        assert_eq!(proto::score_limit(proto::MODE_KOTH) as u32, obj::KOTH_LIMIT);
+        assert_eq!(proto::score_limit(proto::MODE_KC) as u32, obj::KC_LIMIT);
+        assert_eq!(proto::rules::HILL_RADIUS, obj::HILL_RADIUS);
+        assert_eq!(proto::rules::MAX_TAGS, obj::MAX_TAGS);
+        // Offline Blue is east; online a team-0 player's Blue base is west.
+        assert_eq!(obj::base(BLUE).x, 26.);
+        assert_eq!(Vec3::from(proto::rules::base(1)), obj::base(BLUE));
+        for mode in proto::ONLINE_MODES {
+            assert_eq!(mode_of(mode).teams(), proto::team_mode(mode), "{mode}");
+        }
     }
     #[test]
     fn default_port_is_added_only_when_missing() {

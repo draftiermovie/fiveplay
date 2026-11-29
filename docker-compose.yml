@@ -20,11 +20,13 @@ services:
       - "8080"
     environment:
       # Maps and modes played in turn: sector05 | skyreach | foundry,
-      # ffa | tdm | gun (Gun Game).
-      FIVEPLAY_ROTATION: ${FIVEPLAY_ROTATION:-sector05:ffa,skyreach:tdm,foundry:gun,foundry:ffa,sector05:tdm,skyreach:gun}
+      # ffa | tdm | gun (Gun Game) | ctf | koth | kc (Kill Confirmed).
+      FIVEPLAY_ROTATION: ${FIVEPLAY_ROTATION:-sector05:ffa,skyreach:koth,foundry:ctf,sector05:kc,skyreach:tdm,foundry:gun}
       FIVEPLAY_MATCH_SECONDS: ${FIVEPLAY_MATCH_SECONDS:-300}
       FIVEPLAY_MAX_PLAYERS: ${FIVEPLAY_MAX_PLAYERS:-6}
       # 1: players vote on the next map and mode; 0: play the rotation.
       FIVEPLAY_VOTE: ${FIVEPLAY_VOTE:-1}
+      # Bots fill each match up to this many combatants; 0 for none.
+      FIVEPLAY_BOTS: ${FIVEPLAY_BOTS:-4}
       # Worker threads for parallel work; capped at the CPU cores present.
       FIVEPLAY_THREADS: ${FIVEPLAY_THREADS:-2}

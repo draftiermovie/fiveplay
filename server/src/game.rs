@@ -14,6 +14,9 @@ pub struct Config {
     /// Players vote on the next map and mode after each match; otherwise
     /// the rotation is played in order.
     pub vote: bool,
+    /// Bots fill the match up to this many combatants while anyone plays
+    /// (0: no bots).
+    pub bots: usize,
 }
 impl Default for Config {
     fn default() -> Self {
@@ -23,6 +26,7 @@ impl Default for Config {
             results_seconds: 10.,
             max_players: MAX_PLAYERS,
             vote: true,
+            bots: 4,
         }
     }
 }
@@ -45,6 +49,9 @@ pub fn parse_rotation(text: &str) -> Rotation {
                 "ffa" => MODE_FFA,
                 "tdm" => MODE_TDM,
                 "gun" | "gungame" => MODE_GUN,
+                "ctf" => MODE_CTF,
+                "koth" => MODE_KOTH,
+                "kc" => MODE_KC,
                 _ => return None,
             };
             Some((map, mode))
@@ -62,12 +69,16 @@ pub fn mode_name(mode: u8) -> &'static str {
     match mode {
         MODE_TDM => "tdm",
         MODE_GUN => "gun",
+        MODE_CTF => "ctf",
+        MODE_KOTH => "koth",
+        MODE_KC => "kc",
         _ => "ffa",
     }
 }
 
 pub struct Player {
-    pub addr: SocketAddr,
+    /// Where this player's datagrams come from; `None` for a bot.
+    pub addr: Option<SocketAddr>,
     pub name: String,
     pub team: u8,
     pub alive: bool,
@@ -90,6 +101,8 @@ pub struct Player {
     pub chat: f32,
     /// Option chosen in the map vote, or `NONE`.
     pub vote: u8,
+    /// A server bot's mind (`None` for people).
+    pub bot: Option<crate::bots::Brain>,
 }
 
 pub struct Game {
@@ -110,6 +123,10 @@ pub struct Game {
     pub vote_winner: u8,
     /// Seconds until each supply box is back (0 = available).
     pub supplies: [f32; SUPPLY_COUNT],
+    /// Flags, hill and tags of the objective modes.
+    pub objective: crate::objective::Objective,
+    /// The bots' navigation grid for the current map.
+    pub(crate) nav: Option<(u8, crate::nav::Nav)>,
     seed: u64,
     /// Datagrams waiting to be sent.
     pub outbox: Vec<(SocketAddr, ServerMsg)>,
@@ -143,6 +160,8 @@ impl Game {
             vote_options: [(MAP_SECTOR05, MODE_FFA); 3],
             vote_winner: NONE,
             supplies: [0.; SUPPLY_COUNT],
+            objective: Default::default(),
+            nav: None,
             seed: 0x9e37_79b9_7f4a_7c15,
             outbox: Vec::new(),
             log: Vec::new(),
@@ -155,7 +174,7 @@ impl Game {
         let r = &self.cfg.rotation;
         r[self.rotation_index % r.len().max(1)]
     }
-    fn mode(&self) -> u8 {
+    pub(crate) fn mode(&self) -> u8 {
         self.current().1
     }
     pub fn count(&self) -> usize {
@@ -164,24 +183,24 @@ impl Game {
     fn id_of(&self, addr: SocketAddr) -> Option<usize> {
         self.players
             .iter()
-            .position(|p| p.as_ref().is_some_and(|p| p.addr == addr))
+            .position(|p| p.as_ref().is_some_and(|p| p.addr == Some(addr)))
     }
     fn enemies(&self, a: usize, b: usize) -> bool {
         match (&self.players[a], &self.players[b]) {
-            (Some(pa), Some(pb)) => a != b && (self.mode() != MODE_TDM || pa.team != pb.team),
+            (Some(pa), Some(pb)) => a != b && (!team_mode(self.mode()) || pa.team != pb.team),
             _ => false,
         }
     }
     fn send(&mut self, addr: SocketAddr, msg: ServerMsg) {
         self.outbox.push((addr, msg));
     }
-    fn broadcast(&mut self, msg: ServerMsg, except: Option<usize>) {
+    pub(crate) fn broadcast(&mut self, msg: ServerMsg, except: Option<usize>) {
         let targets: Vec<SocketAddr> = self
             .players
             .iter()
             .enumerate()
             .filter(|(i, _)| Some(*i) != except)
-            .filter_map(|(_, p)| p.as_ref().map(|p| p.addr))
+            .filter_map(|(_, p)| p.as_ref().and_then(|p| p.addr))
             .collect();
         for addr in targets {
             self.send(addr, msg.clone());
@@ -290,13 +309,20 @@ impl Game {
         if let Some(p) = self.players[id].as_mut() {
             p.vote = option;
         }
-        if self.players.iter().flatten().all(|p| p.vote != NONE) {
+        // Bots do not vote: the vote closes once every person has.
+        if self
+            .players
+            .iter()
+            .flatten()
+            .filter(|p| p.bot.is_none())
+            .all(|p| p.vote != NONE)
+        {
             self.remaining = 0.;
         }
     }
     /// Gives supply box `index` to player `id` if it is available and the
     /// player is (nearly) standing on it.
-    fn pickup(&mut self, id: usize, index: usize) {
+    pub(crate) fn pickup(&mut self, id: usize, index: usize) {
         if self.phase != PHASE_PLAYING || index >= SUPPLY_COUNT || self.supplies[index] > 0. {
             return;
         }
@@ -320,7 +346,7 @@ impl Game {
             None,
         );
     }
-    fn random(&mut self) -> usize {
+    pub(crate) fn random(&mut self) -> usize {
         self.seed = self
             .seed
             .wrapping_mul(6_364_136_223_846_793_005)
@@ -331,9 +357,11 @@ impl Game {
     fn start_vote(&mut self) {
         let mut maps = [MAP_SECTOR05, MAP_SKYREACH, MAP_FOUNDRY];
         let mut modes = ONLINE_MODES;
-        for i in (1..3).rev() {
+        for i in (1..maps.len()).rev() {
             let j = self.random() % (i + 1);
             maps.swap(i, j);
+        }
+        for i in (1..modes.len()).rev() {
             let j = self.random() % (i + 1);
             modes.swap(i, j);
         }
@@ -369,7 +397,9 @@ impl Game {
             return;
         }
         let slots = self.cfg.max_players.min(MAX_PLAYERS);
-        let Some(id) = (0..slots).find(|&i| self.players[i].is_none()) else {
+        let free = (0..slots).find(|&i| self.players[i].is_none());
+        // A full server makes room by sending a bot home.
+        let Some(id) = free.or_else(|| self.drop_bot()) else {
             self.send(
                 addr,
                 ServerMsg::Reject {
@@ -378,13 +408,26 @@ impl Game {
             );
             return;
         };
-        if self.count() == 0 {
+        if self.humans() == 0 {
             // First player in an empty server gets a fresh match.
             self.restart_match(false);
         }
         let team = self.smallest_team();
         let name = clean_name(name);
         self.log.push(format!("{name} joined from {addr} as #{id}"));
+        self.add_player(id, Some(addr), name, team, None);
+        self.spawn(id);
+        self.send(addr, ServerMsg::Welcome { id: id as u8 });
+    }
+    /// Puts a new person or bot in slot `id` (not yet spawned).
+    pub(crate) fn add_player(
+        &mut self,
+        id: usize,
+        addr: Option<SocketAddr>,
+        name: String,
+        team: u8,
+        bot: Option<crate::bots::Brain>,
+    ) {
         self.players[id] = Some(Player {
             addr,
             name,
@@ -406,11 +449,10 @@ impl Game {
             ammo: [0.; 5],
             chat: CHAT_BURST,
             vote: NONE,
+            bot,
         });
-        self.spawn(id);
-        self.send(addr, ServerMsg::Welcome { id: id as u8 });
     }
-    fn smallest_team(&self) -> u8 {
+    pub(crate) fn smallest_team(&self) -> u8 {
         let mut size = [0; 2];
         for p in self.players.iter().flatten() {
             size[p.team as usize & 1] += 1;
@@ -428,7 +470,7 @@ impl Game {
     }
 
     /// Prefer cover from living enemies, then distance (own side in TDM).
-    fn spawn(&mut self, id: usize) {
+    pub(crate) fn spawn(&mut self, id: usize) {
         let mode = self.mode();
         let team = self.players[id].as_ref().map_or(0, |p| p.team);
         let threats: Vec<V3> = (0..MAX_PLAYERS)
@@ -441,7 +483,7 @@ impl Game {
         self.spawn_turn = self.spawn_turn.wrapping_add(1);
         let turn = self.spawn_turn;
         let best = (0..6)
-            .filter(|k| mode != MODE_TDM || k % 2 == team as usize)
+            .filter(|k| !team_mode(mode) || k % 2 == team as usize)
             .map(|k| {
                 let feet = spawn_point(k);
                 let head = [feet[0], feet[1] + 1.52, feet[2]];
@@ -501,12 +543,18 @@ impl Game {
         }
         a.ammo[weapon as usize] -= 1.;
         let damage = rule.damage * zone_multiplier(zone);
-        let v = self.players[victim].as_mut().unwrap();
-        v.health -= damage;
+        self.damage(victim, attacker, damage, zone == ZONE_HEAD);
+    }
+    /// `attacker` hurts `victim` (a validated hit or a bot's shot).
+    pub(crate) fn damage(&mut self, victim: usize, attacker: usize, amount: f32, headshot: bool) {
+        let Some(v) = self.players[victim].as_mut().filter(|v| v.alive) else {
+            return;
+        };
+        v.health -= amount;
         v.attacker = attacker as u8;
         v.hurt_time = 0.;
         if v.health <= 0. {
-            self.kill(victim, Some(attacker), zone == ZONE_HEAD);
+            self.kill(victim, Some(attacker), headshot);
         }
     }
 
@@ -528,6 +576,7 @@ impl Game {
                 let team = kp.team as usize & 1;
                 self.team_score[team] += 1;
             }
+            self.objective_kill(victim);
         }
         self.log.push(line);
         self.broadcast(
@@ -543,7 +592,7 @@ impl Game {
     fn finished(&self) -> bool {
         let limit = score_limit(self.mode());
         self.remaining <= 0.
-            || if self.mode() == MODE_TDM {
+            || if team_mode(self.mode()) {
                 self.team_score.iter().any(|&s| s >= limit)
             } else {
                 self.players.iter().flatten().any(|p| p.kills >= limit)
@@ -566,13 +615,22 @@ impl Game {
         self.phase = PHASE_PLAYING;
         self.remaining = self.cfg.match_seconds;
         self.team_score = [0; 2];
+        self.objective = Default::default();
+        // People alternate between the teams, then bots even them out.
         let mut n = 0;
-        for i in 0..MAX_PLAYERS {
-            if let Some(p) = self.players[i].as_mut() {
-                p.kills = 0;
-                p.deaths = 0;
+        for p in self.players.iter_mut().flatten() {
+            p.kills = 0;
+            p.deaths = 0;
+            if p.bot.is_none() {
                 p.team = n % 2;
                 n += 1;
+            }
+        }
+        let mut size = [n.div_ceil(2), n / 2];
+        for p in self.players.iter_mut().flatten() {
+            if p.bot.is_some() {
+                p.team = (size[1] < size[0]) as u8;
+                size[p.team as usize] += 1;
             }
         }
         for i in 0..MAX_PLAYERS {
@@ -597,7 +655,7 @@ impl Game {
         for id in 0..MAX_PLAYERS {
             let timed_out = self.players[id]
                 .as_ref()
-                .is_some_and(|p| now - p.last_seen > TIMEOUT);
+                .is_some_and(|p| p.bot.is_none() && now - p.last_seen > TIMEOUT);
             if timed_out {
                 self.leave(id, "timed out");
             }
@@ -613,9 +671,14 @@ impl Game {
                 p.health = (p.health + 8. * dt).min(100.);
             }
         }
-        if self.count() == 0 {
+        self.manage_bots();
+        if self.humans() == 0 {
             return;
         }
+        if self.phase == PHASE_PLAYING {
+            self.objective_step(dt);
+        }
+        self.step_bots(dt);
         for t in &mut self.supplies {
             *t = (*t - dt).max(0.);
         }
@@ -656,6 +719,14 @@ impl Game {
                 .fold(0, |bits, i| bits | 1 << i),
             vote_options: self.vote_options,
             vote_winner: self.vote_winner,
+            flags: self.objective.flags,
+            hill: self.objective.hill,
+            tags: self
+                .objective
+                .tags
+                .iter()
+                .map(|&(pos, team, _)| (pos, team))
+                .collect(),
             players: self
                 .players
                 .iter()
@@ -683,7 +754,7 @@ impl Game {
     }
     /// Queues a snapshot for every connected player.
     pub fn send_snapshots(&mut self) {
-        if self.count() > 0 {
+        if self.humans() > 0 {
             let snap = ServerMsg::Snapshot(self.snapshot());
             self.broadcast(snap, None);
         }
@@ -697,13 +768,16 @@ impl Game {
             .flatten()
             .map(|p| {
                 format!(
-                    "{{\"name\":\"{}\",\"kills\":{},\"deaths\":{}}}",
-                    p.name, p.kills, p.deaths
+                    "{{\"name\":\"{}\",\"kills\":{},\"deaths\":{},\"bot\":{}}}",
+                    p.name,
+                    p.kills,
+                    p.deaths,
+                    p.bot.is_some()
                 )
             })
             .collect();
         format!(
-            "{{\"game\":\"fiveplay\",\"protocol\":{VERSION},\"map\":\"{}\",\"mode\":\"{}\",\"phase\":\"{}\",\"remaining\":{:.0},\"players\":{},\"max_players\":{},\"roster\":[{}]}}",
+            "{{\"game\":\"fiveplay\",\"protocol\":{VERSION},\"map\":\"{}\",\"mode\":\"{}\",\"phase\":\"{}\",\"remaining\":{:.0},\"players\":{},\"bots\":{},\"max_players\":{},\"roster\":[{}]}}",
             map_name(map),
             mode_name(mode),
             match self.phase {
@@ -712,7 +786,8 @@ impl Game {
                 _ => "results",
             },
             self.remaining,
-            self.count(),
+            self.humans(),
+            self.count() - self.humans(),
             self.cfg.max_players.min(MAX_PLAYERS),
             names.join(",")
         )
@@ -741,11 +816,233 @@ mod tests {
             g.step(0.1);
         }
     }
+    /// A game without bots (the bot tests add their own).
     fn game(mode: u8) -> Game {
         Game::new(Config {
             rotation: vec![(MAP_SECTOR05, mode)],
+            bots: 0,
             ..Default::default()
         })
+    }
+    /// Objective events as the player on port 1 receives them.
+    fn events(g: &Game) -> Vec<(u8, u8, u8)> {
+        g.outbox
+            .iter()
+            .filter(|(to, _)| *to == addr(1))
+            .filter_map(|(_, m)| match m {
+                ServerMsg::Objective {
+                    event,
+                    team,
+                    player,
+                } => Some((*event, *team, *player)),
+                _ => None,
+            })
+            .collect()
+    }
+    fn team_of(g: &Game, id: usize) -> u8 {
+        g.players[id].as_ref().unwrap().team
+    }
+    /// Standing at a spot on the floor (the protocol's capsule centre).
+    fn stand(g: &mut Game, id: usize, at: V3) {
+        place(g, id, [at[0], at[1] + 0.87, at[2]]);
+    }
+
+    #[test]
+    fn bots_fill_the_match_and_make_room_for_people() {
+        let mut g = Game::new(Config {
+            bots: 4,
+            ..Default::default()
+        });
+        g.step(0.1);
+        assert_eq!(g.count(), 0, "no bots on an empty server");
+        hello(&mut g, 1, "a");
+        g.step(0.1);
+        assert_eq!((g.humans(), g.count()), (1, 4));
+        assert!(g.status_json().contains("\"players\":1,\"bots\":3"));
+        // People take bots' places, even on a full server.
+        for port in 2..=6 {
+            hello(&mut g, port, "p");
+            g.step(0.01);
+        }
+        assert_eq!((g.humans(), g.count()), (6, 6));
+        // As people leave, bots come back up to four combatants.
+        for port in 2..=6 {
+            g.handle(addr(port), ClientMsg::Bye);
+        }
+        g.step(0.01);
+        assert_eq!((g.humans(), g.count()), (1, 4));
+        g.handle(addr(1), ClientMsg::Bye);
+        g.step(0.01);
+        assert_eq!(g.count(), 0, "the bots leave with the last person");
+    }
+
+    #[test]
+    fn bots_balance_teams_move_and_fight() {
+        let mut g = Game::new(Config {
+            rotation: vec![(MAP_SECTOR05, MODE_TDM)],
+            bots: 4,
+            ..Default::default()
+        });
+        let a = hello(&mut g, 1, "a");
+        g.step(0.01);
+        let teams: Vec<u8> = g.players.iter().flatten().map(|p| p.team).collect();
+        assert_eq!(teams.iter().filter(|&&t| t == 0).count(), 2, "{teams:?}");
+        let start: Vec<V3> = g.players.iter().flatten().map(|p| p.pos).collect();
+        let mut hurt = false;
+        for _ in 0..300 {
+            g.handle(addr(1), ClientMsg::Respawn);
+            // Stand in the open in the middle of the arena.
+            if g.players[a].as_ref().unwrap().alive {
+                stand(&mut g, a, [0., 0., 18.]);
+            }
+            g.step(0.1);
+            let p = g.players[a].as_ref().unwrap();
+            hurt |= p.health < 100. || !p.alive;
+        }
+        let end: Vec<V3> = g.players.iter().flatten().map(|p| p.pos).collect();
+        assert!(start.iter().zip(&end).any(|(s, e)| s != e), "bots moved");
+        assert!(hurt, "the enemy bots found and shot the player");
+        assert!(
+            g.outbox
+                .iter()
+                .any(|(_, m)| matches!(m, ServerMsg::Shot { .. })),
+            "bot shots show as tracers"
+        );
+    }
+
+    #[test]
+    fn capture_the_flag() {
+        let mut g = game(MODE_CTF);
+        let a = hello(&mut g, 1, "a");
+        let b = hello(&mut g, 2, "b");
+        let (ta, tb) = (team_of(&g, a), team_of(&g, b));
+        assert_ne!(ta, tb);
+        // A takes B's flag at B's base...
+        stand(&mut g, a, rules::base(tb));
+        stand(&mut g, b, [0., 0., 20.]);
+        g.outbox.clear();
+        g.step(0.05);
+        assert_eq!(events(&g), [(EV_FLAG_TAKEN, tb, a as u8)]);
+        assert_eq!(g.snapshot().flags[tb as usize].state, FLAG_CARRIED);
+        // ...dies on the way: the flag drops where A fell; B returns it.
+        stand(&mut g, a, [5., 0., 20.]);
+        g.step(0.05);
+        g.kill(a, Some(b), false);
+        g.outbox.clear();
+        g.step(0.05);
+        assert_eq!(events(&g), [(EV_FLAG_DROPPED, tb, a as u8)]);
+        assert_eq!(g.objective.flags[tb as usize].pos, [5., 0., 20.]);
+        stand(&mut g, b, [5., 0., 20.]);
+        g.outbox.clear();
+        g.step(0.05);
+        assert_eq!(events(&g), [(EV_FLAG_RETURNED, tb, b as u8)]);
+        // A respawns, takes it again and brings it home: a capture.
+        g.handle(addr(1), ClientMsg::Respawn);
+        run(&mut g, &[1, 2], RESPAWN_DELAY + 0.5);
+        stand(&mut g, b, [0., 0., 20.]);
+        stand(&mut g, a, rules::base(tb));
+        g.step(0.05);
+        stand(&mut g, a, rules::base(ta));
+        g.outbox.clear();
+        g.step(0.05);
+        assert_eq!(events(&g), [(EV_FLAG_CAPTURED, tb, a as u8)]);
+        assert_eq!(g.team_score[ta as usize], 1);
+        assert_eq!(g.objective.flags[tb as usize].state, FLAG_HOME);
+    }
+
+    #[test]
+    fn a_dropped_flag_goes_home_on_its_own() {
+        let mut g = game(MODE_CTF);
+        let a = hello(&mut g, 1, "a");
+        let b = hello(&mut g, 2, "b");
+        let tb = team_of(&g, b);
+        stand(&mut g, a, rules::base(tb));
+        stand(&mut g, b, [0., 0., 20.]);
+        g.step(0.05);
+        g.kill(a, Some(b), false);
+        g.outbox.clear();
+        run(&mut g, &[1, 2], rules::AUTO_RETURN + 0.5);
+        assert!(events(&g).contains(&(EV_FLAG_RESET, tb, NONE)));
+        assert_eq!(g.objective.flags[tb as usize].state, FLAG_HOME);
+    }
+
+    #[test]
+    fn king_of_the_hill_scores_only_an_uncontested_hill() {
+        let mut g = game(MODE_KOTH);
+        let a = hello(&mut g, 1, "a");
+        let b = hello(&mut g, 2, "b");
+        let ta = team_of(&g, a) as usize;
+        stand(&mut g, b, [0., 0., 20.]);
+        stand(&mut g, a, [1., 0., 1.]);
+        for _ in 0..35 {
+            g.step(0.1);
+        }
+        assert_eq!(g.team_score[ta], 3);
+        assert_eq!(
+            g.snapshot().hill,
+            if ta == 0 { HILL_TEAM0 } else { HILL_TEAM1 }
+        );
+        stand(&mut g, b, [-1., 0., 0.]);
+        for _ in 0..30 {
+            g.step(0.1);
+        }
+        assert_eq!(g.snapshot().hill, HILL_CONTESTED);
+        assert_eq!(g.team_score, if ta == 0 { [3, 0] } else { [0, 3] });
+    }
+
+    #[test]
+    fn kill_confirmed_tags_score_or_are_denied() {
+        let mut g = game(MODE_KC);
+        let a = hello(&mut g, 1, "a");
+        let b = hello(&mut g, 2, "b");
+        let (ta, tb) = (team_of(&g, a), team_of(&g, b));
+        stand(&mut g, a, [0., 0., 20.]);
+        stand(&mut g, b, [4., 0., 20.]);
+        g.kill(b, Some(a), false);
+        assert_eq!(g.snapshot().tags, vec![([4., 0., 20.], tb)]);
+        assert_eq!(g.team_score, [0, 0], "a kill alone does not score");
+        stand(&mut g, a, [4., 0., 20.]);
+        g.outbox.clear();
+        g.step(0.05);
+        assert_eq!(events(&g), [(EV_TAG_CONFIRMED, tb, a as u8)]);
+        assert_eq!(g.team_score[ta as usize], 1);
+        // A fall leaves no tag; a teammate's tag is denied.
+        g.handle(addr(1), ClientMsg::Fall);
+        assert!(g.objective.tags.is_empty());
+        g.handle(addr(2), ClientMsg::Respawn);
+        run(&mut g, &[1, 2], RESPAWN_DELAY + 0.5);
+        stand(&mut g, a, [-8., 0., 12.]);
+        stand(&mut g, b, [8., 0., 12.]);
+        g.kill(a, Some(b), false);
+        g.handle(addr(1), ClientMsg::Respawn);
+        run(&mut g, &[1, 2], RESPAWN_DELAY + 0.5);
+        stand(&mut g, a, [-8., 0., 12.]);
+        g.outbox.clear();
+        g.step(0.05);
+        assert_eq!(events(&g), [(EV_TAG_DENIED, ta, a as u8)]);
+        assert_eq!(g.team_score[tb as usize], 0);
+    }
+
+    #[test]
+    fn the_vote_offers_the_objective_modes_too() {
+        let mut g = game(MODE_FFA);
+        hello(&mut g, 1, "a");
+        let mut seen = Vec::new();
+        for _ in 0..60 {
+            g.start_vote();
+            seen.extend(g.vote_options.iter().map(|o| o.1));
+        }
+        for mode in ONLINE_MODES {
+            assert!(seen.contains(&mode), "mode {mode} never offered");
+        }
+        assert_eq!(
+            parse_rotation("foundry:ctf, skyreach:koth, sector05:kc"),
+            [
+                (MAP_FOUNDRY, MODE_CTF),
+                (MAP_SKYREACH, MODE_KOTH),
+                (MAP_SECTOR05, MODE_KC)
+            ]
+        );
     }
 
     #[test]

@@ -19,6 +19,7 @@ ENV FIVEPLAY_PORT=7777 \
     FIVEPLAY_MATCH_SECONDS=300 \
     FIVEPLAY_MAX_PLAYERS=6 \
     FIVEPLAY_VOTE=1 \
+    FIVEPLAY_BOTS=4 \
     FIVEPLAY_THREADS=2
 # 7777/udp: game traffic. 8080/tcp: JSON status page and health check.
 EXPOSE 7777/udp 8080/tcp

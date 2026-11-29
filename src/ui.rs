@@ -1436,6 +1436,10 @@ pub fn interact(
             }
             Action::Launch => {
                 board.reset();
+                if !net.active() {
+                    // Offline, Blue's base is always on the east side.
+                    crate::objective::set_blue_west(false);
+                }
                 objective.reset();
                 supplies.reset();
                 *spectate = default();

@@ -11,7 +11,7 @@
 //! (alive, enemies, range, fire rate) before applying damage.
 
 pub const MAGIC: [u8; 2] = *b"FP";
-pub const VERSION: u8 = 4;
+pub const VERSION: u8 = 5;
 pub const DEFAULT_PORT: u16 = 7777;
 /// Players per server. The client shows remote players with its six bot
 /// avatars, so this is one local player plus six others at most.
@@ -33,6 +33,14 @@ pub const MODE_FFA: u8 = 0;
 pub const MODE_TDM: u8 = 1;
 /// Free-for-all where every kill moves you up `GUN_LADDER`.
 pub const MODE_GUN: u8 = 2;
+/// Team objective modes (see `objective` on the server and client).
+pub const MODE_CTF: u8 = 3;
+pub const MODE_KOTH: u8 = 4;
+pub const MODE_KC: u8 = 5;
+/// Blue against Red (everything but Free For All and Gun Game).
+pub const fn team_mode(mode: u8) -> bool {
+    !matches!(mode, MODE_FFA | MODE_GUN)
+}
 pub const MAP_SECTOR05: u8 = 0;
 pub const MAP_SKYREACH: u8 = 1;
 pub const MAP_FOUNDRY: u8 = 2;
@@ -46,11 +54,15 @@ pub fn gun_weapon(kills: u16) -> u8 {
     GUN_LADDER[((kills / GUN_STEP) as usize).min(GUN_LADDER.len() - 1)]
 }
 
-/// Kills (FFA, Gun Game) or team kills (TDM) that end a match.
+/// Kills (FFA, Gun Game), team kills (TDM), captures (CTF), seconds on the
+/// hill (KOTH) or confirmed kills (KC) that end a match.
 pub const fn score_limit(mode: u8) -> u16 {
     match mode {
         MODE_TDM => 30,
         MODE_GUN => GUN_STEP * GUN_LADDER.len() as u16,
+        MODE_CTF => 3,
+        MODE_KOTH => 100,
+        MODE_KC => 25,
         _ => 20,
     }
 }
@@ -193,7 +205,56 @@ pub fn supply_spot(map: u8, index: usize) -> [f32; 2] {
 pub const VOTE_SECONDS: f32 = 12.;
 pub const VOTE_REVEAL: f32 = 3.;
 /// Modes a server can run (the objective modes are offline only).
-pub const ONLINE_MODES: [u8; 3] = [MODE_FFA, MODE_TDM, MODE_GUN];
+pub const ONLINE_MODES: [u8; 6] = [MODE_FFA, MODE_TDM, MODE_GUN, MODE_CTF, MODE_KOTH, MODE_KC];
+
+/// Objective rules shared by the server and the offline game.
+pub mod rules {
+    /// Team 0 spawns on the west side (even spawn points), team 1 on the
+    /// east; each team's flag base is on its own side.
+    pub fn base(team: u8) -> [f32; 3] {
+        [if team == 0 { -26. } else { 26. }, 0., 0.]
+    }
+    /// Reach to take or return a flag, and to score at your base.
+    pub const FLAG_TOUCH: f32 = 1.6;
+    pub const CAPTURE: f32 = 2.2;
+    /// A dropped flag goes home on its own after this many seconds.
+    pub const AUTO_RETURN: f32 = 15.;
+    /// The hill: a circle around the arena centre, below this height.
+    pub const HILL_RADIUS: f32 = 4.5;
+    pub const HILL_TOP: f32 = 4.;
+    /// Kill Confirmed tags: lifetime, pick-up reach, how many at once.
+    pub const TAG_TIME: f32 = 30.;
+    pub const TAG_TOUCH: f32 = 1.5;
+    pub const MAX_TAGS: usize = 16;
+}
+
+/// Flag states in snapshots.
+pub const FLAG_HOME: u8 = 0;
+pub const FLAG_CARRIED: u8 = 1;
+pub const FLAG_DROPPED: u8 = 2;
+/// One team's flag: where it is (feet height) and who carries it.
+#[derive(Clone, Copy, Debug, PartialEq, Default)]
+pub struct FlagState {
+    pub state: u8,
+    pub carrier: u8,
+    pub pos: V3,
+    /// Seconds until a dropped flag returns on its own.
+    pub return_in: f32,
+}
+/// Hill control in snapshots.
+pub const HILL_NEUTRAL: u8 = 0;
+pub const HILL_TEAM0: u8 = 1;
+pub const HILL_TEAM1: u8 = 2;
+pub const HILL_CONTESTED: u8 = 3;
+
+/// Objective events, broadcast so every client can announce them.
+pub const EV_FLAG_TAKEN: u8 = 0;
+pub const EV_FLAG_DROPPED: u8 = 1;
+pub const EV_FLAG_RETURNED: u8 = 2;
+pub const EV_FLAG_RESET: u8 = 3;
+pub const EV_FLAG_CAPTURED: u8 = 4;
+pub const EV_TAG_CONFIRMED: u8 = 5;
+pub const EV_TAG_DENIED: u8 = 6;
 
 /// Longest chat message kept.
 pub const CHAT_LEN: usize = 80;
@@ -287,6 +348,13 @@ pub enum ServerMsg {
         from: u8,
         text: String,
     },
+    /// Something happened to an objective: `event` (`EV_*`), the team whose
+    /// flag or tag it is, and the player involved (`NONE` if nobody).
+    Objective {
+        event: u8,
+        team: u8,
+        player: u8,
+    },
     /// `player` collected supply box `index`.
     Pickup {
         player: u8,
@@ -316,6 +384,11 @@ pub struct Snapshot {
     pub vote_options: [(u8, u8); 3],
     /// The winning option once the vote is decided, else `NONE`.
     pub vote_winner: u8,
+    /// Objective modes: both teams' flags (CTF), who holds the hill (KOTH,
+    /// `HILL_*`) and the tags on the ground (KC: feet position, team).
+    pub flags: [FlagState; 2],
+    pub hill: u8,
+    pub tags: Vec<(V3, u8)>,
     pub players: Vec<PlayerState>,
 }
 
@@ -541,6 +614,18 @@ impl ServerMsg {
                     w.u8(mode);
                 }
                 w.u8(s.vote_winner);
+                for f in &s.flags {
+                    w.u8(f.state);
+                    w.u8(f.carrier);
+                    w.v3(f.pos);
+                    w.f32(f.return_in);
+                }
+                w.u8(s.hill);
+                w.u8(s.tags.len().min(rules::MAX_TAGS) as u8);
+                for (pos, team) in s.tags.iter().take(rules::MAX_TAGS) {
+                    w.v3(*pos);
+                    w.u8(*team);
+                }
                 w.u8(s.players.len() as u8);
                 for p in &s.players {
                     w.u8(p.id);
@@ -585,6 +670,17 @@ impl ServerMsg {
                 w.str(text);
                 w
             }
+            ServerMsg::Objective {
+                event,
+                team,
+                player,
+            } => {
+                let mut w = Writer::new(8);
+                w.u8(*event);
+                w.u8(*team);
+                w.u8(*player);
+                w
+            }
             ServerMsg::Pickup { player, index } => {
                 let mut w = Writer::new(7);
                 w.u8(*player);
@@ -611,8 +707,27 @@ impl ServerMsg {
                     supplies: r.u8()?,
                     vote_options: [(r.u8()?, r.u8()?), (r.u8()?, r.u8()?), (r.u8()?, r.u8()?)],
                     vote_winner: r.u8()?,
+                    flags: Default::default(),
+                    hill: 0,
+                    tags: Vec::new(),
                     players: Vec::new(),
                 };
+                for f in &mut s.flags {
+                    *f = FlagState {
+                        state: r.u8()?,
+                        carrier: r.u8()?,
+                        pos: r.v3()?,
+                        return_in: r.f32()?,
+                    };
+                }
+                s.hill = r.u8()?;
+                let tags = r.u8()? as usize;
+                if tags > rules::MAX_TAGS {
+                    return None;
+                }
+                for _ in 0..tags {
+                    s.tags.push((r.v3()?, r.u8()?));
+                }
                 let count = r.u8()? as usize;
                 if count > MAX_PLAYERS {
                     return None;
@@ -651,6 +766,11 @@ impl ServerMsg {
             6 => ServerMsg::Chat {
                 from: r.u8()?,
                 text: r.str()?,
+            },
+            8 => ServerMsg::Objective {
+                event: r.u8()?,
+                team: r.u8()?,
+                player: r.u8()?,
             },
             7 => ServerMsg::Pickup {
                 player: r.u8()?,
@@ -715,6 +835,22 @@ mod tests {
                 (MAP_SKYREACH, MODE_TDM),
             ],
             vote_winner: 1,
+            flags: [
+                FlagState {
+                    state: FLAG_CARRIED,
+                    carrier: 5,
+                    pos: [3., 0., -2.],
+                    return_in: 0.,
+                },
+                FlagState {
+                    state: FLAG_DROPPED,
+                    carrier: NONE,
+                    pos: [-4., 1., 6.],
+                    return_in: 11.5,
+                },
+            ],
+            hill: HILL_CONTESTED,
+            tags: vec![([1., 0., 1.], 0), ([-7., 2., 3.], 1)],
             players: vec![PlayerState {
                 id: 5,
                 name: "NOVA".into(),
@@ -756,6 +892,11 @@ mod tests {
             ServerMsg::Pickup {
                 player: 3,
                 index: 1,
+            },
+            ServerMsg::Objective {
+                event: EV_FLAG_CAPTURED,
+                team: 1,
+                player: 4,
             },
         ];
         for m in msgs {
@@ -836,5 +977,10 @@ mod tests {
         assert_eq!(gun_weapon(9), 4);
         assert_eq!(gun_weapon(500), 4);
         assert_eq!(score_limit(MODE_GUN), 10);
+        assert_eq!(
+            [MODE_CTF, MODE_KOTH, MODE_KC].map(score_limit),
+            [3, 100, 25]
+        );
+        assert!(team_mode(MODE_TDM) && team_mode(MODE_KC) && !team_mode(MODE_GUN));
     }
 }

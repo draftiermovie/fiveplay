@@ -27,8 +27,21 @@ const TOUCH: f32 = 1.6;
 const CAPTURE: f32 = 2.2;
 const AUTO_RETURN: f32 = 15.;
 
+/// Online, your own team always shows as Blue, but its base is on the side
+/// the server gave it (see `set_blue_west`).
+static BLUE_WEST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// Puts Blue's base on the west side (online, when your server team spawns
+/// there) or back on the east (offline).
+pub fn set_blue_west(west: bool) {
+    BLUE_WEST.store(west, std::sync::atomic::Ordering::Relaxed);
+}
 pub fn base(team: usize) -> Vec3 {
-    Vec3::new(if team == BLUE { 26. } else { -26. }, 0., 0.)
+    let blue = if BLUE_WEST.load(std::sync::atomic::Ordering::Relaxed) {
+        -26.
+    } else {
+        26.
+    };
+    Vec3::new(if team == BLUE { blue } else { -blue }, 0., 0.)
 }
 pub fn team_name(team: usize) -> &'static str {
     if team == BLUE { "BLUE" } else { "RED" }
@@ -221,7 +234,12 @@ pub fn update(
     mut obj: ResMut<Objective>,
     player: Single<(&Player, &Transform)>,
     bots: Query<(&Bot, &Transform)>,
+    net: Res<crate::net::Net>,
 ) {
+    // Online the server runs the objective; `net` mirrors its state here.
+    if net.active() {
+        return;
+    }
     let mode = session.mode;
     if !matches!(
         mode,
@@ -418,7 +436,7 @@ fn kill_confirmed(obj: &mut Objective, bodies: &[Body], dt: f32, session: &mut S
 #[derive(Component)]
 pub struct FlagModel(usize);
 #[derive(Component)]
-pub struct BasePad;
+pub struct BasePad(usize);
 #[derive(Component)]
 pub struct HillZone;
 /// One of the `MAX_TAGS` pooled Kill Confirmed tag models.
@@ -483,7 +501,7 @@ pub fn setup(
             });
         let (r, g, b) = team_color(t);
         commands.spawn((
-            BasePad,
+            BasePad(t),
             Mesh3d(pad.clone()),
             MeshMaterial3d(glass(&mut materials, r, g, b, 0.45)),
             Transform::from_translation(base(t) + Vec3::Y * 0.04),
@@ -535,10 +553,10 @@ pub fn visuals(
     palette: Res<Palette>,
     mut flags: Query<
         (&FlagModel, &mut Transform, &mut Visibility),
-        (Without<HillZone>, Without<TagModel>),
+        (Without<HillZone>, Without<TagModel>, Without<BasePad>),
     >,
     mut pads: Query<
-        (&BasePad, &mut Visibility),
+        (&BasePad, &mut Transform, &mut Visibility),
         (Without<FlagModel>, Without<HillZone>, Without<TagModel>),
     >,
     mut hill: Query<
@@ -580,8 +598,9 @@ pub fn visuals(
             };
         tr.rotation = Quat::from_rotation_y(time.elapsed_secs() * 0.8 + flag.0 as f32);
     }
-    for (_, mut visibility) in &mut pads {
+    for (pad, mut tr, mut visibility) in &mut pads {
         *visibility = show(ctf);
+        tr.translation = base(pad.0) + Vec3::Y * 0.04;
     }
     for (mut visibility, mut material) in &mut hill {
         *visibility = show(koth);
