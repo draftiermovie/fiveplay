@@ -427,7 +427,7 @@ impl Game {
         }
     }
 
-    /// The spawn point furthest from living enemies (own side in TDM).
+    /// Prefer cover from living enemies, then distance (own side in TDM).
     fn spawn(&mut self, id: usize) {
         let mode = self.mode();
         let team = self.players[id].as_ref().map_or(0, |p| p.team);
@@ -437,21 +437,26 @@ impl Game {
             .filter(|p| p.alive)
             .map(|p| p.pos)
             .collect();
-        self.spawn_turn += 1;
+        let cover = arena::spawn_cover(self.current().0);
+        self.spawn_turn = self.spawn_turn.wrapping_add(1);
         let turn = self.spawn_turn;
         let best = (0..6)
             .filter(|k| mode != MODE_TDM || k % 2 == team as usize)
             .map(|k| {
                 let feet = spawn_point(k);
-                let safety = threats
-                    .iter()
-                    .map(|t| distance(*t, feet))
-                    .fold(1000., f32::min);
+                let head = [feet[0], feet[1] + 1.52, feet[2]];
+                let safety = arena::spawn_safety(threats.iter().map(|&body| {
+                    let eye = [body[0], body[1] + 0.65, body[2]];
+                    let exposed = !cover.iter().any(|&(centre, size)| {
+                        arena::blocks_sight(eye, head, centre, size)
+                    });
+                    (exposed, distance(body, [feet[0], feet[1] + 1., feet[2]]))
+                }));
                 // Equal spots take turns, so players do not stack.
-                let order = (k + turn) % 6;
+                let order = (k + turn % 6) % 6;
                 (safety, order, feet)
             })
-            .max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.cmp(&a.1)))
+            .max_by(|a, b| a.0.compare(b.0).then(b.1.cmp(&a.1)))
             .map(|s| s.2)
             .unwrap_or(spawn_point(0));
         let p = self.players[id].as_mut().unwrap();

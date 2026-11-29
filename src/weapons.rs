@@ -288,6 +288,7 @@ pub fn update(
         }
         if arsenal.reload == 0. {
             arsenal.complete_reload();
+            crate::audio::reload_ready(&mut commands, &settings);
         }
         return;
     }
@@ -317,6 +318,7 @@ pub fn update(
         && arsenal.reserve[index] > 0
     {
         arsenal.reload = weapon.reload;
+        crate::audio::reload_start(&mut commands, &settings);
         return;
     }
     let automatic = index < 2;
@@ -328,6 +330,7 @@ pub fn update(
     if shoot && arsenal.ammo[index] == 0 && arsenal.reserve[index] > 0 {
         // Pulling the trigger on an empty magazine starts a reload.
         arsenal.reload = weapon.reload;
+        crate::audio::reload_start(&mut commands, &settings);
         return;
     }
     if !shoot || arsenal.cooldown > 0. || arsenal.ammo[index] == 0 {

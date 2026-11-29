@@ -148,6 +148,7 @@ pub struct UiAssets {
     pub bar_fill: Handle<Image>,
     pub banner: Handle<Image>,
     pub hexagon: Handle<Image>,
+    pub player_preview: Handle<Image>,
     /// Vote card images.
     pub map_sector05: Handle<Image>,
     pub map_skyreach: Handle<Image>,
@@ -169,6 +170,7 @@ impl UiAssets {
             &self.bar_fill,
             &self.banner,
             &self.hexagon,
+            &self.player_preview,
             &self.map_sector05,
             &self.map_skyreach,
             &self.map_foundry,
@@ -536,7 +538,12 @@ fn menu_screen(
                         label(p, "", 12., SKY, 13);
                     }
                     primary_button(p, ui, "PLAY", Action::Play);
-                    button(p, ui, "PLAY ONLINE", Action::Online);
+                    let online = if net.failed {
+                        "RETRY CONNECTION"
+                    } else {
+                        "PLAY ONLINE"
+                    };
+                    button(p, ui, online, Action::Online);
                     let cursor = if net.editing { "_" } else { "" };
                     let address = if net.address.is_empty() && !net.editing {
                         "CLICK TO ENTER".to_string()
@@ -556,7 +563,7 @@ fn menu_screen(
                         &format!("NAME / {}{cursor}", net.name),
                         Action::EditName,
                     );
-                    label(p, "", 13., SKY, 12);
+                    label(p, &net.status, 13., SKY, 12);
                     button(p, ui, "LOADOUT", Action::Loadout);
                     button(p, ui, "SETTINGS", Action::Settings);
                     button(p, ui, "PROFILE", Action::Profile);
@@ -564,11 +571,50 @@ fn menu_screen(
                 });
             }
             Screen::Loadout => {
-                column_panel(p, &ui.panel_blue, 32., 38., |p| {
-                    for (i, weapon) in WEAPONS.iter().enumerate() {
-                        weapon_button(p, ui, weapon.name, i == arsenal.selected, Action::Weapon(i));
-                    }
-                    button(p, ui, "BACK", Action::Back);
+                p.spawn(Node {
+                    column_gap: px(16),
+                    row_gap: px(16),
+                    flex_wrap: FlexWrap::Wrap,
+                    align_items: AlignItems::Start,
+                    ..default()
+                })
+                .with_children(|row| {
+                    column_panel(row, &ui.panel_blue, 32., 38., |p| {
+                        for (i, weapon) in WEAPONS.iter().enumerate() {
+                            weapon_button(
+                                p,
+                                ui,
+                                weapon.name,
+                                i == arsenal.selected,
+                                Action::Weapon(i),
+                            );
+                        }
+                        button(p, ui, "BACK", Action::Back);
+                    });
+                    row.spawn(panel(
+                        &ui.panel_dark,
+                        20.,
+                        Color::WHITE,
+                        Node {
+                            width: px(246),
+                            max_width: percent(100),
+                            padding: UiRect::all(px(12)),
+                            flex_direction: FlexDirection::Column,
+                            row_gap: px(8),
+                            ..default()
+                        },
+                    ))
+                    .with_children(|preview| {
+                        text(preview, "SENTINEL / PLAYER MODEL", 14., SKY);
+                        preview.spawn((
+                            ImageNode::new(ui.player_preview.clone()),
+                            Node {
+                                width: percent(100),
+                                aspect_ratio: Some(320. / 366.),
+                                ..default()
+                            },
+                        ));
+                    });
                 });
             }
             Screen::Settings => {
@@ -1093,6 +1139,7 @@ pub fn setup(mut commands: Commands, assets: Res<AssetServer>) {
         bar_fill: assets.load("ui/adventure/bar_fill.png"),
         banner: assets.load("ui/adventure/banner.png"),
         hexagon: assets.load("ui/adventure/hexagon.png"),
+        player_preview: assets.load("ui/sentinel-preview.png"),
         map_sector05: assets.load("ui/maps/sector05.png"),
         map_skyreach: assets.load("ui/maps/skyreach.png"),
         map_foundry: assets.load("ui/maps/foundry.png"),
@@ -1106,8 +1153,9 @@ pub fn setup(mut commands: Commands, assets: Res<AssetServer>) {
     commands.insert_resource(crate::models::Models::load(&assets));
     spawn_fps(&mut commands);
     commands.insert_resource(AudioBank {
-        blaster: assets.load("audio/blaster.ogg"),
-        blaster_repeater: assets.load("audio/blaster_repeater.ogg"),
+        shots: std::array::from_fn(|index| assets.load(format!("audio/shot{index}.wav"))),
+        reload_start: assets.load("audio/reload_start.wav"),
+        reload_ready: assets.load("audio/reload_ready.wav"),
         enemy_attack: assets.load("audio/enemy_attack.ogg"),
         enemy_hurt: assets.load("audio/enemy_hurt.ogg"),
         jumps: [
@@ -1131,7 +1179,7 @@ pub fn refresh(
     crosshairs: Res<Crosshairs>,
     ui: Res<UiAssets>,
     mouse: Res<ButtonInput<MouseButton>>,
-    mut state: ResMut<UiState>,
+    (mut state, mut failed): (ResMut<UiState>, Local<bool>),
     roots: Query<Entity, With<UiRoot>>,
     mut labels: Query<(&Label, &mut Text)>,
     mut bars: Query<&mut Node, With<LoadingBar>>,
@@ -1151,7 +1199,7 @@ pub fn refresh(
     for mut bar in &mut bars {
         bar.width = percent(progress.done as f32 / progress.total.max(1) as f32 * 100.);
     }
-    if state.0 == screen {
+    if state.0 == screen && (screen != Screen::Menu || *failed == net.failed) {
         for (tag, mut text) in &mut labels {
             let value = match tag.0 {
                 1 => format!(
@@ -1283,6 +1331,7 @@ pub fn refresh(
         return;
     }
     state.0 = screen;
+    *failed = net.failed;
     for entity in &roots {
         commands.entity(entity).despawn();
     }
@@ -1343,6 +1392,7 @@ pub fn interact(
     mut lights: Query<&mut DirectionalLight>,
     mut window: Single<&mut Window>,
     mut exit: MessageWriter<AppExit>,
+    spatial: avian3d::prelude::SpatialQuery,
     mut bots: Query<(&mut crate::combat::Bot, &mut Transform, &mut Visibility), Without<Player>>,
     (
         mut board,
@@ -1462,8 +1512,13 @@ pub fn interact(
                 }
                 *spectate = default();
                 session.damage = 0.;
+                let threats = bots.iter().filter_map(|(bot, tr, _)| {
+                    (bot.health > 0. && crate::score::enemies(session.mode, PLAYER, bot.id()))
+                        .then_some((tr.translation + Vec3::Y * 1.5, tr.translation))
+                });
+                let spawn = crate::world::covered_spawn(session.mode, PLAYER, threats, &spatial);
                 player.0.redeploy();
-                player.1.translation = crate::world::player_spawn(session.map, session.mode);
+                player.1.translation = spawn + Vec3::Y * (crate::player::FEET_OFFSET + 0.05);
                 let selected = arsenal.selected;
                 *arsenal = Arsenal::default();
                 arsenal.selected = selected;
@@ -1499,6 +1554,7 @@ pub fn interact(
                 settings.show_fps = !settings.show_fps;
                 state.0 = Screen::Loading;
             }
+            Action::Online if net.active() => {}
             Action::Online => {
                 net.connect();
                 state.0 = Screen::Loading;

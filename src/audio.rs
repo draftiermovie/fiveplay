@@ -2,8 +2,9 @@ use crate::game::Settings;
 use bevy::prelude::*;
 #[derive(Resource)]
 pub struct AudioBank {
-    pub blaster: Handle<AudioSource>,
-    pub blaster_repeater: Handle<AudioSource>,
+    pub shots: [Handle<AudioSource>; crate::weapons::WEAPONS.len()],
+    pub reload_start: Handle<AudioSource>,
+    pub reload_ready: Handle<AudioSource>,
     pub enemy_attack: Handle<AudioSource>,
     pub enemy_hurt: Handle<AudioSource>,
     pub jumps: [Handle<AudioSource>; 3],
@@ -15,8 +16,8 @@ impl AudioBank {
     /// Every clip the loading screen waits on.
     pub fn handles(&self) -> impl Iterator<Item = &Handle<AudioSource>> {
         [
-            &self.blaster,
-            &self.blaster_repeater,
+            &self.reload_start,
+            &self.reload_ready,
             &self.enemy_attack,
             &self.enemy_hurt,
             &self.land,
@@ -25,6 +26,7 @@ impl AudioBank {
         ]
         .into_iter()
         .chain(self.jumps.iter())
+        .chain(self.shots.iter())
     }
 }
 #[derive(Component)]
@@ -78,15 +80,17 @@ pub fn play(
         }
     });
 }
-/// Weapon fire: automatics use the repeater loop, precision arms use the blaster.
+/// Plays the selected weapon's single-shot report.
 pub fn shot(commands: &mut Commands, settings: &Settings, index: usize) {
-    play(commands, settings, 1., move |bank| {
-        if index < 2 {
-            bank.blaster_repeater.clone()
-        } else {
-            bank.blaster.clone()
-        }
-    });
+    play(commands, settings, 1., move |bank| bank.shots[index].clone());
+}
+
+pub fn reload_start(commands: &mut Commands, settings: &Settings) {
+    play(commands, settings, 0.7, |bank| bank.reload_start.clone());
+}
+
+pub fn reload_ready(commands: &mut Commands, settings: &Settings) {
+    play(commands, settings, 0.8, |bank| bank.reload_ready.clone());
 }
 /// Loops footsteps while the player runs on the ground.
 pub fn footsteps(
