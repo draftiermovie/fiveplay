@@ -359,7 +359,16 @@ fn smoke_test(
             .spawn(Screenshot::primary_window())
             .observe(save_to_disk("foundry-preview.png"));
         *stage = 7;
-    } else if *stage == 7 && t > 17.0 + soak {
+    } else if *stage == 7 && t > 16.0 + soak {
+        session.map = Map::Timberline;
+        actions.0.push(ui::Action::Launch);
+        *stage = 8;
+    } else if *stage == 8 && t > 19.0 + soak {
+        commands
+            .spawn(Screenshot::primary_window())
+            .observe(save_to_disk("timberline-preview.png"));
+        *stage = 9;
+    } else if *stage == 9 && t > 21.0 + soak {
         info!("objective: blue {} red {}", session.blue, session.red);
         for id in board.standings() {
             info!(

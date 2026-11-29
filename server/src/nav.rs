@@ -223,7 +223,7 @@ mod tests {
 
     #[test]
     fn every_spawn_and_supply_box_is_reachable_from_every_spawn() {
-        for map in [MAP_SECTOR05, MAP_SKYREACH, MAP_FOUNDRY] {
+        for map in MAPS {
             let nav = Nav::new(map);
             let mut goals: Vec<[f32; 2]> = (0..6)
                 .map(|k| {

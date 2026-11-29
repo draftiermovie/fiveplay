@@ -11,7 +11,7 @@
 //! (alive, enemies, range, fire rate) before applying damage.
 
 pub const MAGIC: [u8; 2] = *b"FP";
-pub const VERSION: u8 = 5;
+pub const VERSION: u8 = 6;
 pub const DEFAULT_PORT: u16 = 7777;
 /// Players per server. The client shows remote players with its six bot
 /// avatars, so this is one local player plus six others at most.
@@ -44,6 +44,9 @@ pub const fn team_mode(mode: u8) -> bool {
 pub const MAP_SECTOR05: u8 = 0;
 pub const MAP_SKYREACH: u8 = 1;
 pub const MAP_FOUNDRY: u8 = 2;
+pub const MAP_TIMBERLINE: u8 = 3;
+/// Every map, in menu order.
+pub const MAPS: [u8; 4] = [MAP_SECTOR05, MAP_SKYREACH, MAP_FOUNDRY, MAP_TIMBERLINE];
 
 /// Gun Game weapon order (weapon numbers): assault rifle, SMG, shotgun,
 /// sniper, sidearm. `GUN_STEP` kills on each; a kill on the last one wins.
@@ -192,9 +195,18 @@ pub fn supply_spot(map: u8, index: usize) -> [f32; 2] {
         [14., 19.],
         [-14., -19.],
     ];
+    const TIMBERLINE: [[f32; 2]; SUPPLY_COUNT] = [
+        [0., 13.],
+        [0., -13.],
+        [10., 0.],
+        [-10., 0.],
+        [14., -20.],
+        [-14., 20.],
+    ];
     let spots = match map {
         MAP_SKYREACH => &SKYREACH,
         MAP_FOUNDRY => &FOUNDRY,
+        MAP_TIMBERLINE => &TIMBERLINE,
         _ => &SECTOR05,
     };
     spots[index % SUPPLY_COUNT]
@@ -933,7 +945,7 @@ mod tests {
     }
     #[test]
     fn supply_spots_are_symmetric_and_split_by_kind() {
-        for map in [MAP_SECTOR05, MAP_SKYREACH, MAP_FOUNDRY] {
+        for map in MAPS {
             let spots: Vec<_> = (0..SUPPLY_COUNT).map(|i| supply_spot(map, i)).collect();
             for s in &spots {
                 assert!(spots.contains(&[-s[0], -s[1]]), "{s:?} has no mirror");
@@ -941,7 +953,7 @@ mod tests {
         }
         // Every box stands on open floor: clear of all cover on its map
         // (by a box's half width plus a little room to walk up to it).
-        for map in [MAP_SECTOR05, MAP_SKYREACH, MAP_FOUNDRY] {
+        for map in MAPS {
             for i in 0..SUPPLY_COUNT {
                 let [x, z] = supply_spot(map, i);
                 for (centre, size) in arena::spawn_cover(map) {
@@ -961,6 +973,30 @@ mod tests {
         assert_eq!(supply_kind(0), SUPPLY_HEALTH);
         assert_eq!(supply_kind(1), SUPPLY_HEALTH);
         assert!((2..SUPPLY_COUNT).all(|i| supply_kind(i) == SUPPLY_AMMO));
+    }
+    #[test]
+    fn timberline_keeps_spawns_bases_hill_and_supplies_clear() {
+        let mut points: Vec<V3> = (0..6).map(spawn_point).collect();
+        points.extend([rules::base(0), rules::base(1)]);
+        // The offline spawns (free for all, team) and the bots' probe.
+        points.extend([[0., 0., 16.], [24., 0., 6.], [20., 0., 25.]]);
+        let blocks = arena::timberline_blocks();
+        for (pos, size, ground) in &blocks {
+            if pos[1] + size[1] * 0.5 < 0.1 || *ground == arena::Ground::Cliff {
+                continue;
+            }
+            for p in &points {
+                let inside = (p[0] - pos[0]).abs() < size[0] * 0.5 + 0.8
+                    && (p[2] - pos[2]).abs() < size[2] * 0.5 + 0.8;
+                assert!(!inside, "{p:?} is blocked by {pos:?} {size:?}");
+            }
+        }
+        // Point-symmetric, and the hill stays below King of the Hill's limit.
+        for (pos, size, _) in &blocks {
+            let mirror = [-pos[0], pos[1], -pos[2]];
+            assert!(blocks.iter().any(|(p, s, _)| *p == mirror && s == size));
+        }
+        assert!(blocks[6].0[1] + blocks[6].1[1] * 0.5 < rules::HILL_TOP);
     }
     #[test]
     fn chat_is_cleaned() {

@@ -81,14 +81,18 @@ pub enum Map {
     Skyreach,
     /// A dusk-lit container yard with raised gantries at both ends.
     Foundry,
+    /// A woodland clearing at golden hour: a rock outcrop, pines, boulders
+    /// and fallen logs.
+    Timberline,
 }
 impl Map {
-    pub const ALL: [Map; 3] = [Map::Sector05, Map::Skyreach, Map::Foundry];
+    pub const ALL: [Map; 4] = [Map::Sector05, Map::Skyreach, Map::Foundry, Map::Timberline];
     pub fn name(self) -> &'static str {
         match self {
             Map::Sector05 => "SECTOR 05",
             Map::Skyreach => "SKYREACH",
             Map::Foundry => "FOUNDRY",
+            Map::Timberline => "TIMBERLINE",
         }
     }
     /// Short name used in the save file.
@@ -97,6 +101,7 @@ impl Map {
             Map::Sector05 => "sector05",
             Map::Skyreach => "skyreach",
             Map::Foundry => "foundry",
+            Map::Timberline => "timberline",
         }
     }
     pub fn from_key(key: &str) -> Option<Self> {

@@ -45,6 +45,10 @@ pub struct Palette {
     pub teal: Handle<StandardMaterial>,
     pub hazard: Handle<StandardMaterial>,
     pub lamp: Handle<StandardMaterial>,
+    /// Timberline: forest floor, bark and weathered stone.
+    pub earth: Handle<StandardMaterial>,
+    pub bark: Handle<StandardMaterial>,
+    pub stone: Handle<StandardMaterial>,
 }
 pub fn setup(
     mut commands: Commands,
@@ -88,6 +92,21 @@ pub fn setup(
         lamp: mats.add(StandardMaterial {
             base_color: Color::srgb(1., 0.62, 0.25),
             emissive: LinearRgba::rgb(6., 2.6, 0.6),
+            ..default()
+        }),
+        earth: mats.add(StandardMaterial {
+            base_color: Color::srgb(0.26, 0.34, 0.14),
+            perceptual_roughness: 0.95,
+            ..default()
+        }),
+        bark: mats.add(StandardMaterial {
+            base_color: Color::srgb(0.3, 0.19, 0.11),
+            perceptual_roughness: 0.9,
+            ..default()
+        }),
+        stone: mats.add(StandardMaterial {
+            base_color: Color::srgb(0.44, 0.42, 0.39),
+            perceptual_roughness: 0.92,
             ..default()
         }),
     };
@@ -635,6 +654,150 @@ fn foundry(commands: &mut Commands, meshes: &mut Assets<Mesh>, palette: &Palette
         ));
     }
 }
+/// Woodland clearing at golden hour, from the shared layout
+/// (`fiveplay_net::arena::timberline_blocks`): a rock outcrop in the middle,
+/// stone ridges at the ends, pines, boulders and logs, ringed by cliffs and
+/// forest.
+fn timberline(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    palette: &Palette,
+    models: &Models,
+) {
+    use fiveplay_net::arena::{Ground, timberline_blocks};
+    let pines = models.available(Model::SkyPine);
+    let rocks = models.available(Model::SkyRocks);
+    let cliffs = models.available(Model::SkyCliff);
+    let mut tree = 0;
+    for (centre, size, ground) in timberline_blocks() {
+        let (centre, size) = (Vec3::from(centre), Vec3::from(size));
+        match ground {
+            Ground::Earth => solid(commands, meshes, palette.earth.clone(), centre, size),
+            Ground::Stone | Ground::Log => {
+                let material = if ground == Ground::Log {
+                    palette.bark.clone()
+                } else {
+                    palette.stone.clone()
+                };
+                solid(commands, meshes, material, centre, size);
+            }
+            Ground::Boulder if rocks => {
+                barrier(commands, centre, size, 0.);
+                fit_model(commands, models, Model::SkyRocks, centre, size);
+            }
+            Ground::Boulder => solid(commands, meshes, palette.stone.clone(), centre, size),
+            Ground::Trunk => {
+                // The trunk box blocks; the pine drawn around it is taller.
+                barrier(commands, centre, size, 0.);
+                let base = centre - Vec3::Y * size.y * 0.5;
+                if pines {
+                    let model = if tree % 3 == 1 {
+                        Model::SkyTree
+                    } else {
+                        Model::SkyPine
+                    };
+                    let scale = 3.4 + (tree % 4) as f32 * 0.3;
+                    prop(
+                        commands,
+                        models,
+                        model,
+                        base,
+                        tree as f32 * 1.3,
+                        Vec3::splat(scale),
+                    );
+                } else {
+                    solid(
+                        commands,
+                        meshes,
+                        palette.bark.clone(),
+                        centre,
+                        Vec3::new(0.6, size.y, 0.6),
+                    );
+                }
+                tree += 1;
+            }
+            Ground::Cliff => {
+                // A tall invisible wall, so the clearing cannot be left by
+                // jumping from a rock, dressed with cliff faces.
+                barrier(commands, centre + Vec3::Y * 7., size + Vec3::Y * 14., 0.);
+                if !cliffs {
+                    solid(commands, meshes, palette.stone.clone(), centre, size);
+                }
+            }
+        }
+    }
+    if cliffs {
+        use std::f32::consts::FRAC_PI_2;
+        for face in 0..4 {
+            let rotation = Quat::from_rotation_y(face as f32 * FRAC_PI_2);
+            for index in 0..7 {
+                let lane = (index as f32 - 3.) * 9.1;
+                let height = 6. + ((index + face) % 3) as f32 * 1.5;
+                let pos = rotation * Vec3::new(lane, 0., 31.8);
+                prop(
+                    commands,
+                    models,
+                    Model::SkyCliff,
+                    pos,
+                    face as f32 * FRAC_PI_2,
+                    Vec3::new(9.15, height, 3.),
+                );
+            }
+        }
+    }
+    // A ring of forest beyond the cliffs, seen from the arena and the menu.
+    if pines {
+        for k in 0..36 {
+            let angle = k as f32 / 36. * std::f32::consts::TAU;
+            let radius = 37. + (k * 7 % 5) as f32 * 1.6;
+            let pos = Vec3::new(
+                angle.cos() * radius,
+                4. + (k % 3) as f32,
+                angle.sin() * radius,
+            );
+            let model = if k % 4 == 0 {
+                Model::SkyTree
+            } else {
+                Model::SkyPine
+            };
+            prop(
+                commands,
+                models,
+                model,
+                pos,
+                k as f32,
+                Vec3::splat(5. + (k % 5) as f32 * 0.6),
+            );
+        }
+    }
+    // Grass tufts on the open floor (no collision).
+    if models.available(Model::Grass) {
+        let mut seed = 0x7135_u32;
+        let mut rand = move || {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 8) as f32 / (1u32 << 24) as f32
+        };
+        for _ in 0..70 {
+            let (x, z) = (rand() * 56. - 28., rand() * 56. - 28.);
+            if x.abs() < 6. && z.abs() < 6. {
+                continue;
+            }
+            let model = if rand() < 0.4 {
+                Model::Grass
+            } else {
+                Model::GrassSmall
+            };
+            prop(
+                commands,
+                models,
+                model,
+                Vec3::new(x, 0., z),
+                rand() * 6.,
+                Vec3::splat(1.6 + rand()),
+            );
+        }
+    }
+}
 /// Builds the selected map once models are ready, and rebuilds it whenever the
 /// selection changes. Also sets the matching sky and lighting.
 pub fn switch_map(
@@ -676,6 +839,18 @@ pub fn switch_map(
             commands.insert_resource(GlobalAmbientLight {
                 color: Color::srgb(0.55, 0.62, 0.85),
                 brightness: 260.,
+                ..default()
+            });
+        }
+        Map::Timberline => {
+            timberline(&mut commands, &mut meshes, &palette, &models);
+            // Golden hour: a low warm sun, a peach sky and soft blue fill.
+            clear.0 = Color::srgb(0.96, 0.68, 0.46);
+            sun.illuminance = 7500.;
+            sun.color = Color::srgb(1., 0.74, 0.48);
+            commands.insert_resource(GlobalAmbientLight {
+                color: Color::srgb(0.56, 0.62, 0.84),
+                brightness: 380.,
                 ..default()
             });
         }
@@ -777,6 +952,7 @@ pub fn player_spawn(map: Map, mode: Mode) -> Vec3 {
         Map::Sector05 => Vec3::new(0., 1., 14.),
         Map::Skyreach => Vec3::new(0., 1., 24.),
         Map::Foundry => Vec3::new(0., 1., 16.),
+        Map::Timberline => Vec3::new(0., 1., 16.),
     }
 }
 /// Rank spawn points by enemy sightlines, then distance to the nearest enemy.

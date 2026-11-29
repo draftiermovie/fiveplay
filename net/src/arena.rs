@@ -1,6 +1,6 @@
 //! Cover geometry and spawn scoring shared by the client and dedicated server.
 
-use crate::{MAP_FOUNDRY, MAP_SKYREACH, V3};
+use crate::{MAP_FOUNDRY, MAP_SKYREACH, MAP_TIMBERLINE, V3};
 use std::cmp::Ordering;
 
 #[derive(Clone, Copy)]
@@ -117,9 +117,74 @@ pub fn foundry_blocks() -> Vec<(V3, V3, Paint)> {
     blocks
 }
 
+/// What a Timberline block is made of (how the client draws it).
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Ground {
+    /// The forest floor.
+    Earth,
+    /// The outcrop in the middle (the hill) and the ridges at both ends.
+    Stone,
+    /// A boulder: waist- to chest-high cover.
+    Boulder,
+    /// A pine's trunk (the client draws the whole tree around it).
+    Trunk,
+    /// A fallen log.
+    Log,
+    /// The cliffs around the clearing.
+    Cliff,
+}
+/// Timberline's collidable geometry: (centre, size, ground). A woodland
+/// clearing at golden hour: a two-step rock outcrop in the middle (the hill,
+/// tops 1 m and 2 m), a 1 m stone ridge along each end, pines, boulders and
+/// fallen logs for cover. Point-symmetric like Foundry, and it keeps every
+/// spawn point, both flag bases, the hill and the supply boxes clear (see the
+/// tests).
+pub fn timberline_blocks() -> Vec<(V3, V3, Ground)> {
+    use Ground::*;
+    let mut blocks = vec![
+        ([0., -0.5, 0.], [60., 1., 60.], Earth),
+        ([0., 3., -30.5], [62., 6., 1.], Cliff),
+        ([0., 3., 30.5], [62., 6., 1.], Cliff),
+        ([-30.5, 3., 0.], [1., 6., 62.], Cliff),
+        ([30.5, 3., 0.], [1., 6., 62.], Cliff),
+        ([0., 0.5, 0.], [10., 1., 10.], Stone),
+        ([0., 1.5, 0.], [4., 1., 4.], Stone),
+    ];
+    // One half of the clearing; the other is the same turned 180 degrees.
+    let half = [
+        // A 1 m ridge along the end, climbed in one step.
+        ([0., 0.5, 23.], [16., 1., 5.], Stone),
+        // Pines.
+        ([9., 4., 17.], [1.2, 8., 1.2], Trunk),
+        ([-6., 4., 14.], [1.2, 8., 1.2], Trunk),
+        ([15., 4., 8.], [1.2, 8., 1.2], Trunk),
+        ([-17., 4., 6.], [1.2, 8., 1.2], Trunk),
+        ([3., 4., 9.], [1.2, 8., 1.2], Trunk),
+        // Boulders.
+        ([12., 1., 13.], [3., 2., 2.4], Boulder),
+        ([-12., 0.7, 16.], [2.6, 1.4, 2.6], Boulder),
+        ([17., 0.6, 3.], [2., 1.2, 3.], Boulder),
+        ([-8., 0.8, 22.], [3., 1.6, 2.], Boulder),
+        // Fallen logs: waist-high cover.
+        ([-2., 0.4, 19.], [6., 0.8, 1.], Log),
+        ([20., 0.4, 13.], [1., 0.8, 5.], Log),
+    ];
+    for (pos, size, ground) in half {
+        blocks.push((pos, size, ground));
+        blocks.push(([-pos[0], pos[1], -pos[2]], size, ground));
+    }
+    blocks
+}
+
 /// Interior cover bounding boxes. The server has no physics world, so the
 /// spawn check uses the same Foundry blocks and interior cover dimensions.
 pub fn spawn_cover(map: u8) -> Vec<(V3, V3)> {
+    if map == MAP_TIMBERLINE {
+        return timberline_blocks()
+            .into_iter()
+            .map(|(p, size, _)| (p, size))
+            .collect();
+    }
     if map == MAP_FOUNDRY {
         return foundry_blocks()
             .into_iter()

@@ -62,7 +62,7 @@ impl Vote {
     fn pick(&mut self, n: usize) -> usize {
         ((self.rand() * n as f32) as usize).min(n - 1)
     }
-    /// Starts a vote: one option per map, each with a random mode, and no
+    /// Starts a vote: three different maps, each with a random mode, and no
     /// mode offered twice.
     pub fn begin(&mut self, seed: u64) {
         *self = Self {
@@ -75,16 +75,16 @@ impl Vote {
             let j = self.pick(i + 1);
             modes.swap(i, j);
         }
-        let mut options = [
-            (Map::ALL[0], modes[0]),
-            (Map::ALL[1], modes[1]),
-            (Map::ALL[2], modes[2]),
-        ];
-        for i in (1..3).rev() {
+        let mut maps = Map::ALL;
+        for i in (1..maps.len()).rev() {
             let j = self.pick(i + 1);
-            options.swap(i, j);
+            maps.swap(i, j);
         }
-        self.options = options;
+        self.options = [
+            (maps[0], modes[0]),
+            (maps[1], modes[1]),
+            (maps[2], modes[2]),
+        ];
         for i in 0..COMBATANTS - 1 {
             self.bot_at[i] = 0.6 + self.rand() * 3.6;
             self.bot_pick[i] = self.pick(3);
@@ -358,22 +358,25 @@ pub fn fade(
 mod tests {
     use super::*;
     #[test]
-    fn options_cover_every_map_with_different_modes() {
+    fn options_are_different_maps_with_different_modes() {
         let mut seen = Vec::new();
+        let mut maps = Vec::new();
         for seed in 0..200 {
             let mut v = Vote::default();
             v.begin(seed);
             let o = v.options;
             assert!(o[0].1 != o[1].1 && o[1].1 != o[2].1 && o[0].1 != o[2].1);
-            for map in Map::ALL {
-                assert!(o.iter().any(|x| x.0 == map));
-            }
+            assert!(o[0].0 != o[1].0 && o[1].0 != o[2].0 && o[0].0 != o[2].0);
+            maps.extend(o.iter().map(|x| x.0));
             assert!(v.bot_at.iter().all(|t| *t < VOTE_TIME));
             seen.extend(o.iter().map(|x| x.1));
         }
-        // Every mode, the new ones included, comes up.
+        // Every mode and every map comes up.
         for mode in Mode::ALL {
             assert!(seen.contains(&mode), "{mode:?} never offered");
+        }
+        for map in Map::ALL {
+            assert!(maps.contains(&map), "{map:?} never offered");
         }
     }
     #[test]

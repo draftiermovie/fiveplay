@@ -659,6 +659,7 @@ fn map_of(id: u8) -> Map {
     match id {
         proto::MAP_SKYREACH => Map::Skyreach,
         proto::MAP_FOUNDRY => Map::Foundry,
+        proto::MAP_TIMBERLINE => Map::Timberline,
         _ => Map::Sector05,
     }
 }

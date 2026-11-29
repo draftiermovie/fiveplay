@@ -153,6 +153,7 @@ pub struct UiAssets {
     pub map_sector05: Handle<Image>,
     pub map_skyreach: Handle<Image>,
     pub map_foundry: Handle<Image>,
+    pub map_timberline: Handle<Image>,
 }
 impl UiAssets {
     /// Every texture the loading screen waits on.
@@ -174,6 +175,7 @@ impl UiAssets {
             &self.map_sector05,
             &self.map_skyreach,
             &self.map_foundry,
+            &self.map_timberline,
         ]
         .into_iter()
     }
@@ -1143,6 +1145,7 @@ pub fn setup(mut commands: Commands, assets: Res<AssetServer>) {
         map_sector05: assets.load("ui/maps/sector05.png"),
         map_skyreach: assets.load("ui/maps/skyreach.png"),
         map_foundry: assets.load("ui/maps/foundry.png"),
+        map_timberline: assets.load("ui/maps/timberline.png"),
     });
     commands.insert_resource(Crosshairs {
         images: CROSSHAIRS
@@ -2015,6 +2018,7 @@ fn vote_cards(p: &mut ChildSpawnerCommands, ui: &UiAssets, vote: &crate::vote::V
                 Map::Sector05 => ui.map_sector05.clone(),
                 Map::Skyreach => ui.map_skyreach.clone(),
                 Map::Foundry => ui.map_foundry.clone(),
+                Map::Timberline => ui.map_timberline.clone(),
             };
             let mut frame = ImageNode::new(image);
             frame.color = base;

@@ -43,6 +43,7 @@ pub fn parse_rotation(text: &str) -> Rotation {
                 "sector05" => MAP_SECTOR05,
                 "skyreach" => MAP_SKYREACH,
                 "foundry" => MAP_FOUNDRY,
+                "timberline" => MAP_TIMBERLINE,
                 _ => return None,
             };
             let mode = match mode.trim().to_ascii_lowercase().as_str() {
@@ -62,6 +63,7 @@ pub fn map_name(map: u8) -> &'static str {
     match map {
         MAP_SKYREACH => "skyreach",
         MAP_FOUNDRY => "foundry",
+        MAP_TIMBERLINE => "timberline",
         _ => "sector05",
     }
 }
@@ -353,9 +355,9 @@ impl Game {
             .wrapping_add(1_442_695_040_888_963_407);
         (self.seed >> 33) as usize
     }
-    /// Opens the map vote: every map once, each with a different mode.
+    /// Opens the map vote: three different maps, each with a different mode.
     fn start_vote(&mut self) {
-        let mut maps = [MAP_SECTOR05, MAP_SKYREACH, MAP_FOUNDRY];
+        let mut maps = MAPS;
         let mut modes = ONLINE_MODES;
         for i in (1..maps.len()).rev() {
             let j = self.random() % (i + 1);
@@ -1035,6 +1037,18 @@ mod tests {
         for mode in ONLINE_MODES {
             assert!(seen.contains(&mode), "mode {mode} never offered");
         }
+        let mut maps = Vec::new();
+        for _ in 0..60 {
+            g.start_vote();
+            let o = g.vote_options;
+            assert!(o[0].0 != o[1].0 && o[1].0 != o[2].0 && o[0].0 != o[2].0);
+            maps.extend(o.iter().map(|o| o.0));
+        }
+        assert!(maps.contains(&MAP_TIMBERLINE));
+        assert_eq!(
+            parse_rotation("timberline:koth"),
+            [(MAP_TIMBERLINE, MODE_KOTH)]
+        );
         assert_eq!(
             parse_rotation("foundry:ctf, skyreach:koth, sector05:kc"),
             [
