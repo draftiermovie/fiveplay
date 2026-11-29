@@ -71,6 +71,10 @@ mod tests {
             "audio/reload_start.wav",
             "audio/reload_ready.wav",
             "models/blaster.glb",
+            "models/characters/sentinel.glb",
+            "models/sector-corridor-wall.glb",
+            "models/skyreach-cliff.glb",
+            "ui/sentinel-preview.png",
             "ui/adventure/panel.png",
             "ui/maps/skyreach.png",
         ] {

@@ -161,7 +161,26 @@ fn block(commands: &mut Commands, models: &Models, model: Model, pos: Vec3, yaw:
     let size = model.size() * scale;
     barrier(commands, pos + Vec3::Y * size.y * 0.5, size, yaw);
 }
-fn sector05(commands: &mut Commands, meshes: &mut Assets<Mesh>, palette: &Palette) {
+/// Draw a model at the dimensions of a fixed play-space box.
+fn fit_model(commands: &mut Commands, models: &Models, model: Model, centre: Vec3, size: Vec3) {
+    prop(
+        commands,
+        models,
+        model,
+        centre - Vec3::Y * size.y * 0.5,
+        0.,
+        size / model.size(),
+    );
+}
+
+fn sector05(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    palette: &Palette,
+    models: &Models,
+) {
+    use std::f32::consts::{FRAC_PI_2, PI};
+
     solid(
         commands,
         meshes,
@@ -177,15 +196,56 @@ fn sector05(commands: &mut Commands, meshes: &mut Assets<Mesh>, palette: &Palett
     ] {
         solid(commands, meshes, palette.wall.clone(), p, s);
     }
+    // The station kit dresses the original wall and floor collision planes.
+    if models.available(Model::SectorWall) {
+        for side in [-1., 1.] {
+            for index in 0..12 {
+                let lane = -27.5 + index as f32 * 5.;
+                let edge = side * 29.42;
+                prop(
+                    commands,
+                    models,
+                    Model::SectorWall,
+                    Vec3::new(edge, 0.65, lane),
+                    if side > 0. { PI } else { 0. },
+                    Vec3::new(1.4, 6., 5.),
+                );
+                prop(
+                    commands,
+                    models,
+                    Model::SectorWall,
+                    Vec3::new(lane, 0.65, edge),
+                    side * FRAC_PI_2,
+                    Vec3::new(1.4, 6., 5.),
+                );
+            }
+        }
+    }
+    if models.available(Model::SectorDeck) {
+        for lane in [-18., 0., 18.] {
+            for index in 0..12 {
+                prop(
+                    commands,
+                    models,
+                    Model::SectorDeck,
+                    Vec3::new(lane, -0.094, -27.5 + index as f32 * 5.),
+                    0.,
+                    Vec3::new(2.2, 1., 2.5),
+                );
+            }
+        }
+    }
+    let cargo = models.available(Model::SectorCrate);
     for side in [-1., 1.] {
         for z in [-18., -6., 6., 18.] {
-            solid(
-                commands,
-                meshes,
-                palette.wall.clone(),
-                Vec3::new(side * 13., 1.8, z),
-                Vec3::new(5., 3.6, 5.),
-            );
+            let centre = Vec3::new(side * 13., 1.8, z);
+            let size = Vec3::new(5., 3.6, 5.);
+            if cargo {
+                barrier(commands, centre, size, 0.);
+                fit_model(commands, models, Model::SectorCrate, centre, size);
+            } else {
+                solid(commands, meshes, palette.wall.clone(), centre, size);
+            }
             solid(
                 commands,
                 meshes,
@@ -196,13 +256,22 @@ fn sector05(commands: &mut Commands, meshes: &mut Assets<Mesh>, palette: &Palett
         }
     }
     for x in [-5., 5.] {
-        solid(
-            commands,
-            meshes,
-            palette.metal.clone(),
-            Vec3::new(x, 1.1, 0.),
-            Vec3::new(3., 2.2, 9.),
-        );
+        let centre = Vec3::new(x, 1.1, 0.);
+        let size = Vec3::new(3., 2.2, 9.);
+        if cargo {
+            barrier(commands, centre, size, 0.);
+            for z in [-3., 0., 3.] {
+                fit_model(
+                    commands,
+                    models,
+                    Model::SectorCrate,
+                    Vec3::new(x, 1.1, z),
+                    Vec3::new(3., 2.2, 3.),
+                );
+            }
+        } else {
+            solid(commands, meshes, palette.metal.clone(), centre, size);
+        }
     }
     for z in [-24., 24.] {
         solid(
@@ -214,13 +283,36 @@ fn sector05(commands: &mut Commands, meshes: &mut Assets<Mesh>, palette: &Palett
         );
     }
     for (centre, size) in fiveplay_net::arena::low_passages() {
-        solid(
-            commands,
-            meshes,
-            palette.metal.clone(),
-            Vec3::from(centre),
-            Vec3::from(size),
-        );
+        let centre = Vec3::from(centre);
+        let size = Vec3::from(size);
+        if size.x > size.y && models.available(Model::SectorRoof) {
+            barrier(commands, centre, size, 0.);
+            for z in [-1., 0., 1.] {
+                fit_model(
+                    commands,
+                    models,
+                    Model::SectorRoof,
+                    centre + Vec3::Z * z,
+                    Vec3::new(size.x, size.y, 1.),
+                );
+            }
+        } else {
+            solid(commands, meshes, palette.metal.clone(), centre, size);
+        }
+    }
+    if models.available(Model::SectorGenerator) {
+        for x in [-18., 18.] {
+            for side in [-1., 1.] {
+                prop(
+                    commands,
+                    models,
+                    Model::SectorGenerator,
+                    Vec3::new(x, 0., side * 35.),
+                    if side > 0. { PI } else { 0. },
+                    Vec3::splat(18.),
+                );
+            }
+        }
     }
     for x in [-24., 24.] {
         commands.spawn((
@@ -371,6 +463,7 @@ fn skyreach(commands: &mut Commands, meshes: &mut Assets<Mesh>, models: &Models)
             block(commands, models, Model::Platform, base + Vec3::Y, 0., 1.);
         }
     }
+    skyreach_rim(commands, models);
     // Decoration: grass tufts on open ground and drifting clouds overhead.
     let mut seed = 0x5eed_u32;
     let mut rand = move || {
@@ -431,6 +524,59 @@ fn skyreach(commands: &mut Commands, meshes: &mut Assets<Mesh>, models: &Models)
         commands.entity(drone).insert(orbit);
     }
 }
+
+/// Cliff faces and vegetation frame the playable platform from beyond its walls.
+fn skyreach_rim(commands: &mut Commands, models: &Models) {
+    use std::f32::consts::FRAC_PI_2;
+
+    let cliffs = models.available(Model::SkyCliff);
+    for face in 0..4 {
+        let yaw = face as f32 * FRAC_PI_2;
+        let rotation = Quat::from_rotation_y(yaw);
+        for index in 0..7 {
+            let lane = (index as f32 - 3.) * 9.1;
+            let ledge = rotation * Vec3::new(lane, -0.7, 33.4);
+            if cliffs {
+                let depth = 8. + ((index + face) % 4) as f32 * 1.6;
+                prop(
+                    commands,
+                    models,
+                    Model::SkyCliff,
+                    ledge - Vec3::Y * depth,
+                    yaw,
+                    Vec3::new(9.15, depth, 8.8),
+                );
+            }
+            let tree = if (face + index) % 3 == 0 {
+                Model::SkyTree
+            } else {
+                Model::SkyPine
+            };
+            if cliffs && models.available(tree) {
+                let scale = 2.2 + ((face * 2 + index) % 5) as f32 * 0.32;
+                prop(
+                    commands,
+                    models,
+                    tree,
+                    ledge + rotation * Vec3::new(-1.2, 0., 1.7),
+                    yaw + index as f32 * 0.71,
+                    Vec3::splat(scale),
+                );
+            }
+            if cliffs && index % 2 == 0 && models.available(Model::SkyRocks) {
+                prop(
+                    commands,
+                    models,
+                    Model::SkyRocks,
+                    ledge + rotation * Vec3::new(2.8, 0., 2.4),
+                    yaw + 0.6,
+                    Vec3::splat(3.5),
+                );
+            }
+        }
+    }
+}
+
 fn foundry_blocks() -> impl Iterator<Item = (Vec3, Vec3, Paint)> {
     shared_foundry_blocks()
         .into_iter()
@@ -510,7 +656,7 @@ pub fn switch_map(
     }
     match session.map {
         Map::Sector05 => {
-            sector05(&mut commands, &mut meshes, &palette);
+            sector05(&mut commands, &mut meshes, &palette, &models);
             clear.0 = Color::srgb(0.008, 0.015, 0.025);
             sun.illuminance = 6500.;
             sun.color = Color::WHITE;
@@ -567,7 +713,8 @@ pub fn build(
         + bank.handles().count()
         + crosshairs.handles().count()
         + ui_assets.handles().count()
-        + models.handles().count();
+        + models.handles().count()
+        + soldiers.handles().count();
     match progress.built {
         // The arena is built by `switch_map` once the models have loaded.
         0 if loaded.0.is_none() => {}
@@ -601,7 +748,8 @@ pub fn build(
             .handles()
             .filter(|h| settled(h.id().into()))
             .count()
-        + models.handles().filter(|id| settled(*id)).count();
+        + models.handles().filter(|id| settled(*id)).count()
+        + soldiers.handles().filter(|&id| settled(id)).count();
     progress.done = progress.built + loaded_assets;
     if progress.done == progress.total {
         progress.ready_for += time.delta_secs();
