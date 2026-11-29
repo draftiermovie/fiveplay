@@ -301,22 +301,25 @@ pub fn autosave(
         return;
     }
     let text = snapshot(&settings, &arsenal, &session, &career, &net);
-    match last.as_deref() {
-        // First pass after loading just records the baseline.
-        None => *last = Some(text),
-        Some(prev) if prev == text => {}
-        Some(_) => {
-            // Off the game thread, so a slow disk never costs a frame. The
-            // last save before exiting is written right away: the process
-            // may end before a background job would run.
-            if exiting {
+    if exiting {
+        // Run behind any queued writes so the last snapshot wins. Wait even
+        // when it is unchanged because its background write may still be queued.
+        let changed = last.as_deref().is_some_and(|prev| prev != text.as_str());
+        let (done, finished) = std::sync::mpsc::channel();
+        crate::background::blocking(move || {
+            if changed {
                 write(&text);
-            } else {
-                let job = text.clone();
-                crate::background::blocking(move || write(&job));
             }
-            *last = Some(text);
+            let _ = done.send(());
+        });
+        let _ = finished.recv();
+    } else if last.as_deref() != Some(text.as_str()) {
+        // First pass after loading just records the baseline.
+        if last.is_some() {
+            let job = text.clone();
+            crate::background::blocking(move || write(&job));
         }
+        *last = Some(text);
     }
 }
 
