@@ -170,13 +170,7 @@ pub fn movement(
     }
     let was_grounded = p.grounded;
     p.grounded = spatial
-        .cast_ray(
-            tr.translation,
-            Dir3::NEG_Y,
-            1.08,
-            true,
-            &filter,
-        )
+        .cast_ray(tr.translation, Dir3::NEG_Y, 1.08, true, &filter)
         .is_some();
     if p.grounded && !was_grounded && p.velocity.y < -3. {
         crate::audio::play(&mut commands, &settings, 0.9, |b| b.land.clone());

@@ -3,8 +3,8 @@
 # since the previous release tag:
 #   bash tools/release-notes.sh V0.7 [owner/repo] [commit] > notes.md
 # (commit defaults to HEAD: the commit being released).
-# Commits are grouped by their prefix (feat: new, fix: fixes, the rest
-# other); each shows its message body, without trailers such as
+# Commits are grouped by their prefix (feat: new, fix: fixes, no prefix:
+# changes, chore/ci/docs/test...: other); each shows its message body, without trailers such as
 # Co-Authored-By. Version bumps and merges are left out. Used by the release
 # job in .github/workflows/build.yml (it needs the full history and tags).
 set -euo pipefail
@@ -44,7 +44,9 @@ section() {
 printf '# FivePlay %s\n\n' "$tag"
 section "New" '^feat(\(.*\))?!?:'
 section "Fixes" '^fix(\(.*\))?!?:'
-section "Other changes" '^(chore|ci|docs|refactor|perf|test|build|style)(\(.*\))?!?:|^[^:]*$'
+# Commits written without a prefix ("Improve crouching") are changes too.
+section "Changes" '^[^:]*$'
+section "Other changes" '^(chore|ci|docs|refactor|perf|test|build|style)(\(.*\))?!?:'
 
 cat <<'EOF'
 ## Which file do I download?

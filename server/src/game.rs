@@ -447,9 +447,9 @@ impl Game {
                 let head = [feet[0], feet[1] + 1.52, feet[2]];
                 let safety = arena::spawn_safety(threats.iter().map(|&body| {
                     let eye = [body[0], body[1] + 0.65, body[2]];
-                    let exposed = !cover.iter().any(|&(centre, size)| {
-                        arena::blocks_sight(eye, head, centre, size)
-                    });
+                    let exposed = !cover
+                        .iter()
+                        .any(|&(centre, size)| arena::blocks_sight(eye, head, centre, size));
                     (exposed, distance(body, [feet[0], feet[1] + 1., feet[2]]))
                 }));
                 // Equal spots take turns, so players do not stack.

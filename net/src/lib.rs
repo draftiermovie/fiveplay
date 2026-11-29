@@ -810,7 +810,10 @@ mod tests {
                     }
                     let inside = (x - centre[0]).abs() < size[0] * 0.5 + 0.6
                         && (z - centre[2]).abs() < size[2] * 0.5 + 0.6;
-                    assert!(!inside, "map {map} box {i} at {x},{z} is in {centre:?} {size:?}");
+                    assert!(
+                        !inside,
+                        "map {map} box {i} at {x},{z} is in {centre:?} {size:?}"
+                    );
                 }
             }
         }

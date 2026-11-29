@@ -82,7 +82,9 @@ pub fn play(
 }
 /// Plays the selected weapon's single-shot report.
 pub fn shot(commands: &mut Commands, settings: &Settings, index: usize) {
-    play(commands, settings, 1., move |bank| bank.shots[index].clone());
+    play(commands, settings, 1., move |bank| {
+        bank.shots[index].clone()
+    });
 }
 
 pub fn reload_start(commands: &mut Commands, settings: &Settings) {
