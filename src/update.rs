@@ -16,7 +16,9 @@
 //!
 //! Downloads use the `curl` that ships with Windows 10+, macOS and Linux, so
 //! the game carries no HTTPS stack of its own. Nothing here blocks a frame:
-//! the work runs on the background thread (see `background`).
+//! the work runs on its own short-lived thread, not the shared background
+//! one, so a slow download never holds up saves, server address lookups or
+//! quitting (which waits for pending saves).
 //!
 //! `FIVEPLAY_NO_UPDATE_CHECK=1` turns the check off. For testing,
 //! `FIVEPLAY_UPDATE_URL` points it at another release JSON,
@@ -108,7 +110,7 @@ impl Updater {
             State::Available(release) if can_self_update() => {
                 self.set(State::Downloading(release.clone()));
                 let shared = self.shared.clone();
-                crate::background::blocking(move || {
+                spawn(move || {
                     let next = match install(&release) {
                         Ok(()) => State::Restarting,
                         Err(why) => {
@@ -191,6 +193,16 @@ pub fn parse_release(json: &str) -> Option<Release> {
         tag,
         page,
     })
+}
+
+/// Runs `job` on its own thread.
+fn spawn(job: impl FnOnce() + Send + 'static) {
+    let started = std::thread::Builder::new()
+        .name("fiveplay-update".into())
+        .spawn(job);
+    if let Err(err) = started {
+        warn!("Update: cannot start a thread: {err}");
+    }
 }
 
 /// The system's curl, without a console window flashing up on Windows.
@@ -387,7 +399,7 @@ pub fn update(
         if !off && (!options.smoke_test || std::env::var_os("FIVEPLAY_UPDATE_URL").is_some()) {
             updater.set(State::Checking);
             let shared = updater.shared.clone();
-            crate::background::blocking(move || {
+            spawn(move || {
                 let next = match fetch(&url).map(|json| parse_release(&json)) {
                     Ok(Some(r)) if is_newer(&r.tag, VERSION) => {
                         info!("Update available: {} (this is {VERSION})", r.tag);
