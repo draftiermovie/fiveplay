@@ -19,6 +19,7 @@ mod soldier;
 mod spectate;
 mod supply;
 mod ui;
+mod update;
 mod vote;
 mod weapons;
 mod world;
@@ -49,6 +50,7 @@ fn main() {
         }
     }
 
+    update::on_start();
     let saved = save::load();
     let mut settings = Settings::default();
     saved.settings.apply(&mut settings);
@@ -114,6 +116,7 @@ fn main() {
     .init_resource::<objective::Objective>()
     .init_resource::<spectate::Spectate>()
     .init_resource::<supply::Supplies>()
+    .init_resource::<update::Updater>()
     .init_resource::<gamepad::Pad>()
     .init_resource::<gamepad::PadFocus>()
     .init_resource::<vote::Vote>()
@@ -182,7 +185,7 @@ fn main() {
         )
             .chain(),
     )
-    .add_systems(Update, window_icon)
+    .add_systems(Update, (window_icon, update::update))
     .add_systems(Last, save::autosave);
     if std::env::var("FIVEPLAY_THUMBNAIL").is_ok() {
         app.add_systems(Update, thumbnail.after(ui::fps));

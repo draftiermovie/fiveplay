@@ -83,6 +83,8 @@ pub enum Action {
     EditServer,
     /// Start or finish typing the name other players see online.
     EditName,
+    /// Install (or open the page of) the newer release on offer.
+    Update,
 }
 #[derive(Resource)]
 pub struct UiState(pub Screen);
@@ -469,6 +471,7 @@ fn menu_screen(
     pad: &crate::gamepad::Pad,
     vote: &crate::vote::Vote,
     net: &crate::net::Net,
+    updater: &crate::update::Updater,
 ) {
     let screen = session.screen;
     let title = screen_title(screen, session, board);
@@ -483,7 +486,7 @@ fn menu_screen(
                 banner_title(p, ui, &title);
                 text(
                     p,
-                    &format!("TACTICAL ARENA  /  {}", session.map.name()),
+                    &format!("TACTICAL ARENA  /  V{}", crate::update::VERSION),
                     13.,
                     BLUE,
                 );
@@ -528,6 +531,10 @@ fn menu_screen(
             Screen::Menu => {
                 column_panel(p, &ui.panel_blue, 32., 38., |p| {
                     text(p, "01 / READY TO DEPLOY", 13., SKY);
+                    if let Some(caption) = updater.button() {
+                        primary_button(p, ui, &caption, Action::Update);
+                        label(p, "", 12., SKY, 13);
+                    }
                     primary_button(p, ui, "PLAY", Action::Play);
                     button(p, ui, "PLAY ONLINE", Action::Online);
                     let cursor = if net.editing { "_" } else { "" };
@@ -1129,7 +1136,7 @@ pub fn refresh(
     mut labels: Query<(&Label, &mut Text)>,
     mut bars: Query<&mut Node, With<LoadingBar>>,
     mut reticles: Query<(&mut ImageNode, &mut UiTransform), With<Crosshair>>,
-    (board, rebind, objective, spectate, pad, vote, net): (
+    (board, rebind, objective, spectate, pad, vote, net, updater): (
         Res<Scoreboard>,
         Res<Rebind>,
         Res<crate::objective::Objective>,
@@ -1137,6 +1144,7 @@ pub fn refresh(
         Res<crate::gamepad::Pad>,
         Res<crate::vote::Vote>,
         Res<crate::net::Net>,
+        Res<crate::update::Updater>,
     ),
 ) {
     let screen = session.screen;
@@ -1242,6 +1250,7 @@ pub fn refresh(
                 9 => spectate.redeploy_line(&settings, &pad),
                 11 => vote.status(&pad),
                 12 => net.status.clone(),
+                13 => updater.status(),
                 10 => {
                     if pad.active {
                         pad.style.help()
@@ -1319,6 +1328,7 @@ pub fn refresh(
                     &pad,
                     &vote,
                     &net,
+                    &updater,
                 );
             }
         });
@@ -1334,7 +1344,16 @@ pub fn interact(
     mut window: Single<&mut Window>,
     mut exit: MessageWriter<AppExit>,
     mut bots: Query<(&mut crate::combat::Bot, &mut Transform, &mut Visibility), Without<Player>>,
-    (mut board, mut rebind, mut objective, mut spectate, mut vote, mut net, mut supplies): (
+    (
+        mut board,
+        mut rebind,
+        mut objective,
+        mut spectate,
+        mut vote,
+        mut net,
+        mut supplies,
+        mut updater,
+    ): (
         ResMut<Scoreboard>,
         ResMut<Rebind>,
         ResMut<crate::objective::Objective>,
@@ -1342,6 +1361,7 @@ pub fn interact(
         ResMut<crate::vote::Vote>,
         ResMut<crate::net::Net>,
         ResMut<crate::supply::Supplies>,
+        ResMut<crate::update::Updater>,
     ),
 ) {
     for action in actions.0.drain(..) {
@@ -1487,6 +1507,7 @@ pub fn interact(
                 net.toggle_editing(false);
                 state.0 = Screen::Loading;
             }
+            Action::Update => updater.activate(),
             Action::EditName => {
                 net.toggle_editing(true);
                 state.0 = Screen::Loading;
