@@ -27,7 +27,7 @@ cargo test --locked
 cargo fmt --check
 ```
 
-The build workflow runs the same checks (formatting and the game, server and protocol tests) on every push and pull request, and a release is only published when they pass.
+The build workflow runs the same checks (formatting and the game, server and protocol tests) on every push and pull request, plus an online smoke test (`bash tools/online-smoke.sh`, which also runs locally): a real server with a bot and two headless game clients that must join, see each other, chat and land a kill. A release is only published when all of it passes. A protocol test also guards released games: it fingerprints the wire layout of every message, so changing how a message is written without bumping the protocol version fails the build.
 
 **Crash log:** if the game crashes, the error, where it happened and a backtrace are written to `crash.log` next to the save file (the Windows build has no console); the next start moves it to `crash-last.log` and the main menu says where it is, so it can be sent in.
 

@@ -921,9 +921,9 @@ impl ServerMsg {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn client_messages_round_trip() {
-        let msgs = [
+    /// One of every client message, every field set.
+    fn sample_client() -> Vec<ClientMsg> {
+        vec![
             ClientMsg::Hello {
                 name: "ACE".into(),
                 token: 0x1234_5678_9abc_def0,
@@ -959,13 +959,16 @@ mod tests {
             },
             ClientMsg::Vote { option: 2 },
             ClientMsg::Pickup { index: 5 },
-        ];
-        for m in msgs {
+        ]
+    }
+    #[test]
+    fn client_messages_round_trip() {
+        for m in sample_client() {
             assert_eq!(ClientMsg::decode(&m.encode()), Some(m));
         }
     }
-    #[test]
-    fn server_messages_round_trip() {
+    /// One of every server message, every field set.
+    fn sample_server() -> Vec<ServerMsg> {
         let snap = Snapshot {
             tick: 99,
             match_id: 4,
@@ -1017,7 +1020,7 @@ mod tests {
                 kind: KIND_AWAY,
             }],
         };
-        let msgs = [
+        vec![
             ServerMsg::Welcome { id: 3 },
             ServerMsg::Reject {
                 reason: "SERVER FULL".into(),
@@ -1057,7 +1060,10 @@ mod tests {
                 bots: 2,
                 max_players: 6,
             }),
-        ];
+        ]
+    }
+    #[test]
+    fn server_messages_round_trip() {
         // The reply never outgrows the query, even with the longest name.
         let reply = ServerMsg::Info(ServerInfo {
             name: "X".repeat(SERVER_NAME_LEN),
@@ -1066,8 +1072,43 @@ mod tests {
         assert!(reply.encode().len() <= QUERY_BYTES);
         assert_eq!(clean_server_name("  ben's <arena>  "), "BEN'S ARENA");
         assert_eq!(clean_server_name(""), "FIVEPLAY SERVER");
-        for m in msgs {
+        for m in sample_server() {
             assert_eq!(ServerMsg::decode(&m.encode()), Some(m));
+        }
+    }
+    /// The bytes of every sample message, hashed (FNV-1a, so it is the same
+    /// on every machine and Rust version).
+    fn fingerprint() -> u64 {
+        let mut bytes = Vec::new();
+        for m in sample_client() {
+            bytes.extend(m.encode());
+        }
+        for m in sample_server() {
+            bytes.extend(m.encode());
+        }
+        bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, b| {
+            (h ^ *b as u64).wrapping_mul(0x0100_0000_01b3)
+        })
+    }
+    /// The wire layout of each released protocol version. Released games and
+    /// servers check only the version number, so changing how any message is
+    /// written without bumping `VERSION` would let them connect and then
+    /// misread each other. When this fails: if the change is wanted, bump
+    /// `VERSION` and add a line for it (old lines stay as a record).
+    const RELEASED: &[(u8, u64)] = &[(7, FINGERPRINT_V7)];
+    const FINGERPRINT_V7: u64 = 0x632b_21b8_24ad_374d;
+    #[test]
+    fn the_wire_layout_matches_the_protocol_version() {
+        let now = fingerprint();
+        match RELEASED.iter().find(|(v, _)| *v == VERSION) {
+            Some((_, known)) => assert_eq!(
+                *known,
+                now,
+                "the message layout changed but VERSION is still {VERSION}: bump VERSION \
+                 and record ({}, {now:#018x}) in RELEASED",
+                VERSION + 1
+            ),
+            None => panic!("record ({VERSION}, {now:#018x}) in RELEASED"),
         }
     }
     #[test]

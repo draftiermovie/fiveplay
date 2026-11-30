@@ -33,7 +33,7 @@ env:
 
 jobs:
   test:
-    name: Tests (game, server, protocol)
+    name: Tests (game, server, protocol, online)
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
@@ -62,6 +62,17 @@ jobs:
         run: cargo test --locked --manifest-path server/Cargo.toml
       - name: Game tests
         run: cargo test --locked
+      # A real server with a bot and two headless game clients (software
+      # rendering under Xvfb): they join, see each other, chat, and a shot
+      # kills. Reuses the dependencies the tests just compiled.
+      - name: Online smoke test
+        run: |
+          sudo apt-get install -y --no-install-recommends \
+            xvfb mesa-vulkan-drivers libvulkan1 libx11-xcb1 libxkbcommon-x11-0 \
+            libxcursor1 libxi6 libxrandr2
+          cargo build --locked --manifest-path server/Cargo.toml
+          cargo build --locked
+          bash tools/online-smoke.sh target/debug/fiveplay server/target/debug/fiveplay-server
 
   windows:
     name: Windows (.exe, .msi)
