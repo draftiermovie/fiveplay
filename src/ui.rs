@@ -1224,6 +1224,8 @@ pub fn setup(mut commands: Commands, assets: Res<AssetServer>) {
         reload_ready: assets.load("audio/reload_ready.wav"),
         enemy_attack: assets.load("audio/enemy_attack.ogg"),
         enemy_hurt: assets.load("audio/enemy_hurt.ogg"),
+        hit: assets.load("audio/hit.wav"),
+        kill: assets.load("audio/kill.wav"),
         jumps: [
             assets.load("audio/jump_a.ogg"),
             assets.load("audio/jump_b.ogg"),
@@ -1802,7 +1804,7 @@ fn standings_table(p: &mut ChildSpawnerCommands) {
             ..default()
         })
         .with_children(|r| {
-            for (col, width) in [(0, 190.), (1, 70.), (2, 70.)] {
+            for (col, width) in [(0, 190.), (1, 70.), (2, 70.), (3, 80.)] {
                 r.spawn(Node {
                     width: px(width),
                     justify_content: if col == 0 {
@@ -1842,7 +1844,7 @@ pub fn standings(
     for (cell, mut text, mut color) in &mut cells {
         let value = if cell.row == 0 {
             color.0 = MUTED;
-            ["PLAYER", "KILLS", "DEATHS"][cell.col].to_string()
+            ["PLAYER", "KILLS", "DEATHS", "PING"][cell.col].to_string()
         } else {
             let id = order[cell.row - 1];
             color.0 = if id == PLAYER {
@@ -1859,15 +1861,19 @@ pub fn standings(
             match cell.col {
                 0 => format!("{}  {}", score::ordinal(board.place(id)), score::name(id)),
                 1 => board.kills[id].to_string(),
-                _ => board.deaths[id].to_string(),
+                2 => board.deaths[id].to_string(),
+                _ => score::tag(id),
             }
         };
         if text.0 != value {
             text.0 = value;
         }
     }
-    let show = matches!(session.screen, Screen::Playing | Screen::Dead)
-        && (settings.bindings.pressed(&keys, Bind::Scoreboard) || pad.scoreboard);
+    // FIVEPLAY_TEST_SCORES keeps it open (for screenshots in tests).
+    let held = settings.bindings.pressed(&keys, Bind::Scoreboard)
+        || pad.scoreboard
+        || std::env::var_os("FIVEPLAY_TEST_SCORES").is_some();
+    let show = matches!(session.screen, Screen::Playing | Screen::Dead) && held;
     for mut visibility in &mut panels {
         let target = if show {
             Visibility::Inherited

@@ -6,7 +6,9 @@ mod background;
 mod browser;
 mod combat;
 mod controls;
+mod crash;
 mod embedded;
+mod feedback;
 mod game;
 mod gamepad;
 mod graphics;
@@ -53,6 +55,7 @@ fn main() {
     }
 
     update::on_start();
+    let crashed = crash::install();
     let saved = save::load();
     let mut settings = Settings::default();
     saved.settings.apply(&mut settings);
@@ -86,6 +89,14 @@ fn main() {
         .unwrap_or_default();
     let mut net = net::Net::new(address, name);
     net.recent = saved.recent.clone();
+    if let Some(message) = crashed {
+        // Shown on the main menu's status line until something replaces it.
+        net.status = message;
+    }
+    // FIVEPLAY_TEST_CRASH: crash on purpose (to check the crash log).
+    if std::env::var_os("FIVEPLAY_TEST_CRASH").is_some() {
+        panic!("test crash (FIVEPLAY_TEST_CRASH)");
+    }
     net.auto_connect = connect.is_some();
 
     let mut app = App::new();
@@ -178,6 +189,7 @@ fn main() {
                 vote::fade,
                 ui::standings,
                 ui::chat,
+                feedback::update,
                 ui::sliders,
                 objective::visuals,
                 supply::visuals,
@@ -418,11 +430,12 @@ fn online_smoke_test(
     spectate: Res<spectate::Spectate>,
     bots: Query<(&combat::Bot, &Transform, &Visibility)>,
     mut me: Single<
-        (&player::Player, &mut Transform),
+        (&mut player::Player, &mut Transform),
         (Without<combat::Bot>, Without<world::ArenaCamera>),
     >,
     (mut arsenal, vote): (ResMut<weapons::Arsenal>, Res<vote::Vote>),
     mut voted: Local<bool>,
+    mut shot_at: Local<Option<f32>>,
     mut vote_shot: Local<bool>,
     mut joined: Local<Option<f32>>,
     mut stage: Local<u8>,
@@ -449,6 +462,16 @@ fn online_smoke_test(
             *voted = true;
             info!("online test: voting for {:?}", vote.options.get(option));
             actions.0.push(ui::Action::Vote(option));
+        }
+    }
+    if let Some(at) = *shot_at
+        && t > at + 0.3
+    {
+        *shot_at = None;
+        if let Ok(file) = std::env::var("FIVEPLAY_TEST_HIT_SHOT") {
+            commands
+                .spawn(Screenshot::primary_window())
+                .observe(save_to_disk(file));
         }
     }
     if session.screen == Screen::Vote && vote.revealed() && !*vote_shot {
@@ -517,6 +540,9 @@ fn online_smoke_test(
             });
             if let Some((_, tr, _)) = target {
                 me.1.translation = tr.translation + Vec3::new(3., 1.5, 0.);
+                // Face the target (the camera follows the player's yaw).
+                me.0.yaw = std::f32::consts::FRAC_PI_2;
+                me.0.pitch = -0.1;
                 info!(
                     "online test: walking up to the target at {}",
                     tr.translation
@@ -538,6 +564,17 @@ fn online_smoke_test(
         } else {
             (2, 1)
         };
+        // Show the damage the shot does, as the real weapon code would.
+        if let Some((_, tr, _)) = bots
+            .iter()
+            .find(|(b, _, _)| b.health > 0. && score::enemies(session.mode, score::PLAYER, b.id()))
+        {
+            let mut dealt = feedback::Dealt::default();
+            let rule = fiveplay_net::WEAPON_RULES[weapon as usize];
+            dealt.add(0, rule.damage * 2.5, true, tr.translation + Vec3::Y * 1.7);
+            dealt.show(&mut commands);
+            *shot_at = Some(t);
+        }
         if let Some(victim) = target {
             let tick = net.view_tick();
             for _ in 0..shots {

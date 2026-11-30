@@ -33,6 +33,8 @@ pub struct Scoreboard {
 pub struct Roster {
     pub names: [String; COMBATANTS],
     pub teams: [usize; COMBATANTS],
+    /// The scoreboard's last column: a person's ping, `BOT` or `AWAY`.
+    pub tags: [String; COMBATANTS],
 }
 static ROSTER: std::sync::RwLock<Option<Roster>> = std::sync::RwLock::new(None);
 pub fn set_roster(roster: Option<Roster>) {
@@ -52,6 +54,19 @@ pub fn name(id: usize) -> String {
         "YOU".into()
     } else {
         format!("SENTINEL {:02}", id)
+    }
+}
+/// The scoreboard's last column for combatant `id`: online a person's ping
+/// (`48 MS`), `BOT` or `AWAY` (a dropped player's held place); offline every
+/// combatant but the player is a bot.
+pub fn tag(id: usize) -> String {
+    if let Some(tag) = roster(|r| r.tags[id].clone()) {
+        return tag;
+    }
+    if id == PLAYER {
+        String::new()
+    } else {
+        "BOT".into()
     }
 }
 pub fn team(id: usize) -> usize {

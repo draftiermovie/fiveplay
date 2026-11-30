@@ -45,6 +45,8 @@ const CENTRE_TO_FEET: f32 = crate::player::FEET_OFFSET;
 /// instead of piling up in memory.
 const OUT_QUEUE: usize = 64;
 const IN_QUEUE: usize = 32;
+/// Seconds between round-trip measurements.
+const PING_EVERY: f32 = 2.;
 /// Chat lines kept on screen, and for how long.
 const CHAT_LINES: usize = 6;
 const CHAT_TIME: f32 = 12.;
@@ -238,6 +240,9 @@ pub struct Net {
     launch_pending: bool,
     results_counted: bool,
     seen: (u16, u16),
+    /// Round trip to the server (ms), measured every `PING_EVERY` seconds.
+    ping_ms: Option<u16>,
+    ping_timer: f32,
     /// Random per copy of the game, sent when joining, so the server can
     /// give this player their place back after a dropout.
     pub token: u64,
@@ -559,6 +564,7 @@ impl Net {
         let mut roster = Roster {
             names: std::array::from_fn(|_| "-".to_string()),
             teams: std::array::from_fn(|i| if i == PLAYER { BLUE } else { RED }),
+            tags: std::array::from_fn(|_| String::new()),
         };
         roster.names[PLAYER] = format!("{} (YOU)", self.name);
         for p in &snap.players {
@@ -569,6 +575,18 @@ impl Net {
                 roster.names[id] = p.name.clone();
             }
             roster.teams[id] = if Some(p.team) == my_team { BLUE } else { RED };
+            // Our own ping is measured here and fresher than the server's copy.
+            let ping = if id == PLAYER {
+                self.ping_ms.unwrap_or(p.ping)
+            } else {
+                p.ping
+            };
+            roster.tags[id] = match p.kind {
+                proto::KIND_BOT => "BOT".into(),
+                proto::KIND_AWAY => "AWAY".into(),
+                _ if ping == 0 => "-".into(),
+                _ => format!("{ping} MS"),
+            };
         }
         roster
     }
@@ -1034,6 +1052,7 @@ pub fn update(
                     format!("{}{mark}{}", name(killer), name(victim))
                 };
                 if killer == net.my_id && victim != net.my_id {
+                    crate::feedback::kill_sound(&mut commands, &settings);
                     session.notice = format!(
                         "{}  /  {}",
                         if headshot { "HEADSHOT" } else { "ELIMINATED" },
@@ -1056,6 +1075,11 @@ pub fn update(
             }
             // Browser replies go to the browser's own socket.
             ServerMsg::Info(_) => {}
+            ServerMsg::Pong { stamp } => {
+                let now = (net.clock * 1000.) as u32;
+                let rtt = now.saturating_sub(stamp).min(999) as u16;
+                net.ping_ms = Some(rtt);
+            }
             ServerMsg::Objective {
                 event,
                 team,
@@ -1250,6 +1274,15 @@ pub fn update(
             weapon: arsenal.selected as u8,
         };
         net.send_now(&state);
+    }
+    net.ping_timer -= dt;
+    if net.ping_timer <= 0. {
+        net.ping_timer = PING_EVERY;
+        let ping = ClientMsg::Ping {
+            stamp: (net.clock * 1000.) as u32,
+            ping: net.ping_ms.unwrap_or(0),
+        };
+        net.send_now(&ping);
     }
 }
 

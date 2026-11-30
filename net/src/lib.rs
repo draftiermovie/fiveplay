@@ -348,6 +348,12 @@ pub enum ClientMsg {
     Query {
         nonce: u32,
     },
+    /// Measures the round trip: the server answers `Pong` with `stamp`.
+    /// `ping` is this player's last measurement (ms), shown to everyone.
+    Ping {
+        stamp: u32,
+        ping: u16,
+    },
 }
 
 /// Size of a server-browser query (padded; see `ClientMsg::Query`).
@@ -408,6 +414,10 @@ pub enum ServerMsg {
     },
     /// Reply to a server-browser query.
     Info(ServerInfo),
+    /// Answer to a `Ping`.
+    Pong {
+        stamp: u32,
+    },
 }
 
 /// What a server tells the browser.
@@ -474,7 +484,14 @@ pub struct PlayerState {
     pub weapon: u8,
     /// Option voted for in the map vote, or `NONE`.
     pub vote: u8,
+    /// Round trip to the server in ms (people only).
+    pub ping: u16,
+    /// `KIND_PERSON`, `KIND_BOT` or `KIND_AWAY` (a person's held place).
+    pub kind: u8,
 }
+pub const KIND_PERSON: u8 = 0;
+pub const KIND_BOT: u8 = 1;
+pub const KIND_AWAY: u8 = 2;
 
 struct Writer(Vec<u8>);
 impl Writer {
@@ -597,6 +614,12 @@ impl ClientMsg {
                 w.u32(*tick);
                 w
             }
+            ClientMsg::Ping { stamp, ping } => {
+                let mut w = Writer::new(12);
+                w.u32(*stamp);
+                w.u16(*ping);
+                w
+            }
             ClientMsg::Query { nonce } => {
                 let mut w = Writer::new(11);
                 w.u32(*nonce);
@@ -652,6 +675,10 @@ impl ClientMsg {
                 tick: r.u32()?,
             },
             11 if bytes.len() >= QUERY_BYTES => ClientMsg::Query { nonce: r.u32()? },
+            12 => ClientMsg::Ping {
+                stamp: r.u32()?,
+                ping: r.u16()?,
+            },
             5 => ClientMsg::Respawn,
             6 => ClientMsg::Fall,
             7 => ClientMsg::Bye,
@@ -721,6 +748,8 @@ impl ServerMsg {
                     w.f32(p.pitch);
                     w.u8(p.weapon);
                     w.u8(p.vote);
+                    w.u16(p.ping);
+                    w.u8(p.kind);
                 }
                 w
             }
@@ -757,6 +786,11 @@ impl ServerMsg {
                 w.u8(*event);
                 w.u8(*team);
                 w.u8(*player);
+                w
+            }
+            ServerMsg::Pong { stamp } => {
+                let mut w = Writer::new(10);
+                w.u32(*stamp);
                 w
             }
             ServerMsg::Info(i) => {
@@ -839,6 +873,8 @@ impl ServerMsg {
                         pitch: r.f32()?,
                         weapon: r.u8()?,
                         vote: r.u8()?,
+                        ping: r.u16()?,
+                        kind: r.u8()?,
                     });
                 }
                 ServerMsg::Snapshot(s)
@@ -857,6 +893,7 @@ impl ServerMsg {
                 from: r.u8()?,
                 text: r.str()?,
             },
+            10 => ServerMsg::Pong { stamp: r.u32()? },
             9 => ServerMsg::Info(ServerInfo {
                 nonce: r.u32()?,
                 name: r.str()?,
@@ -910,6 +947,10 @@ mod tests {
                 tick: 123_456,
             },
             ClientMsg::Query { nonce: 77 },
+            ClientMsg::Ping {
+                stamp: 123_456,
+                ping: 48,
+            },
             ClientMsg::Respawn,
             ClientMsg::Fall,
             ClientMsg::Bye,
@@ -972,6 +1013,8 @@ mod tests {
                 pitch: 0.1,
                 weapon: 2,
                 vote: 0,
+                ping: 37,
+                kind: KIND_AWAY,
             }],
         };
         let msgs = [
@@ -1003,6 +1046,7 @@ mod tests {
                 team: 1,
                 player: 4,
             },
+            ServerMsg::Pong { stamp: 99 },
             ServerMsg::Info(ServerInfo {
                 nonce: 5,
                 name: "BEN'S ARENA".into(),

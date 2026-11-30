@@ -347,6 +347,8 @@ pub fn update(
         1.
     };
     let mut hurt = false;
+    let mut killed = false;
+    let mut dealt = crate::feedback::Dealt::default();
     for _ in 0..weapon.pellets {
         let direction =
             base * Quat::from_euler(
@@ -379,6 +381,9 @@ pub fn update(
                 }
             }
         }
+        if let Some((id, mult, head)) = victim {
+            dealt.add(id, weapon.damage * mult, head, origin + direction * nearest);
+        }
         if let Some((id, mult, head)) = victim
             && net.active()
         {
@@ -403,6 +408,7 @@ pub fn update(
                     bot.attacker = Some(PLAYER);
                     session.hit = 0.15;
                     if bot.health <= 0. {
+                        killed = true;
                         bot.respawn = 3.;
                         board.record(&mut session, &mut career, PLAYER, bot.id(), head);
                         session.notice = format!(
@@ -436,10 +442,10 @@ pub fn update(
         ));
     }
     if hurt {
-        crate::audio::play(&mut commands, &settings, 0.9, |bank| {
-            bank.enemy_hurt.clone()
-        });
+        // Online the kill chime waits for the server's word (see `net`).
+        crate::feedback::hit_sound(&mut commands, &settings, killed);
     }
+    dealt.show(&mut commands);
     for mut gun in &mut guns {
         gun.translation.z = -0.5;
         gun.rotation = Quat::from_rotation_x(0.15);

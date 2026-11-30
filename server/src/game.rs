@@ -108,6 +108,8 @@ pub struct Player {
     pub vote: u8,
     /// A server bot's mind (`None` for people).
     pub bot: Option<crate::bots::Brain>,
+    /// Round trip this player last measured (ms).
+    pub ping: u16,
     /// The joining game's random token, so a player who drops out can take
     /// their place back (0: none).
     pub token: u64,
@@ -282,6 +284,12 @@ impl Game {
                 tick,
             } => self.hit(id, victim as usize, weapon, zone, tick),
             ClientMsg::Query { .. } => {}
+            ClientMsg::Ping { stamp, ping } => {
+                if let Some(p) = self.players[id].as_mut() {
+                    p.ping = ping.min(999);
+                }
+                self.send(addr, ServerMsg::Pong { stamp });
+            }
             ClientMsg::Respawn => {
                 let ready = self.players[id]
                     .as_ref()
@@ -504,6 +512,7 @@ impl Game {
             chat: CHAT_BURST,
             vote: NONE,
             bot,
+            ping: 0,
             token: 0,
             held_since: None,
             history: Default::default(),
@@ -890,6 +899,12 @@ impl Game {
                     pitch: p.pitch,
                     weapon: p.weapon,
                     vote: p.vote,
+                    ping: if p.bot.is_some() { 0 } else { p.ping },
+                    kind: match (&p.bot, p.held_since) {
+                        (_, Some(_)) => KIND_AWAY,
+                        (Some(_), None) => KIND_BOT,
+                        (None, None) => KIND_PERSON,
+                    },
                 })
                 .collect(),
         }
@@ -1692,6 +1707,39 @@ mod tests {
             },
         );
         assert_ne!(g.id_of(addr(78)), Some(a));
+    }
+
+    #[test]
+    fn pings_are_answered_shared_and_bots_marked() {
+        let mut g = Game::new(Config {
+            bots: 3,
+            ..Default::default()
+        });
+        let a = hello(&mut g, 1, "a");
+        g.step(0.01);
+        g.outbox.clear();
+        g.handle(
+            addr(1),
+            ClientMsg::Ping {
+                stamp: 4242,
+                ping: 37,
+            },
+        );
+        assert_eq!(g.outbox, [(addr(1), ServerMsg::Pong { stamp: 4242 })]);
+        let snap = g.snapshot();
+        let me = snap.players.iter().find(|p| p.id == a as u8).unwrap();
+        assert_eq!((me.ping, me.kind), (37, KIND_PERSON));
+        assert_eq!(
+            snap.players.iter().filter(|p| p.kind == KIND_BOT).count(),
+            2
+        );
+        // A dropped player's held place shows as away.
+        for _ in 0..((TIMEOUT + 1.) * 10.) as usize {
+            g.step(0.1);
+        }
+        let snap = g.snapshot();
+        let me = snap.players.iter().find(|p| p.id == a as u8).unwrap();
+        assert_eq!(me.kind, KIND_AWAY);
     }
 
     #[test]

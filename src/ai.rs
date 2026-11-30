@@ -50,18 +50,24 @@ impl NavGrid {
         let limit = CELLS as f32;
         (i >= 0. && j >= 0. && i < limit && j < limit).then_some((i as usize, j as usize))
     }
+    /// Floor height of a cell; while the grid is still being built (just
+    /// after a map switch) there is none.
+    fn floor(&self, c: Cell) -> Option<f32> {
+        self.height.get(index(c)).copied()
+    }
     fn center(&self, c: Cell) -> Vec3 {
         Vec3::new(
             ORIGIN + c.0 as f32,
-            self.height[index(c)],
+            self.floor(c).unwrap_or(0.),
             ORIGIN + c.1 as f32,
         )
     }
     pub fn height_at(&self, pos: Vec3) -> Option<f32> {
-        Self::cell(pos).map(|c| self.height[index(c)])
+        Self::cell(pos).and_then(|c| self.floor(c))
     }
+    /// Nothing is walkable until the grid is built.
     fn walkable(&self, c: Cell) -> bool {
-        self.walk[index(c)]
+        self.walk.get(index(c)).copied().unwrap_or(false)
     }
     /// A cell is walkable when it is floor (not void, not a wall top) and no
     /// neighbour rises more than a step above it. That keeps a one-cell
@@ -87,7 +93,11 @@ impl NavGrid {
         }
     }
     fn can_step(&self, from: Cell, to: Cell) -> bool {
-        self.walkable(to) && self.height[index(to)] - self.height[index(from)] <= STEP
+        self.walkable(to)
+            && match (self.floor(to), self.floor(from)) {
+                (Some(t), Some(f)) => t - f <= STEP,
+                _ => false,
+            }
     }
     /// The closest raised walkable spot (at least 0.9 m up) within `radius`.
     /// The closest reachable raised spot, with the path to it.
@@ -102,7 +112,7 @@ impl NavGrid {
                     continue;
                 }
                 let c = (i as usize, j as usize);
-                if !self.walkable(c) || self.height[index(c)] < from.y + 0.9 {
+                if !self.walkable(c) || self.floor(c).is_none_or(|h| h < from.y + 0.9) {
                     continue;
                 }
                 let spot = self.center(c);
@@ -179,7 +189,7 @@ impl NavGrid {
                 if diagonal && !(self.can_step(c, (n.0, c.1)) && self.can_step(c, (c.0, n.1))) {
                     continue;
                 }
-                let climb = (self.height[index(n)] - self.height[index(c)]).max(0.);
+                let climb = (self.floor(n).unwrap_or(0.) - self.floor(c).unwrap_or(0.)).max(0.);
                 let step = if diagonal { 1.414 } else { 1. } + climb * 0.5;
                 let next = cost[current] + step;
                 if next < cost[index(n)] {
@@ -797,6 +807,16 @@ mod tests {
         let ground = Vec3::new(ORIGIN + 2., 0., ORIGIN + 2.);
         let block = Vec3::new(ORIGIN + 7., 1.6, ORIGIN + 7.);
         assert!(nav.path(ground, block).is_none());
+    }
+    #[test]
+    fn an_unbuilt_grid_answers_without_crashing() {
+        // Right after a map switch the grid is empty; bots may still ask.
+        let nav = NavGrid::default();
+        let here = Vec3::new(1., 0., 1.);
+        assert!(!nav.ready());
+        assert_eq!(nav.height_at(here), None);
+        assert!(nav.high_ground(here, 10.).is_none());
+        assert!(nav.path(here, Vec3::new(5., 0., 5.)).is_none());
     }
     #[test]
     fn edge_cells_are_not_walkable() {

@@ -422,65 +422,8 @@ fn skyreach(commands: &mut Commands, meshes: &mut Assets<Mesh>, models: &Models)
             0.,
         );
     }
-    // Central hill: a large platform (top 1 m) with a small one on top (2 m).
-    block(
-        commands,
-        models,
-        Model::PlatformLargeGrass,
-        Vec3::ZERO,
-        0.,
-        S,
-    );
-    block(commands, models, Model::Platform, Vec3::Y, 0., S);
-    // Low cover around the hill and along the lanes.
-    for (x, z, yaw) in [
-        (0., 13., 0.),
-        (0., -13., 0.),
-        (13., 0., FRAC_PI_2),
-        (-13., 0., FRAC_PI_2),
-        (8., 20., 0.),
-        (-8., 20., 0.),
-        (8., -20., 0.),
-        (-8., -20., 0.),
-    ] {
-        block(
-            commands,
-            models,
-            Model::WallLow,
-            Vec3::new(x, 0., z),
-            yaw,
-            S,
-        );
-    }
-    // High-wall corners: two pieces forming an L in each quadrant.
-    for sx in [-1., 1.] {
-        for sz in [-1., 1.] {
-            block(
-                commands,
-                models,
-                Model::WallHigh,
-                Vec3::new(sx * 12., 0., sz * 10.5),
-                0.,
-                S,
-            );
-            block(
-                commands,
-                models,
-                Model::WallHigh,
-                Vec3::new(sx * 12.8, 0., sz * 12.7),
-                FRAC_PI_2,
-                S,
-            );
-        }
-    }
-    // Flank perches: platform (1 m) topped with a smaller one (1.5 m),
-    // leaving a 1 m ledge all round so they can be climbed step by step.
-    for sx in [-1., 1.] {
-        for sz in [-1., 1.] {
-            let base = Vec3::new(sx * 22., 0., sz * 10.);
-            block(commands, models, Model::Platform, base, 0., S);
-            block(commands, models, Model::Platform, base + Vec3::Y, 0., 1.);
-        }
+    for (model, pos, yaw, scale) in skyreach_blocks() {
+        block(commands, models, model, pos, yaw, scale);
     }
     skyreach_rim(commands, models);
     // Decoration: grass tufts on open ground and drifting clouds overhead.
@@ -544,6 +487,51 @@ fn skyreach(commands: &mut Commands, meshes: &mut Assets<Mesh>, models: &Models)
     }
 }
 
+/// Skyreach's collidable pieces: (model, base position, yaw, scale). Each
+/// gets a box collider of the model's size (see `block`); the server's copy
+/// of this cover (`fiveplay_net::arena::spawn_cover`) must match, which a
+/// test checks.
+fn skyreach_blocks() -> Vec<(Model, Vec3, f32, f32)> {
+    use std::f32::consts::FRAC_PI_2;
+    const S: f32 = 2.;
+    // Central hill: a large platform (top 1 m) with a small one on top (2 m).
+    let mut blocks = vec![
+        (Model::PlatformLargeGrass, Vec3::ZERO, 0., S),
+        (Model::Platform, Vec3::Y, 0., S),
+    ];
+    // Low cover around the hill and along the lanes.
+    for (x, z, yaw) in [
+        (0., 13., 0.),
+        (0., -13., 0.),
+        (13., 0., FRAC_PI_2),
+        (-13., 0., FRAC_PI_2),
+        (8., 20., 0.),
+        (-8., 20., 0.),
+        (8., -20., 0.),
+        (-8., -20., 0.),
+    ] {
+        blocks.push((Model::WallLow, Vec3::new(x, 0., z), yaw, S));
+    }
+    for sx in [-1., 1.] {
+        for sz in [-1., 1.] {
+            // High-wall corners: two pieces forming an L in each quadrant.
+            blocks.push((Model::WallHigh, Vec3::new(sx * 12., 0., sz * 10.5), 0., S));
+            blocks.push((
+                Model::WallHigh,
+                Vec3::new(sx * 12.8, 0., sz * 12.7),
+                FRAC_PI_2,
+                S,
+            ));
+            // Flank perches: platform (1 m) topped with a smaller one
+            // (1.5 m), leaving a 1 m ledge all round so they can be climbed
+            // step by step.
+            let base = Vec3::new(sx * 22., 0., sz * 10.);
+            blocks.push((Model::Platform, base, 0., S));
+            blocks.push((Model::Platform, base + Vec3::Y, 0., 1.));
+        }
+    }
+    blocks
+}
 /// Cliff faces and vegetation frame the playable platform from beyond its walls.
 fn skyreach_rim(commands: &mut Commands, models: &Models) {
     use std::f32::consts::FRAC_PI_2;
@@ -1012,6 +1000,31 @@ pub fn animate(
 mod tests {
     use super::*;
     use crate::{objective::base, score};
+    #[test]
+    fn skyreach_colliders_match_the_servers_cover() {
+        // What `block` builds: a box of the model's size times the scale,
+        // turned with the model, standing on its base position.
+        let mut ours: Vec<(Vec3, Vec3)> = skyreach_blocks()
+            .into_iter()
+            .map(|(model, pos, yaw, scale)| {
+                let mut size = model.size() * scale;
+                if (yaw - std::f32::consts::FRAC_PI_2).abs() < 1e-3 {
+                    size = Vec3::new(size.z, size.y, size.x);
+                }
+                (pos + Vec3::Y * size.y * 0.5, size)
+            })
+            .collect();
+        let shared = fiveplay_net::arena::spawn_cover(fiveplay_net::MAP_SKYREACH);
+        assert_eq!(ours.len(), shared.len());
+        for (centre, size) in shared {
+            let (c, s) = (Vec3::from(centre), Vec3::from(size));
+            let i = ours
+                .iter()
+                .position(|(oc, os)| oc.distance(c) < 1e-3 && os.distance(s) < 1e-3)
+                .unwrap_or_else(|| panic!("server box {c} {s} has no collider"));
+            ours.remove(i);
+        }
+    }
     #[test]
     fn foundry_keeps_spawns_bases_and_the_hill_clear() {
         let mut points: Vec<Vec3> = (0..6).map(spawn_point).collect();

@@ -63,10 +63,26 @@ def reload_cue(duration, taps):
         yield sample
 
 
+def chime(duration, notes):
+    """Short sine pips (start, frequency, gain) with a quick decay."""
+    for frame in range(round(RATE * duration)):
+        t = frame / RATE
+        sample = 0.0
+        for start, frequency, gain in notes:
+            age = t - start
+            if age >= 0:
+                envelope = min(1, age / 0.003) * math.exp(-age * 22)
+                sample += gain * envelope * math.sin(math.tau * frequency * age)
+        yield sample * min(1, (duration - t) / 0.01)
+
+
 for index, profile in enumerate(SHOTS):
     save(f"shot{index}.wav", report(index, profile))
 save("reload_start.wav", reload_cue(0.16, [(0, 610, 0.45), (0.055, 380, 0.4)]))
 save("reload_ready.wav", reload_cue(0.14, [(0, 720, 0.45), (0.028, 1320, 0.38)]))
+# Hit marker: a dry, bright tick. Kill: a rising two-note chime.
+save("hit.wav", reload_cue(0.07, [(0, 2100, 0.5), (0.004, 3150, 0.25)]))
+save("kill.wav", chime(0.42, [(0, 880, 0.42), (0.09, 1318.5, 0.5)]))
 save("menu.wav", [
     sum(math.sin(math.tau * f * i / RATE) * 0.045 for f in [55, 82.5, 110, 164.999])
     * min(1, i / RATE) * min(1, (RATE * 8 - i) / RATE)

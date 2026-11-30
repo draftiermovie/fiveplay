@@ -7,6 +7,9 @@ pub struct AudioBank {
     pub reload_ready: Handle<AudioSource>,
     pub enemy_attack: Handle<AudioSource>,
     pub enemy_hurt: Handle<AudioSource>,
+    /// Hit tick and kill chime (see `feedback`).
+    pub hit: Handle<AudioSource>,
+    pub kill: Handle<AudioSource>,
     pub jumps: [Handle<AudioSource>; 3],
     pub land: Handle<AudioSource>,
     pub walking: Handle<AudioSource>,
@@ -20,6 +23,8 @@ impl AudioBank {
             &self.reload_ready,
             &self.enemy_attack,
             &self.enemy_hurt,
+            &self.hit,
+            &self.kill,
             &self.land,
             &self.walking,
             &self.music,

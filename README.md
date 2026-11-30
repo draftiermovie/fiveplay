@@ -29,6 +29,8 @@ cargo fmt --check
 
 The build workflow runs the same checks (formatting and the game, server and protocol tests) on every push and pull request, and a release is only published when they pass.
 
+**Crash log:** if the game crashes, the error, where it happened and a backtrace are written to `crash.log` next to the save file (the Windows build has no console); the next start moves it to `crash-last.log` and the main menu says where it is, so it can be sent in.
+
 **Settings for slower PCs:** Settings has **QUALITY** (Low: no shadows and no anti-aliasing; Medium: shadows and 2x anti-aliasing; High: sharper 4096 px shadows and 4x anti-aliasing) and **FPS LIMIT** (Off, 30, 60, 120, 144), which saves power and heat and keeps frame times even. Both are saved.
 
 ### Single-file exe for players
@@ -137,7 +139,9 @@ The vote picks the mode and map for each match. In the team modes you deploy on 
 
 **Supply boxes** stand at six spots on every map: two medkits (green with a white cross, +50 health) and four ammo crates (orange, refill every weapon's reserve). Walk into one to take it; you only pick it up when it helps (hurt, or short of ammunition). A taken box comes back after 20 seconds. Bots grab medkits they pass while hurt. Boxes are in every mode, offline and online.
 
-Hold **Tab** during a match for the standings; the kill feed (kills and flag events) sits top right. Matches last five minutes at most.
+**Hit feedback:** every hit ticks, a kill adds a chime, and the damage dealt floats up from where the shot landed (gold for headshots; shotgun pellets on one target add up into one number). Online the chime plays when the server confirms the kill.
+
+Hold **Tab** during a match for the standings (with a **PING** column online: each person's round trip, `BOT` for bots and `AWAY` for a dropped player's held place); the kill feed (kills and flag events) sits top right. Matches last five minutes at most.
 
 When you die the match keeps running. A short kill-cam turns towards your killer and shows their remaining health; then a chase camera follows a living combatant (your killer first, then teammates first in team modes). Switch with your left/right movement keys or the PREV/NEXT buttons. After a 3 s countdown, press Jump (Space) or click REDEPLOY. Escape pauses; Resume returns to spectating.
 
