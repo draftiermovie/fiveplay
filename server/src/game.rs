@@ -108,6 +108,12 @@ pub struct Player {
     pub vote: u8,
     /// A server bot's mind (`None` for people).
     pub bot: Option<crate::bots::Brain>,
+    /// The joining game's random token, so a player who drops out can take
+    /// their place back (0: none).
+    pub token: u64,
+    /// When this person dropped out; a bot plays their place until they
+    /// rejoin or `REJOIN_WINDOW` passes.
+    pub held_since: Option<f32>,
     /// Where this player was on each recent tick (newest last), so hits can
     /// be checked against what the shooter saw.
     pub history: std::collections::VecDeque<(u32, V3)>,
@@ -222,8 +228,8 @@ impl Game {
 
     /// Handles one decoded datagram from `addr`.
     pub fn handle(&mut self, addr: SocketAddr, msg: ClientMsg) {
-        if let ClientMsg::Hello { name } = &msg {
-            self.join(addr, name);
+        if let ClientMsg::Hello { name, token } = &msg {
+            self.join(addr, name, *token);
             return;
         }
         if let ClientMsg::Query { nonce } = msg {
@@ -410,9 +416,34 @@ impl Game {
         tied[self.random() % tied.len()]
     }
 
-    fn join(&mut self, addr: SocketAddr, name: &str) {
+    fn join(&mut self, addr: SocketAddr, name: &str, token: u64) {
         if let Some(id) = self.id_of(addr) {
             // A resent hello: the welcome was probably lost.
+            self.send(addr, ServerMsg::Welcome { id: id as u8 });
+            return;
+        }
+        // The same game coming back (from any address): its place, score
+        // and team are waiting.
+        let returning = (token != 0)
+            .then(|| {
+                (0..MAX_PLAYERS).find(|&i| {
+                    self.players[i].as_ref().is_some_and(|p| {
+                        p.token == token && (p.addr.is_some() || p.held_since.is_some())
+                    })
+                })
+            })
+            .flatten();
+        if let Some(id) = returning {
+            let now = self.now;
+            let p = self.players[id].as_mut().unwrap();
+            p.addr = Some(addr);
+            p.bot = None;
+            p.held_since = None;
+            p.last_seen = now;
+            p.vote = NONE;
+            let name = p.name.clone();
+            self.log
+                .push(format!("{name} rejoined from {addr} as #{id}"));
             self.send(addr, ServerMsg::Welcome { id: id as u8 });
             return;
         }
@@ -436,6 +467,9 @@ impl Game {
         let name = clean_name(name);
         self.log.push(format!("{name} joined from {addr} as #{id}"));
         self.add_player(id, Some(addr), name, team, None);
+        if let Some(p) = self.players[id].as_mut() {
+            p.token = token;
+        }
         self.spawn(id);
         self.send(addr, ServerMsg::Welcome { id: id as u8 });
     }
@@ -470,6 +504,8 @@ impl Game {
             chat: CHAT_BURST,
             vote: NONE,
             bot,
+            token: 0,
+            held_since: None,
             history: Default::default(),
         });
     }
@@ -719,11 +755,22 @@ impl Game {
         self.tick = self.tick.wrapping_add(1);
         let now = self.now;
         for id in 0..MAX_PLAYERS {
-            let timed_out = self.players[id]
-                .as_ref()
-                .is_some_and(|p| p.bot.is_none() && now - p.last_seen > TIMEOUT);
-            if timed_out {
-                self.leave(id, "timed out");
+            let Some(p) = self.players[id].as_mut() else {
+                continue;
+            };
+            if let Some(since) = p.held_since {
+                if now - since > REJOIN_WINDOW {
+                    self.leave(id, "did not come back");
+                }
+            } else if p.bot.is_none() && now - p.last_seen > TIMEOUT {
+                // Hold their place: a bot plays it until they rejoin.
+                p.addr = None;
+                p.held_since = Some(now);
+                p.bot = Some(crate::bots::Brain::new(100 + id));
+                let name = p.name.clone();
+                self.log.push(format!(
+                    "{name} lost connection; holding their place for {REJOIN_WINDOW:.0} s"
+                ));
             }
         }
         for p in self.players.iter_mut().flatten() {
@@ -896,7 +943,13 @@ mod tests {
         SocketAddr::from(([127, 0, 0, 1], port))
     }
     fn hello(g: &mut Game, port: u16, name: &str) -> usize {
-        g.handle(addr(port), ClientMsg::Hello { name: name.into() });
+        g.handle(
+            addr(port),
+            ClientMsg::Hello {
+                name: name.into(),
+                token: port as u64,
+            },
+        );
         g.id_of(addr(port)).unwrap()
     }
     fn place(g: &mut Game, id: usize, pos: V3) {
@@ -1324,11 +1377,18 @@ mod tests {
             addr(2000),
             ClientMsg::Hello {
                 name: "late".into(),
+                token: 2000,
             },
         );
         assert!(matches!(&g.outbox[0].1, ServerMsg::Reject { .. }));
         g.outbox.clear();
-        g.handle(addr(1000), ClientMsg::Hello { name: "p".into() });
+        g.handle(
+            addr(1000),
+            ClientMsg::Hello {
+                name: "p".into(),
+                token: 1000,
+            },
+        );
         assert_eq!(g.outbox[0].1, ServerMsg::Welcome { id: 0 });
         assert_eq!(g.count(), MAX_PLAYERS);
     }
@@ -1565,8 +1625,92 @@ mod tests {
         for _ in 0..((TIMEOUT + 1.) * 30.) as usize {
             g.step(1. / 30.);
         }
+        // Silent: their place is held (a bot plays it)...
+        assert!(g.players[a].as_ref().unwrap().held_since.is_some());
+        // ...until the rejoin window passes.
+        for _ in 0..((REJOIN_WINDOW + 1.) * 30.) as usize {
+            g.step(1. / 30.);
+        }
         assert_eq!(g.count(), 0);
         assert!(g.status_json().contains("\"players\":0"));
+    }
+
+    #[test]
+    fn a_dropped_player_rejoins_with_score_and_team() {
+        let mut g = Game::new(Config {
+            rotation: vec![(MAP_SECTOR05, MODE_TDM)],
+            bots: 4,
+            ..Default::default()
+        });
+        let a = hello(&mut g, 1, "ace");
+        hello(&mut g, 2, "bo");
+        g.step(0.01);
+        {
+            let p = g.players[a].as_mut().unwrap();
+            p.kills = 7;
+            p.deaths = 2;
+        }
+        let team = team_of(&g, a);
+        // Ace's connection dies; Bo keeps playing.
+        for _ in 0..((TIMEOUT + 1.) * 10.) as usize {
+            g.handle(addr(2), ClientMsg::Respawn);
+            g.step(0.1);
+        }
+        let p = g.players[a].as_ref().unwrap();
+        assert!(p.held_since.is_some() && p.bot.is_some() && p.addr.is_none());
+        assert_eq!(
+            (g.humans(), g.count()),
+            (2, 4),
+            "the place is held, not filled"
+        );
+        // Snapshots stop going to the lost address.
+        g.outbox.clear();
+        g.send_snapshots();
+        assert!(g.outbox.iter().all(|(to, _)| *to != addr(1)));
+        // Ace comes back from a new address with the same token.
+        g.handle(
+            addr(77),
+            ClientMsg::Hello {
+                name: "ace".into(),
+                token: 1,
+            },
+        );
+        assert_eq!(
+            g.outbox.last().unwrap(),
+            &(addr(77), ServerMsg::Welcome { id: a as u8 })
+        );
+        let p = g.players[a].as_ref().unwrap();
+        assert!(p.held_since.is_none() && p.bot.is_none());
+        assert_eq!((p.kills, p.deaths, p.team), (7, 2, team));
+        assert_eq!(g.id_of(addr(77)), Some(a));
+        // Someone else's token does not take it.
+        g.handle(
+            addr(78),
+            ClientMsg::Hello {
+                name: "ace".into(),
+                token: 999,
+            },
+        );
+        assert_ne!(g.id_of(addr(78)), Some(a));
+    }
+
+    #[test]
+    fn leaving_on_purpose_frees_the_place_at_once() {
+        let mut g = game(MODE_FFA);
+        hello(&mut g, 1, "a");
+        hello(&mut g, 2, "b");
+        g.handle(addr(1), ClientMsg::Bye);
+        assert_eq!(g.count(), 1);
+        // A new hello with the old token is simply a new player.
+        g.handle(
+            addr(1),
+            ClientMsg::Hello {
+                name: "a".into(),
+                token: 1,
+            },
+        );
+        let p = g.players[g.id_of(addr(1)).unwrap()].as_ref().unwrap();
+        assert_eq!(p.kills, 0);
     }
 
     #[test]

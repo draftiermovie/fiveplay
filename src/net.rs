@@ -153,6 +153,36 @@ impl Timeline {
     }
 }
 
+/// A rejoin in progress: until when to keep trying, and the match the player
+/// was in (to carry on its stats).
+#[derive(Clone, Copy)]
+struct Rejoin {
+    until: f32,
+    match_id: Option<u16>,
+    seen: (u16, u16),
+    results_counted: bool,
+}
+impl Rejoin {
+    fn status(&self, clock: f32) -> String {
+        format!(
+            "CONNECTION LOST  /  REJOINING ({:.0}s)",
+            (self.until - clock).max(0.).ceil()
+        )
+    }
+}
+/// A random, non-zero token for this copy of the game.
+fn new_token() -> u64 {
+    use std::hash::{BuildHasher, Hasher};
+    let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+    h.write_u128(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos()),
+    );
+    h.write_u32(std::process::id());
+    h.finish().max(1)
+}
+
 /// Where a remote avatar should be, from the latest snapshot.
 #[derive(Clone, Copy)]
 struct Target {
@@ -208,6 +238,11 @@ pub struct Net {
     launch_pending: bool,
     results_counted: bool,
     seen: (u16, u16),
+    /// Random per copy of the game, sent when joining, so the server can
+    /// give this player their place back after a dropout.
+    pub token: u64,
+    /// Rejoining after the connection dropped mid-match.
+    rejoin: Option<Rejoin>,
 }
 
 impl Net {
@@ -215,8 +250,27 @@ impl Net {
         Self {
             address,
             name: proto::clean_name(&name),
+            token: new_token(),
             ..default()
         }
+    }
+    /// The connection dropped mid-match: reconnect at once and keep trying
+    /// for up to `REJOIN_WINDOW` seconds (the server holds the place that
+    /// long), remembering the match so its stats are not counted twice.
+    fn start_rejoin(&mut self) {
+        let rejoin = self.rejoin.unwrap_or(Rejoin {
+            until: self.clock + proto::REJOIN_WINDOW - 1.,
+            match_id: self.match_id,
+            seen: self.seen,
+            results_counted: self.results_counted,
+        });
+        // No goodbye: that would tell the server to give the place away.
+        if let Some(conn) = self.conn.as_mut() {
+            conn.bye = None;
+        }
+        self.connect();
+        self.rejoin = Some(rejoin);
+        self.status = rejoin.status(self.clock);
     }
     /// Connected (or connecting) to a server.
     pub fn active(&self) -> bool {
@@ -326,16 +380,18 @@ impl Net {
         if self.conn.take().is_some() {
             info!("Left the server: {status}");
         }
-        let (address, name, recent, clock) = (
+        let (address, name, recent, token, clock) = (
             std::mem::take(&mut self.address),
             std::mem::take(&mut self.name),
             std::mem::take(&mut self.recent),
+            self.token,
             self.clock,
         );
         *self = Self {
             address,
             name,
             recent,
+            token,
             clock,
             status: status.into(),
             ..default()
@@ -1030,18 +1086,38 @@ pub fn update(
     // Give up on silent servers.
     let silent = net.clock - net.last_recv;
     if net.link == Link::Connecting && net.clock - net.started > proto::TIMEOUT {
+        // Rejoining: keep trying until the server stops holding the place.
+        if net.rejoin.is_some_and(|r| net.clock < r.until) {
+            net.start_rejoin();
+            return;
+        }
         let endpoint = Net::endpoint(&net.address).to_uppercase();
-        net.fail(&format!(
-            "NO RESPONSE FROM {endpoint}. CHECK THE ADDRESS AND PORT."
-        ));
+        if net.rejoin.is_some() {
+            net.fail(&format!(
+                "COULD NOT REJOIN {endpoint}. RETRY TO JOIN AGAIN."
+            ));
+        } else {
+            net.fail(&format!(
+                "NO RESPONSE FROM {endpoint}. CHECK THE ADDRESS AND PORT."
+            ));
+        }
         return;
     }
     if net.link != Link::Connecting && silent > proto::TIMEOUT {
-        net.fail("CONNECTION LOST. RETRY TO REJOIN THE SERVER.");
         if session.screen != Screen::Menu {
             session.screen = Screen::Menu;
         }
+        if net.in_match {
+            // Mid-match: the server holds this player's place for a while.
+            info!("Connection lost; rejoining");
+            net.start_rejoin();
+        } else {
+            net.fail("CONNECTION LOST. RETRY TO REJOIN THE SERVER.");
+        }
         return;
+    }
+    if let Some(rejoin) = net.rejoin.filter(|_| net.link == Link::Connecting) {
+        net.status = rejoin.status(net.clock);
     }
 
     if net.link == Link::Connecting {
@@ -1050,6 +1126,7 @@ pub fn update(
             net.since_hello = 0.;
             let hello = ClientMsg::Hello {
                 name: net.name.clone(),
+                token: net.token,
             };
             net.send_now(&hello);
         }
@@ -1064,6 +1141,14 @@ pub fn update(
             net.link = Link::Joining;
             net.results_counted = false;
             net.seen = (0, 0);
+            // Back in the match that was interrupted: its stats so far are
+            // already in the career, and its results may have been counted.
+            if let Some(rejoin) = net.rejoin.take()
+                && rejoin.match_id == Some(snap.match_id)
+            {
+                net.seen = rejoin.seen;
+                net.results_counted = rejoin.results_counted;
+            }
             net.slots = [None; SLOTS];
             net.vote_shown = false;
             vote.end_online();
@@ -1347,12 +1432,19 @@ mod tests {
         };
         assert_eq!(addr, server.local_addr().unwrap());
         // Game -> server.
-        out.try_send(ClientMsg::Hello { name: "A".into() }).unwrap();
+        out.try_send(ClientMsg::Hello {
+            name: "A".into(),
+            token: 1,
+        })
+        .unwrap();
         let mut buf = [0u8; 512];
         let (n, client) = server.recv_from(&mut buf).unwrap();
         assert_eq!(
             ClientMsg::decode(&buf[..n]),
-            Some(ClientMsg::Hello { name: "A".into() })
+            Some(ClientMsg::Hello {
+                name: "A".into(),
+                token: 1
+            })
         );
         // Server -> game.
         server
@@ -1476,6 +1568,33 @@ mod tests {
         net.type_key(&Key::Character(" ace\t9!".into()));
         net.type_key(&Key::Enter);
         assert_eq!(net.name, "ME ACE9");
+    }
+    #[test]
+    fn a_dropped_connection_rejoins_and_keeps_the_match_stats() {
+        let mut net = Net::new("127.0.0.1:9".into(), "ace".into());
+        let token = net.token;
+        assert_ne!(token, 0);
+        assert_ne!(token, Net::new("x".into(), "y".into()).token);
+        net.clock = 10.;
+        net.match_id = Some(5);
+        net.seen = (3, 1);
+        net.results_counted = false;
+        net.in_match = true;
+        net.start_rejoin();
+        assert_eq!(net.link, Link::Connecting);
+        assert_eq!(net.token, token, "the same token, so the server knows us");
+        assert!(!net.in_match && net.match_id.is_none());
+        let rejoin = net.rejoin.unwrap();
+        assert_eq!((rejoin.match_id, rejoin.seen), (Some(5), (3, 1)));
+        assert!(net.status.contains("REJOINING (29s)"), "{}", net.status);
+        // Trying again keeps the original deadline.
+        net.clock = 20.;
+        net.start_rejoin();
+        assert_eq!(net.rejoin.unwrap().until, rejoin.until);
+        // Leaving on purpose forgets it.
+        net.disconnect("LEFT");
+        assert!(net.rejoin.is_none());
+        assert_eq!(net.token, token);
     }
     #[test]
     fn remote_players_are_interpolated_between_snapshots() {

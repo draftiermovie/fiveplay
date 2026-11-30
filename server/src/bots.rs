@@ -74,14 +74,27 @@ fn yaw_towards(dx: f32, dz: f32) -> f32 {
 }
 
 impl Game {
+    /// People in the match, counting those who dropped out and may still
+    /// come back (their place is held).
     pub fn humans(&self) -> usize {
         self.players
             .iter()
             .flatten()
-            .filter(|p| p.bot.is_none())
+            .filter(|p| p.bot.is_none() || p.held_since.is_some())
             .count()
     }
+    /// Bots proper (not people's held places).
     fn bot_ids(&self) -> Vec<usize> {
+        (0..MAX_PLAYERS)
+            .filter(|&i| {
+                self.players[i]
+                    .as_ref()
+                    .is_some_and(|p| p.bot.is_some() && p.held_since.is_none())
+            })
+            .collect()
+    }
+    /// Everyone a bot brain drives: bots and held places.
+    fn driven_ids(&self) -> Vec<usize> {
         (0..MAX_PLAYERS)
             .filter(|&i| self.players[i].as_ref().is_some_and(|p| p.bot.is_some()))
             .collect()
@@ -137,7 +150,7 @@ impl Game {
 
     /// One tick of every bot: respawn, choose targets, move and shoot.
     pub(crate) fn step_bots(&mut self, dt: f32) {
-        let bots = self.bot_ids();
+        let bots = self.driven_ids();
         if bots.is_empty() {
             return;
         }

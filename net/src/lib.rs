@@ -22,6 +22,9 @@ pub const TICK_RATE: f32 = 30.;
 pub const SNAPSHOT_RATE: f32 = 20.;
 /// Seconds of silence before either side drops the other.
 pub const TIMEOUT: f32 = 6.;
+/// Seconds a player who dropped out can rejoin and take their place back
+/// (a bot plays it meanwhile).
+pub const REJOIN_WINDOW: f32 = 30.;
 /// Seconds a dead player waits before the server accepts a respawn.
 pub const RESPAWN_DELAY: f32 = 3.;
 /// Marks "nobody" in id fields (no attacker, fell to death).
@@ -294,8 +297,11 @@ pub mod arena;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ClientMsg {
+    /// Join (or rejoin) the server. `token` is random per copy of the game;
+    /// it lets a player who dropped out take their place back (0: none).
     Hello {
         name: String,
+        token: u64,
     },
     /// Sent every tick. `life` echoes the server's life counter so stale
     /// positions from before a respawn are ignored.
@@ -548,9 +554,11 @@ pub fn version_mismatch(bytes: &[u8]) -> bool {
 impl ClientMsg {
     pub fn encode(&self) -> Vec<u8> {
         let w = match self {
-            ClientMsg::Hello { name } => {
+            ClientMsg::Hello { name, token } => {
                 let mut w = Writer::new(1);
                 w.str(name);
+                w.u32(*token as u32);
+                w.u32((*token >> 32) as u32);
                 w
             }
             ClientMsg::State {
@@ -621,7 +629,10 @@ impl ClientMsg {
     pub fn decode(bytes: &[u8]) -> Option<Self> {
         let mut r = Reader(bytes);
         Some(match r.header()? {
-            1 => ClientMsg::Hello { name: r.str()? },
+            1 => ClientMsg::Hello {
+                name: r.str()?,
+                token: r.u32()? as u64 | (r.u32()? as u64) << 32,
+            },
             2 => ClientMsg::State {
                 life: r.u16()?,
                 pos: r.v3()?,
@@ -876,7 +887,10 @@ mod tests {
     #[test]
     fn client_messages_round_trip() {
         let msgs = [
-            ClientMsg::Hello { name: "ACE".into() },
+            ClientMsg::Hello {
+                name: "ACE".into(),
+                token: 0x1234_5678_9abc_def0,
+            },
             ClientMsg::State {
                 life: 3,
                 pos: [1., 2., 3.],
