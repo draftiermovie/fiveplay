@@ -1,6 +1,10 @@
-# FivePlay
+<p align="center"><img src="packaging/icon.png" alt="FivePlay logo" width="160"></p>
 
-A Windows-first Rust FPS project using Bevy 0.20.1 and Avian3D 0.8.0.
+<h1 align="center">FivePlay</h1>
+
+<p align="center">A fast arena shooter against bots or online. <a href="https://github.com/draftiermovie/fiveplay/releases/latest">Download</a> for Windows, macOS and Linux (also Chromebooks), or <a href="https://draftiermovie.github.io/fiveplay/">play in the browser</a>.</p>
+
+A Rust FPS project using Bevy 0.20.1 and Avian3D 0.8.0.
 
 ## Development stages
 
