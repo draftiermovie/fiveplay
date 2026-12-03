@@ -88,6 +88,7 @@ pub enum Action {
     /// Cycle the graphics preset and the frame-rate limit.
     Quality,
     FpsCap,
+    RenderScale,
     /// Open the server browser, ask the servers again, or join row `n`.
     Browser,
     RefreshServers,
@@ -697,6 +698,12 @@ fn menu_screen(
                             ui,
                             &format!("QUALITY / {}", settings.quality.name()),
                             Action::Quality,
+                        );
+                        button(
+                            p,
+                            ui,
+                            &format!("RENDER SCALE / {}%", settings.render_scale),
+                            Action::RenderScale,
                         );
                         button(
                             p,
@@ -1612,6 +1619,10 @@ pub fn interact(
             }
             Action::Quality => {
                 settings.quality = settings.quality.next();
+                state.0 = Screen::Loading;
+            }
+            Action::RenderScale => {
+                settings.render_scale = crate::graphics::next_render_scale(settings.render_scale);
                 state.0 = Screen::Loading;
             }
             Action::FpsCap => {

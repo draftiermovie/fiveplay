@@ -31,7 +31,7 @@ The build workflow runs the same checks (formatting and the game, server and pro
 
 **Crash log:** if the game crashes, the error, where it happened and a backtrace are written to `crash.log` next to the save file (the Windows build has no console); the next start moves it to `crash-last.log` and the main menu says where it is, so it can be sent in.
 
-**Settings for slower PCs:** Settings has **QUALITY** (Low: no shadows and no anti-aliasing; Medium: shadows and 2x anti-aliasing; High: sharper 4096 px shadows and 4x anti-aliasing) and **FPS LIMIT** (Off, 30, 60, 120, 144), which saves power and heat and keeps frame times even. Both are saved.
+**Settings for slower PCs:** Settings has **QUALITY** (Low: no shadows and no anti-aliasing; Medium: shadows and 2x anti-aliasing; High: sharper 4096 px shadows and 4x anti-aliasing) **RENDER SCALE** (50–100%: the 3D view is drawn at that fraction of the window's resolution and stretched to fill it, while menus and text stay sharp; 70% is about half the work, the biggest gain on slow graphics) and **FPS LIMIT** (Off, 30, 60, 120, 144), which saves power and heat and keeps frame times even. All are saved. On the first start the game sets them from the graphics it finds: software rendering gets Low, 50% and 60 FPS; OpenGL or a virtual GPU (a Chromebook's Linux, a virtual machine) Low, 70% and 60 FPS; integrated graphics Medium, 100% and 60 FPS; other graphics cards High, 100% and no limit.
 
 ### Single-file exe for players
 
@@ -69,7 +69,7 @@ FivePlay runs on Chromebooks through ChromeOS's Linux development environment (s
 3. Download the matching package from the [latest release](https://github.com/draftiermovie/fiveplay/releases/latest): `fiveplay_*_amd64.deb` or `fiveplay_*_arm64.deb`.
 4. In the **Files** app, move it to **Linux files**, double-click it and choose **Install**. FivePlay then appears in the launcher under **Linux apps**.
 
-On the first start the game picks its graphics quality from the GPU it finds: Low when ChromeOS gives Linux no graphics acceleration (software rendering, OpenGL or a virtual GPU), Medium for integrated graphics. It can be changed in **Settings > Quality**. If the game is slow, check that GPU acceleration for Linux is on (newer Chromebooks have it on; on some older ones it is `chrome://flags#crostini-gpu-support`), set **FPS limit** to 30 and play in a window. Clicking into the window captures the mouse for looking around; Esc releases it. Online play works as on any other computer; updates are installed by downloading the new `.deb` the same way.
+On the first start the game sets graphics quality, render scale and FPS limit from the GPU it finds (Low, 70% and 60 FPS when ChromeOS gives Linux only a virtual GPU or OpenGL; 50% without graphics acceleration). They can be changed in **Settings**. If the game is slow, lower **Render scale**, check that GPU acceleration for Linux is on (newer Chromebooks have it on; on some older ones it is `chrome://flags#crostini-gpu-support`), set **FPS limit** to 30 and play in a window. Clicking into the window captures the mouse for looking around; Esc releases it. Online play works as on any other computer; updates are installed by downloading the new `.deb` the same way.
 
 ## Model credits
 

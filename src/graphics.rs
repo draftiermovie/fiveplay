@@ -8,12 +8,29 @@
 //! limit (Off, 30, 60, 120, 144) sleeps at the end of each frame, which saves
 //! power and heat and keeps frame times even on slow machines.
 //!
-//! On the first start (no quality in the save yet) the preset is chosen from
-//! the graphics adapter: Low for software rendering, OpenGL and virtual GPUs
-//! (a Chromebook's Linux, a virtual machine), Medium for integrated graphics,
-//! High otherwise. The player can change it in Settings as usual.
+//! Render scale (50-100%) draws the 3D view at a fraction of the window's
+//! resolution and stretches it to fill the window; menus, text and the HUD
+//! stay sharp. Drawing 70% of the pixels in each direction is about half the
+//! work, the biggest saving on slow graphics.
+//!
+//! On the first start (no quality in the save yet) the settings are chosen
+//! from the graphics adapter:
+//! - software rendering (no graphics acceleration): Low, 50% scale, 60 FPS;
+//! - OpenGL or a virtual GPU (a Chromebook's Linux, a virtual machine): Low,
+//!   70% scale, 60 FPS;
+//! - integrated graphics: Medium, full scale, 60 FPS (even frames, longer
+//!   battery);
+//! - otherwise High, full scale, no limit.
+//!
+//! The player can change all of them in Settings as usual.
 use crate::{game::Settings, world::ArenaCamera};
-use bevy::{light::DirectionalLightShadowMap, prelude::*, render::view::Msaa};
+use bevy::{
+    camera::{ImageRenderTarget, RenderTarget},
+    light::DirectionalLightShadowMap,
+    prelude::*,
+    render::{render_resource::TextureFormat, view::Msaa},
+    window::PrimaryWindow,
+};
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -70,13 +87,27 @@ impl Quality {
 #[derive(Resource)]
 pub struct AutoQuality(pub bool);
 
-/// The preset that suits an adapter.
-pub fn quality_for(backend: wgpu_types::Backend, device: wgpu_types::DeviceType) -> Quality {
+/// First-start settings for an adapter: preset, render scale (%) and frame
+/// limit (0 = none).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Suggested {
+    pub quality: Quality,
+    pub render_scale: u32,
+    pub fps_cap: u32,
+}
+/// The settings that suit an adapter.
+pub fn suggested_for(backend: wgpu_types::Backend, device: wgpu_types::DeviceType) -> Suggested {
     use wgpu_types::{Backend, DeviceType};
-    match (backend, device) {
-        (_, DeviceType::Cpu | DeviceType::VirtualGpu) | (Backend::Gl, _) => Quality::Low,
-        (_, DeviceType::IntegratedGpu) => Quality::Medium,
-        _ => Quality::High,
+    let (quality, render_scale, fps_cap) = match (backend, device) {
+        (_, DeviceType::Cpu) => (Quality::Low, 50, 60),
+        (_, DeviceType::VirtualGpu) | (Backend::Gl, _) => (Quality::Low, 70, 60),
+        (_, DeviceType::IntegratedGpu) => (Quality::Medium, 100, 60),
+        _ => (Quality::High, 100, 0),
+    };
+    Suggested {
+        quality,
+        render_scale,
+        fps_cap,
     }
 }
 
@@ -92,11 +123,121 @@ pub fn pick_for_adapter(
     auto.0 = false;
     let info = (**adapter).clone();
     let name = format!("{} ({:?}, {:?})", info.name, info.backend, info.device_type);
-    let quality = quality_for(info.backend, info.device_type);
-    info!("Graphics: {name}; first start, quality {}", quality.name());
-    if settings.quality != quality {
-        settings.quality = quality;
+    let pick = suggested_for(info.backend, info.device_type);
+    info!(
+        "Graphics: {name}; first start: quality {}, render scale {}%, FPS limit {}",
+        pick.quality.name(),
+        pick.render_scale,
+        fps_cap_name(pick.fps_cap)
+    );
+    settings.quality = pick.quality;
+    settings.render_scale = pick.render_scale;
+    settings.fps_cap = pick.fps_cap;
+}
+
+/// Render scales offered in Settings (percent of the window's resolution).
+pub const RENDER_SCALES: [u32; 6] = [50, 60, 70, 80, 90, 100];
+pub fn next_render_scale(scale: u32) -> u32 {
+    let i = RENDER_SCALES
+        .iter()
+        .position(|&s| s == scale)
+        .unwrap_or(RENDER_SCALES.len() - 1);
+    RENDER_SCALES[(i + 1) % RENDER_SCALES.len()]
+}
+/// The 3D image's size for a window of `window` physical pixels.
+pub fn scaled_size(window: UVec2, percent: u32) -> UVec2 {
+    (window.as_vec2() * percent.min(100) as f32 / 100.)
+        .round()
+        .as_uvec2()
+        .max(UVec2::ONE)
+}
+
+/// The window's own camera: draws the menus and HUD (and, below full render
+/// scale, the stretched 3D image) on top of the 3D camera.
+#[derive(Component)]
+pub struct ScreenCamera;
+/// The full-window picture of the scaled 3D view.
+#[derive(Component)]
+pub struct ScaledView;
+/// The scaled 3D view's image, and how window (UI) pixels relate to the 3D
+/// camera's: multiply a 3D-camera screen position by `to_screen`.
+#[derive(Resource)]
+pub struct Upscale {
+    image: Option<(Handle<Image>, UVec2)>,
+    pub to_screen: f32,
+}
+impl Default for Upscale {
+    fn default() -> Self {
+        Self {
+            image: None,
+            to_screen: 1.,
+        }
     }
+}
+
+pub fn setup_screen(mut commands: Commands) {
+    commands.spawn((
+        Camera2d,
+        Camera {
+            order: 1,
+            clear_color: ClearColorConfig::None,
+            ..default()
+        },
+        IsDefaultUiCamera,
+        ScreenCamera,
+    ));
+    commands.spawn((
+        ScaledView,
+        ImageNode::default(),
+        Node {
+            position_type: PositionType::Absolute,
+            width: percent(100),
+            height: percent(100),
+            ..default()
+        },
+        bevy::picking::Pickable::IGNORE,
+        GlobalZIndex(i32::MIN / 2),
+        Visibility::Hidden,
+    ));
+}
+
+/// Points the 3D camera at the window (full scale) or at an image of the
+/// scaled size, and keeps that image matched to the window's size.
+pub fn upscale(
+    settings: Res<Settings>,
+    window: Single<&Window, With<PrimaryWindow>>,
+    mut state: ResMut<Upscale>,
+    mut images: ResMut<Assets<Image>>,
+    mut camera: Single<&mut RenderTarget, With<ArenaCamera>>,
+    mut view: Single<(&mut ImageNode, &mut Visibility), With<ScaledView>>,
+) {
+    let physical = window.physical_size();
+    let full = settings.render_scale >= 100 || physical.x == 0 || physical.y == 0;
+    if full {
+        if state.image.take().is_some() || !matches!(**camera, RenderTarget::Window(_)) {
+            **camera = RenderTarget::default();
+            *view.1 = Visibility::Hidden;
+            view.0.image = Handle::default();
+        }
+        state.to_screen = 1.;
+        return;
+    }
+    let size = scaled_size(physical, settings.render_scale);
+    if state.image.as_ref().map(|i| i.1) != Some(size) {
+        let image = Image::new_target_texture(
+            size.x,
+            size.y,
+            TextureFormat::Rgba8Unorm,
+            Some(TextureFormat::Rgba8UnormSrgb),
+        );
+        let handle = images.add(image);
+        **camera = RenderTarget::Image(ImageRenderTarget::from(handle.clone()));
+        view.0.image = handle.clone();
+        *view.1 = Visibility::Inherited;
+        // The old image is dropped with its last handle.
+        state.image = Some((handle, size));
+    }
+    state.to_screen = window.width() / size.x as f32;
 }
 
 /// Frame-rate limits offered in Settings (0 = no limit).
@@ -118,7 +259,7 @@ pub fn apply(
     mut commands: Commands,
     settings: Res<Settings>,
     mut lights: Query<&mut DirectionalLight>,
-    cameras: Query<Entity, With<ArenaCamera>>,
+    cameras: Query<Entity, Or<(With<ArenaCamera>, With<ScreenCamera>)>>,
     mut shadow_map: ResMut<DirectionalLightShadowMap>,
 ) {
     if !settings.is_changed() {
@@ -161,21 +302,34 @@ mod tests {
     fn presets_cycle_and_low_drops_shadows() {
         assert_eq!(Quality::High.next(), Quality::Low);
         use wgpu_types::{Backend, DeviceType};
-        // Chromebook Linux without acceleration, or with virgl / Venus.
-        assert_eq!(quality_for(Backend::Vulkan, DeviceType::Cpu), Quality::Low);
-        assert_eq!(quality_for(Backend::Gl, DeviceType::Other), Quality::Low);
+        let pick = |b, d| {
+            let s = suggested_for(b, d);
+            (s.quality, s.render_scale, s.fps_cap)
+        };
         assert_eq!(
-            quality_for(Backend::Vulkan, DeviceType::VirtualGpu),
-            Quality::Low
+            pick(Backend::Vulkan, DeviceType::Cpu),
+            (Quality::Low, 50, 60)
+        );
+        assert_eq!(pick(Backend::Gl, DeviceType::Other), (Quality::Low, 70, 60));
+        assert_eq!(
+            pick(Backend::Vulkan, DeviceType::VirtualGpu),
+            (Quality::Low, 70, 60)
         );
         assert_eq!(
-            quality_for(Backend::Vulkan, DeviceType::IntegratedGpu),
-            Quality::Medium
+            pick(Backend::Vulkan, DeviceType::IntegratedGpu),
+            (Quality::Medium, 100, 60)
         );
         assert_eq!(
-            quality_for(Backend::Dx12, DeviceType::DiscreteGpu),
-            Quality::High
+            pick(Backend::Dx12, DeviceType::DiscreteGpu),
+            (Quality::High, 100, 0)
         );
+        assert_eq!(next_render_scale(100), 50);
+        assert_eq!(next_render_scale(70), 80);
+        assert_eq!(
+            scaled_size(UVec2::new(1920, 1080), 50),
+            UVec2::new(960, 540)
+        );
+        assert_eq!(scaled_size(UVec2::new(1366, 768), 70), UVec2::new(956, 538));
         assert!(!Quality::Low.shadows(true));
         assert!(Quality::Medium.shadows(true) && !Quality::High.shadows(false));
         assert_eq!(Quality::from_key("medium"), Some(Quality::Medium));

@@ -47,6 +47,7 @@ pub struct SettingsData {
     pub pad_invert: bool,
     pub quality: crate::graphics::Quality,
     pub fps_cap: u32,
+    pub render_scale: u32,
 }
 impl From<&Settings> for SettingsData {
     fn from(s: &Settings) -> Self {
@@ -63,6 +64,7 @@ impl From<&Settings> for SettingsData {
             pad_invert: s.pad_invert,
             quality: s.quality,
             fps_cap: s.fps_cap,
+            render_scale: s.render_scale,
         }
     }
 }
@@ -80,6 +82,7 @@ impl SettingsData {
         s.pad_invert = self.pad_invert;
         s.quality = self.quality;
         s.fps_cap = self.fps_cap;
+        s.render_scale = self.render_scale;
     }
 }
 impl Default for SaveData {
@@ -119,11 +122,12 @@ impl SaveData {
         );
         out.push_str(&format!("fullscreen={}\n", s.fullscreen));
         out.push_str(&format!(
-            "pad_sensitivity={}\npad_invert={}\nquality={}\nfps_cap={}\n",
+            "pad_sensitivity={}\npad_invert={}\nquality={}\nfps_cap={}\nrender_scale={}\n",
             s.pad_sensitivity,
             s.pad_invert,
             s.quality.key(),
-            s.fps_cap
+            s.fps_cap,
+            s.render_scale
         ));
         out.push_str(&format!(
             "server={}
@@ -186,6 +190,11 @@ name={}
                 "quality" => {
                     if let Some(q) = crate::graphics::Quality::from_key(value) {
                         data.settings.quality = q;
+                    }
+                }
+                "render_scale" => {
+                    if let Some(v) = u().filter(|v| crate::graphics::RENDER_SCALES.contains(v)) {
+                        data.settings.render_scale = v;
                     }
                 }
                 "fps_cap" => {
@@ -382,6 +391,7 @@ mod tests {
                 pad_invert: true,
                 quality: crate::graphics::Quality::Medium,
                 fps_cap: 60,
+                render_scale: 70,
                 bindings: {
                     let mut b = Bindings::default();
                     b.set(Bind::Jump, KeyCode::KeyF);

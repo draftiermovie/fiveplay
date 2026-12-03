@@ -169,6 +169,8 @@ pub struct Settings {
     /// Graphics preset and frame-rate limit (0 = none); see `graphics`.
     pub quality: crate::graphics::Quality,
     pub fps_cap: u32,
+    /// 3D resolution in percent of the window (see `graphics`).
+    pub render_scale: u32,
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -185,6 +187,7 @@ impl Default for Settings {
             pad_invert: false,
             quality: default(),
             fps_cap: 0,
+            render_scale: 100,
         }
     }
 }
