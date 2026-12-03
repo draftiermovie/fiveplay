@@ -1,6 +1,6 @@
 [package]
 name = "fiveplay"
-version = "0.11.0"
+version = "0.12.0"
 edition = "2024"
 description = "Arena shooter against bots or other players online"
 
@@ -29,7 +29,18 @@ wgpu-types = { version = "30", default-features = false }
 # the downloaded file's SHA-256.
 serde_json = "1"
 sha2 = "0.10"
+
+# The network and background I/O (UDP needs the operating system).
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 tokio = { version = "1.54.1", default-features = false, features = ["rt", "net", "sync", "macros", "time"] }
+
+# The browser version (WebAssembly): WebGL 2 graphics, the save in the
+# browser's storage, no UDP (so no online play yet).
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+tokio = { version = "1.54.1", default-features = false, features = ["sync"] }
+bevy = { version = "0.20.1", features = ["wav", "webgl2"] }
+web-sys = { version = "0.3", features = ["Window", "Storage", "Document", "Element"] }
+js-sys = "0.3"
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(fiveplay_dist)'] }
@@ -43,6 +54,15 @@ opt-level = 3
 [profile.release]
 # Smaller standalone exe (tools/build-exe.ps1); symbols are not needed by players.
 strip = true
+
+# The browser version (tools/build-web.sh): smaller download over speed of
+# the build. Only debug info is stripped: wasm-bindgen reads the WebAssembly
+# feature section, which a full strip removes.
+[profile.web]
+inherits = "release"
+opt-level = "s"
+lto = "thin"
+strip = "debuginfo"
 
 [build-dependencies]
 # Puts the icon and version details into FivePlay.exe (Windows builds only).

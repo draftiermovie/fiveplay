@@ -1,6 +1,13 @@
-# FivePlay
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="packaging/banner.png">
+    <img src="packaging/banner-light.png" alt="FivePlay" width="560">
+  </picture>
+</p>
 
-A Windows-first Rust FPS project using Bevy 0.20.1 and Avian3D 0.8.0.
+<p align="center">A fast arena shooter against bots or online. <a href="https://github.com/draftiermovie/fiveplay/releases/latest">Download</a> for Windows, macOS and Linux (also Chromebooks), or <a href="https://draftiermovie.github.io/fiveplay/">play in the browser</a>.</p>
+
+A Rust FPS project using Bevy 0.20.1 and Avian3D 0.8.0.
 
 ## Development stages
 
@@ -31,7 +38,7 @@ The build workflow runs the same checks (formatting and the game, server and pro
 
 **Crash log:** if the game crashes, the error, where it happened and a backtrace are written to `crash.log` next to the save file (the Windows build has no console); the next start moves it to `crash-last.log` and the main menu says where it is, so it can be sent in.
 
-**Settings for slower PCs:** Settings has **QUALITY** (Low: no shadows and no anti-aliasing; Medium: shadows and 2x anti-aliasing; High: sharper 4096 px shadows and 4x anti-aliasing) and **FPS LIMIT** (Off, 30, 60, 120, 144), which saves power and heat and keeps frame times even. Both are saved.
+**Settings for slower PCs:** Settings has **QUALITY** (Low: no shadows and no anti-aliasing; Medium: shadows and 2x anti-aliasing; High: sharper 4096 px shadows and 4x anti-aliasing) **RENDER SCALE** (50–100%: the 3D view is drawn at that fraction of the window's resolution and stretched to fill it, while menus and text stay sharp; 70% is about half the work, the biggest gain on slow graphics) and **FPS LIMIT** (Off, 30, 60, 120, 144), which saves power and heat and keeps frame times even. All are saved. On the first start the game sets them from the graphics it finds: software rendering gets Low, 50% and 60 FPS; OpenGL or a virtual GPU (a Chromebook's Linux, a virtual machine) Low, 70% and 60 FPS; integrated graphics Medium, 100% and 60 FPS; other graphics cards High, 100% and no limit.
 
 ### Single-file exe for players
 
@@ -60,16 +67,22 @@ bash tools/build-linux.sh
 
 The script installs the system libraries Bevy needs (apt, dnf, pacman or zypper; it asks for your sudo password), installs or updates Rust 1.97.1+ through rustup, compiles a release build and packages it with its assets in `dist/fiveplay`. That folder is self-contained and can be copied anywhere. The first compile takes roughly 20–40 minutes. Settings and stats are saved to `~/.local/share/fiveplay/save.cfg`.
 
+### Browser version
+
+**Play in the browser:** https://draftiermovie.github.io/fiveplay/ (Chrome, Edge, Firefox or Safari with WebGL 2; also on school Chromebooks where Linux apps are blocked). It is the same game against bots, on every map and mode; settings, loadout and stats are kept in the browser's storage. Online play needs the downloaded game for now (a browser cannot send the game's UDP packets). Click into the game to aim with the mouse; Esc releases the mouse and pauses. The first load downloads about 14 MB.
+
+Each release publishes it to GitHub Pages (the repository's **Settings > Pages > Source** must be **GitHub Actions**). To build it yourself: `rustup target add wasm32-unknown-unknown`, `cargo install wasm-bindgen-cli --version <the wasm-bindgen version in Cargo.lock> --locked`, then `bash tools/build-web.sh` and serve `dist/web` with any web server, e.g. `python3 -m http.server -d dist/web 8000`.
+
 ### Chromebook
 
-FivePlay runs on Chromebooks through ChromeOS's Linux development environment (school and work Chromebooks often have it turned off by the administrator; then it cannot be installed):
+The easiest way is the [browser version](https://draftiermovie.github.io/fiveplay/) above, which works on any Chromebook. The full game, with online play, runs through ChromeOS's Linux development environment (school and work Chromebooks often have it turned off by the administrator; then use the browser version):
 
 1. Turn on Linux: **Settings > About ChromeOS > Developers > Linux development environment > Set up** (older ChromeOS: **Settings > Advanced > Developers**).
 2. Find out the processor type: open the **Terminal** app and run `dpkg --print-architecture`. `amd64` means Intel or AMD, `arm64` means ARM (MediaTek, Snapdragon, Kompanio).
 3. Download the matching package from the [latest release](https://github.com/draftiermovie/fiveplay/releases/latest): `fiveplay_*_amd64.deb` or `fiveplay_*_arm64.deb`.
 4. In the **Files** app, move it to **Linux files**, double-click it and choose **Install**. FivePlay then appears in the launcher under **Linux apps**.
 
-On the first start the game picks its graphics quality from the GPU it finds: Low when ChromeOS gives Linux no graphics acceleration (software rendering, OpenGL or a virtual GPU), Medium for integrated graphics. It can be changed in **Settings > Quality**. If the game is slow, check that GPU acceleration for Linux is on (newer Chromebooks have it on; on some older ones it is `chrome://flags#crostini-gpu-support`), set **FPS limit** to 30 and play in a window. Clicking into the window captures the mouse for looking around; Esc releases it. Online play works as on any other computer; updates are installed by downloading the new `.deb` the same way.
+On the first start the game sets graphics quality, render scale and FPS limit from the GPU it finds (Low, 70% and 60 FPS when ChromeOS gives Linux only a virtual GPU or OpenGL; 50% without graphics acceleration). They can be changed in **Settings**. If the game is slow, lower **Render scale**, check that GPU acceleration for Linux is on (newer Chromebooks have it on; on some older ones it is `chrome://flags#crostini-gpu-support`), set **FPS limit** to 30 and play in a window. Clicking into the window captures the mouse for looking around; Esc releases it. Online play works as on any other computer; updates are installed by downloading the new `.deb` the same way.
 
 ## Model credits
 

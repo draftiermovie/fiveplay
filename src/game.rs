@@ -169,6 +169,8 @@ pub struct Settings {
     /// Graphics preset and frame-rate limit (0 = none); see `graphics`.
     pub quality: crate::graphics::Quality,
     pub fps_cap: u32,
+    /// 3D resolution in percent of the window (see `graphics`).
+    pub render_scale: u32,
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -185,6 +187,7 @@ impl Default for Settings {
             pad_invert: false,
             quality: default(),
             fps_cap: 0,
+            render_scale: 100,
         }
     }
 }
@@ -198,15 +201,32 @@ pub fn input(
     mut board: ResMut<crate::score::Scoreboard>,
     pad: Res<crate::gamepad::Pad>,
     net: Res<crate::net::Net>,
+    mut was_locked: Local<bool>,
+    mouse: Res<ButtonInput<MouseButton>>,
 ) {
     board.tick(time.delta_secs());
+    // In the browser, Esc releases the mouse before the game sees the key:
+    // losing the lock while playing pauses, as Esc does elsewhere.
+    // The browser also only locks the mouse right after a click: a click
+    // into the game while it is not locked asks again.
+    let mut lock_lost = false;
+    let mut relock = false;
+    if let Some(locked) = crate::platform::pointer_locked() {
+        lock_lost = *was_locked && !locked && session.screen == Screen::Playing;
+        *was_locked = locked;
+        relock =
+            !locked && session.screen == Screen::Playing && mouse.just_pressed(MouseButton::Left);
+    }
     session.elapsed += time.delta_secs();
     session.hit = (session.hit - time.delta_secs()).max(0.);
     session.damage = (session.damage - time.delta_secs()).max(0.);
     session.notice_time = (session.notice_time - time.delta_secs()).max(0.);
     // Start toggles pause; B backs out of menus (it crouches while playing).
     let back = pad.back && !matches!(session.screen, Screen::Playing | Screen::Dead);
-    if keys.just_pressed(KeyCode::Escape) || pad.pause || back {
+    if lock_lost {
+        session.paused_from = Screen::Playing;
+        session.screen = Screen::Paused;
+    } else if keys.just_pressed(KeyCode::Escape) || pad.pause || back {
         session.screen = match session.screen {
             Screen::Playing | Screen::Dead => {
                 session.paused_from = session.screen;
@@ -224,7 +244,8 @@ pub fn input(
     if cursor.visible == capture {
         cursor.visible = !capture;
     }
-    let grab = if capture {
+    // Releasing for one frame makes the next frame's lock a new request.
+    let grab = if capture && !relock {
         CursorGrabMode::Locked
     } else {
         CursorGrabMode::None

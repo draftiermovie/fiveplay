@@ -78,6 +78,7 @@ pub fn update(
     mut commands: Commands,
     time: Res<Time>,
     camera: Single<(&Camera, &Transform), With<ArenaCamera>>,
+    upscale: Res<crate::graphics::Upscale>,
     mut numbers: Query<(
         Entity,
         &mut DamageNumber,
@@ -98,7 +99,10 @@ pub fn update(
         }
         let k = number.age / LIFE;
         let at = number.at + Vec3::Y * RISE * (1. - (1. - k) * (1. - k));
-        let Ok(screen) = cam.world_to_viewport(&cam_global, at) else {
+        let Ok(screen) = cam
+            .world_to_viewport(&cam_global, at)
+            .map(|p| p * upscale.to_screen)
+        else {
             *visibility = Visibility::Hidden;
             continue;
         };

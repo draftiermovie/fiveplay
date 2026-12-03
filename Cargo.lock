@@ -2894,14 +2894,16 @@ checksum = "1c66915cc5391097de7a2b0b972e8505aa33c0df401fd3a6811dbdb32881ba48"
 
 [[package]]
 name = "fiveplay"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "avian3d",
  "bevy",
  "fiveplay-net",
+ "js-sys",
  "serde_json",
  "sha2",
  "tokio",
+ "web-sys",
  "wgpu-types",
  "winit",
  "winresource",

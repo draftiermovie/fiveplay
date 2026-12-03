@@ -16,6 +16,7 @@ mod models;
 mod nameplates;
 mod net;
 mod objective;
+mod platform;
 mod player;
 mod save;
 mod score;
@@ -106,6 +107,10 @@ fn main() {
         primary_window: Some(Window {
             title: "FIVEPLAY".into(),
             resolution: (1920, 1080).into(),
+            // The browser version draws into the page's canvas and fills it.
+            canvas: cfg!(target_arch = "wasm32").then(|| "#fiveplay".into()),
+            fit_canvas_to_parent: true,
+            prevent_default_event_handling: true,
             mode: ui::window_mode(settings.fullscreen),
             ..default()
         }),
@@ -118,6 +123,7 @@ fn main() {
     .insert_resource(RunOptions { smoke_test: smoke })
     .insert_resource(settings)
     .insert_resource(graphics::AutoQuality(!save::quality_saved()))
+    .init_resource::<graphics::Upscale>()
     .insert_resource(saved.career)
     .init_resource::<ui::Actions>()
     .add_observer(ui::activate)
@@ -141,6 +147,7 @@ fn main() {
         Startup,
         (
             world::setup,
+            graphics::setup_screen,
             ui::setup,
             objective::setup,
             supply::setup,
@@ -207,7 +214,13 @@ fn main() {
         (
             window_icon,
             update::update,
-            (graphics::pick_for_adapter, graphics::apply).chain(),
+            (
+                graphics::pick_for_adapter,
+                graphics::apply,
+                graphics::fit_ui,
+                graphics::upscale,
+            )
+                .chain(),
             ui::browser,
         ),
     )
@@ -339,15 +352,23 @@ fn smoke_test(
             );
         }
     }
-    // FIVEPLAY_TEST_BROWSER: open the server browser, screenshot it, exit.
-    if std::env::var_os("FIVEPLAY_TEST_BROWSER").is_some() {
+    // FIVEPLAY_TEST_BROWSER / FIVEPLAY_TEST_SETTINGS: open the server
+    // browser or the settings, screenshot it, exit.
+    let page = if std::env::var_os("FIVEPLAY_TEST_BROWSER").is_some() {
+        Some((ui::Action::Browser, "browser-preview.png"))
+    } else if std::env::var_os("FIVEPLAY_TEST_SETTINGS").is_some() {
+        Some((ui::Action::Settings, "settings-preview.png"))
+    } else {
+        None
+    };
+    if let Some((open, file)) = page {
         if *stage == 0 && t > 3.0 && session.screen == Screen::Menu {
-            actions.0.push(ui::Action::Browser);
+            actions.0.push(open);
             *stage = 1;
         } else if *stage == 1 && t > 8.0 {
             commands
                 .spawn(Screenshot::primary_window())
-                .observe(save_to_disk("browser-preview.png"));
+                .observe(save_to_disk(file));
             *stage = 2;
         } else if *stage == 2 && t > 9.5 {
             exit.write(AppExit::Success);

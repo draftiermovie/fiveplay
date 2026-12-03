@@ -11,6 +11,8 @@
 //! `background`): a connection task looks up the address, then moves
 //! datagrams between the socket and two small bounded channels. The game
 //! thread only ever does non-blocking channel reads and writes.
+// The browser version has no UDP: the connection task is a stub there.
+#![cfg_attr(target_arch = "wasm32", allow(dead_code, unused_imports))]
 use crate::{
     combat::{Bot, Effect},
     game::*,
@@ -176,12 +178,8 @@ impl Rejoin {
 fn new_token() -> u64 {
     use std::hash::{BuildHasher, Hasher};
     let mut h = std::collections::hash_map::RandomState::new().build_hasher();
-    h.write_u128(
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |d| d.as_nanos()),
-    );
-    h.write_u32(std::process::id());
+    h.write_u128(crate::platform::unix_nanos());
+    h.write_u32(crate::platform::process_id());
     h.finish().max(1)
 }
 
@@ -360,7 +358,11 @@ impl Net {
             return;
         }
         let Some(runtime) = crate::background::handle() else {
-            self.fail("COULD NOT START NETWORK I/O. RETRY OR RESTART THE GAME.");
+            self.fail(if cfg!(target_arch = "wasm32") {
+                "ONLINE PLAY NEEDS THE DOWNLOADED GAME: THE BROWSER VERSION IS OFFLINE ONLY"
+            } else {
+                "COULD NOT START NETWORK I/O. RETRY OR RESTART THE GAME."
+            });
             return;
         };
         // The address lookup can take seconds; it happens in the task.
@@ -617,8 +619,13 @@ enum Event {
     Message(ServerMsg),
 }
 
+/// The browser has no UDP sockets.
+#[cfg(target_arch = "wasm32")]
+async fn connection(_: String, _: mpsc::Receiver<ClientMsg>, _: mpsc::Sender<Event>) {}
+
 /// Looks up `endpoint`, opens a socket and relays datagrams until the game
 /// drops its end. Runs on the background runtime.
+#[cfg(not(target_arch = "wasm32"))]
 async fn connection(
     endpoint: String,
     mut out: mpsc::Receiver<ClientMsg>,

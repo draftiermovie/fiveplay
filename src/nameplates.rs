@@ -84,6 +84,7 @@ pub fn update(
     mut commands: Commands,
     session: Res<Session>,
     camera: Single<(&Camera, &Transform), With<ArenaCamera>>,
+    upscale: Res<crate::graphics::Upscale>,
     bots: Query<(&Bot, &Transform), Without<ArenaCamera>>,
     mut plates: Query<(Entity, &Nameplate, &mut Node, &mut Visibility, &Children)>,
     mut names: Query<(&mut TextColor, &mut Text), With<PlateName>>,
@@ -104,7 +105,10 @@ pub fn update(
         let anchor = bot_tr.translation + Vec3::Y * ANCHOR;
         let offset = anchor - cam_tr.translation;
         let distance = offset.length();
-        let screen = cam.world_to_viewport(&cam_global, anchor).ok();
+        let screen = cam
+            .world_to_viewport(&cam_global, anchor)
+            .ok()
+            .map(|p| p * upscale.to_screen);
         let occluded = || {
             Dir3::new(offset).is_ok_and(|dir| {
                 spatial
