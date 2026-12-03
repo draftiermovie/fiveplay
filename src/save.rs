@@ -281,7 +281,15 @@ pub fn path() -> PathBuf {
     }
 }
 
+/// The browser version keeps the save in the browser's local storage.
+#[cfg(target_arch = "wasm32")]
+const STORAGE_KEY: &str = "fiveplay-save";
+
 pub fn load() -> SaveData {
+    #[cfg(target_arch = "wasm32")]
+    return crate::platform::storage::get(STORAGE_KEY)
+        .map_or_else(SaveData::default, |text| SaveData::parse(&text));
+    #[allow(unreachable_code)]
     let path = path();
     match std::fs::read_to_string(&path) {
         Ok(text) => SaveData::parse(&text),
@@ -292,11 +300,17 @@ pub fn load() -> SaveData {
 /// Whether the save already holds a graphics quality (chosen by the player
 /// or on an earlier start).
 pub fn quality_saved() -> bool {
-    std::fs::read_to_string(path())
-        .is_ok_and(|text| text.lines().any(|l| l.trim_start().starts_with("quality=")))
+    #[cfg(target_arch = "wasm32")]
+    let text = crate::platform::storage::get(STORAGE_KEY).ok_or(());
+    #[cfg(not(target_arch = "wasm32"))]
+    let text = std::fs::read_to_string(path());
+    text.is_ok_and(|text| text.lines().any(|l| l.trim_start().starts_with("quality=")))
 }
 
 fn write(text: &str) {
+    #[cfg(target_arch = "wasm32")]
+    return crate::platform::storage::set(STORAGE_KEY, text);
+    #[allow(unreachable_code)]
     let path = path();
     if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
         let _ = std::fs::create_dir_all(dir);

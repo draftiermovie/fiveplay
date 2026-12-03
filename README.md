@@ -60,9 +60,15 @@ bash tools/build-linux.sh
 
 The script installs the system libraries Bevy needs (apt, dnf, pacman or zypper; it asks for your sudo password), installs or updates Rust 1.97.1+ through rustup, compiles a release build and packages it with its assets in `dist/fiveplay`. That folder is self-contained and can be copied anywhere. The first compile takes roughly 20–40 minutes. Settings and stats are saved to `~/.local/share/fiveplay/save.cfg`.
 
+### Browser version
+
+**Play in the browser:** https://draftiermovie.github.io/fiveplay/ (Chrome, Edge, Firefox or Safari with WebGL 2; also on school Chromebooks where Linux apps are blocked). It is the same game against bots, on every map and mode; settings, loadout and stats are kept in the browser's storage. Online play needs the downloaded game for now (a browser cannot send the game's UDP packets). Click into the game to aim with the mouse; Esc releases the mouse and pauses. The first load downloads about 14 MB.
+
+Each release publishes it to GitHub Pages (the repository's **Settings > Pages > Source** must be **GitHub Actions**). To build it yourself: `rustup target add wasm32-unknown-unknown`, `cargo install wasm-bindgen-cli --version <the wasm-bindgen version in Cargo.lock> --locked`, then `bash tools/build-web.sh` and serve `dist/web` with any web server, e.g. `python3 -m http.server -d dist/web 8000`.
+
 ### Chromebook
 
-FivePlay runs on Chromebooks through ChromeOS's Linux development environment (school and work Chromebooks often have it turned off by the administrator; then it cannot be installed):
+The easiest way is the [browser version](https://draftiermovie.github.io/fiveplay/) above, which works on any Chromebook. The full game, with online play, runs through ChromeOS's Linux development environment (school and work Chromebooks often have it turned off by the administrator; then use the browser version):
 
 1. Turn on Linux: **Settings > About ChromeOS > Developers > Linux development environment > Set up** (older ChromeOS: **Settings > Advanced > Developers**).
 2. Find out the processor type: open the **Terminal** app and run `dpkg --print-architecture`. `amd64` means Intel or AMD, `arm64` means ARM (MediaTek, Snapdragon, Kompanio).

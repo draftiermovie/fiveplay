@@ -394,7 +394,9 @@ pub fn update(
 ) {
     if !updater.started {
         updater.started = true;
-        let off = std::env::var_os("FIVEPLAY_NO_UPDATE_CHECK").is_some();
+        // The browser version is always the latest: the page serves it.
+        let off =
+            cfg!(target_arch = "wasm32") || std::env::var_os("FIVEPLAY_NO_UPDATE_CHECK").is_some();
         let url = std::env::var("FIVEPLAY_UPDATE_URL").unwrap_or_else(|_| LATEST.into());
         if !off && (!options.smoke_test || std::env::var_os("FIVEPLAY_UPDATE_URL").is_some()) {
             updater.set(State::Checking);

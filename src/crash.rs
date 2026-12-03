@@ -12,6 +12,10 @@ fn log_path() -> PathBuf {
 /// Installs the hook. Returns the menu message about a crash in the last
 /// session, if there was one.
 pub fn install() -> Option<String> {
+    // The browser shows panics in its console; it has no files.
+    if cfg!(target_arch = "wasm32") {
+        return None;
+    }
     let path = log_path();
     let previous = take_previous(&path);
     let default = std::panic::take_hook();
@@ -50,9 +54,7 @@ fn report(info: &std::panic::PanicHookInfo) -> String {
         .name()
         .unwrap_or("unnamed")
         .to_string();
-    let when = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs());
+    let when = crate::platform::unix_nanos() / 1_000_000_000;
     format!(
         "FivePlay {} crashed\nunix time: {when}\nos: {} {}\nthread: {thread}\nat: {place}\nerror: {message}\n\nbacktrace:\n{}\n",
         crate::update::VERSION,

@@ -6,6 +6,7 @@
 #   Linux:   FivePlay-x86_64.AppImage and an amd64 .deb, and the same for
 #            arm64 (FivePlay-aarch64.AppImage, ARM Chromebooks)
 #   macOS:   FivePlay-macOS.dmg (universal: Apple silicon and Intel)
+#   Browser: published to GitHub Pages (offline play against bots)
 #
 # Optional repository variable FIVEPLAY_SERVER (Settings > Secrets and
 # variables > Actions > Variables) pre-fills PLAY ONLINE's server address.
@@ -195,6 +196,30 @@ jobs:
             dist/*.deb
           if-no-files-found: error
 
+  web:
+    name: Browser (WebAssembly)
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - name: wasm-bindgen (the version in Cargo.lock)
+        run: |
+          version=$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | sed -n 's/^version = "\(.*\)"/\1/p')
+          echo "WASM_BINDGEN=$version" >> "$GITHUB_ENV"
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@${{ env.WASM_BINDGEN }}
+      - name: Build
+        run: bash tools/build-web.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FivePlay-web
+          path: dist/web
+          if-no-files-found: error
+
   macos:
     name: macOS (.dmg)
     runs-on: macos-latest
@@ -243,7 +268,7 @@ jobs:
     name: GitHub Release
     if: startsWith(github.ref, 'refs/tags/') || inputs.release_tag != ''
     # Never publish a release whose tests fail.
-    needs: [test, windows, linux, macos]
+    needs: [test, windows, linux, macos, web]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -256,6 +281,8 @@ jobs:
         with:
           path: dist
           merge-multiple: true
+          # The browser version goes to GitHub Pages, not the release.
+          pattern: FivePlay-{windows,macos,linux-*}
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
@@ -272,3 +299,26 @@ jobs:
             --target "${{ github.sha }}" \
             --title "FivePlay $TAG" \
             --notes-file notes.md
+
+  # The browser version of each release, at the repository's GitHub Pages
+  # address (Settings > Pages > Source: GitHub Actions).
+  pages:
+    name: Browser version on GitHub Pages
+    needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: FivePlay-web
+          path: web
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: web
+      - id: deploy
+        uses: actions/deploy-pages@v4

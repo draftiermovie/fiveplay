@@ -16,6 +16,7 @@ mod models;
 mod nameplates;
 mod net;
 mod objective;
+mod platform;
 mod player;
 mod save;
 mod score;
@@ -106,6 +107,10 @@ fn main() {
         primary_window: Some(Window {
             title: "FIVEPLAY".into(),
             resolution: (1920, 1080).into(),
+            // The browser version draws into the page's canvas and fills it.
+            canvas: cfg!(target_arch = "wasm32").then(|| "#fiveplay".into()),
+            fit_canvas_to_parent: true,
+            prevent_default_event_handling: true,
             mode: ui::window_mode(settings.fullscreen),
             ..default()
         }),
@@ -212,6 +217,7 @@ fn main() {
             (
                 graphics::pick_for_adapter,
                 graphics::apply,
+                graphics::fit_ui,
                 graphics::upscale,
             )
                 .chain(),

@@ -24,6 +24,7 @@
 //!
 //! The player can change all of them in Settings as usual.
 use crate::{game::Settings, world::ArenaCamera};
+use bevy::platform::time::Instant;
 use bevy::{
     camera::{ImageRenderTarget, RenderTarget},
     light::DirectionalLightShadowMap,
@@ -31,7 +32,7 @@ use bevy::{
     render::{render_resource::TextureFormat, view::Msaa},
     window::PrimaryWindow,
 };
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Quality {
@@ -159,8 +160,9 @@ pub struct ScreenCamera;
 /// The full-window picture of the scaled 3D view.
 #[derive(Component)]
 pub struct ScaledView;
-/// The scaled 3D view's image, and how window (UI) pixels relate to the 3D
-/// camera's: multiply a 3D-camera screen position by `to_screen`.
+/// The scaled 3D view's image, and how interface positions relate to the 3D
+/// camera's screen positions (render scale and interface scale): multiply a
+/// 3D-camera screen position by `to_screen` to place a UI node there.
 #[derive(Resource)]
 pub struct Upscale {
     image: Option<(Handle<Image>, UVec2)>,
@@ -201,11 +203,23 @@ pub fn setup_screen(mut commands: Commands) {
     ));
 }
 
+/// Window height (logical pixels) the menus are laid out for; shorter
+/// windows (a laptop screen, a browser tab) scale the interface down.
+const UI_HEIGHT: f32 = 800.;
+/// Fits the interface to the window's height.
+pub fn fit_ui(window: Single<&Window, With<PrimaryWindow>>, mut scale: ResMut<UiScale>) {
+    let fit = (window.height() / UI_HEIGHT).clamp(0.55, 1.);
+    if (scale.0 - fit).abs() > 0.01 {
+        scale.0 = fit;
+    }
+}
+
 /// Points the 3D camera at the window (full scale) or at an image of the
 /// scaled size, and keeps that image matched to the window's size.
 pub fn upscale(
     settings: Res<Settings>,
     window: Single<&Window, With<PrimaryWindow>>,
+    ui_scale: Res<UiScale>,
     mut state: ResMut<Upscale>,
     mut images: ResMut<Assets<Image>>,
     mut camera: Single<&mut RenderTarget, With<ArenaCamera>>,
@@ -219,17 +233,13 @@ pub fn upscale(
             *view.1 = Visibility::Hidden;
             view.0.image = Handle::default();
         }
-        state.to_screen = 1.;
+        state.to_screen = 1. / ui_scale.0;
         return;
     }
     let size = scaled_size(physical, settings.render_scale);
     if state.image.as_ref().map(|i| i.1) != Some(size) {
-        let image = Image::new_target_texture(
-            size.x,
-            size.y,
-            TextureFormat::Rgba8Unorm,
-            Some(TextureFormat::Rgba8UnormSrgb),
-        );
+        // No separate view format: WebGL 2 (the browser version) has none.
+        let image = Image::new_target_texture(size.x, size.y, TextureFormat::Rgba8UnormSrgb, None);
         let handle = images.add(image);
         **camera = RenderTarget::Image(ImageRenderTarget::from(handle.clone()));
         view.0.image = handle.clone();
@@ -237,7 +247,7 @@ pub fn upscale(
         // The old image is dropped with its last handle.
         state.image = Some((handle, size));
     }
-    state.to_screen = window.width() / size.x as f32;
+    state.to_screen = window.width() / size.x as f32 / ui_scale.0;
 }
 
 /// Frame-rate limits offered in Settings (0 = no limit).
@@ -281,7 +291,11 @@ pub fn apply(
 }
 
 /// Sleeps at the end of a frame to hold the frame-rate limit.
+/// (The browser version leaves pacing to the browser, which cannot sleep.)
 pub fn frame_cap(settings: Res<Settings>, mut last: Local<Option<Instant>>) {
+    if cfg!(target_arch = "wasm32") {
+        return;
+    }
     let now = Instant::now();
     if settings.fps_cap > 0
         && let Some(previous) = *last

@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FivePlay</title>
+  <link rel="icon" href="icon.png">
+  <style>
+    :root { color-scheme: dark; }
+    html, body { margin: 0; height: 100%; background: #02040a; overflow: hidden; }
+    body { font: 15px/1.5 ui-monospace, Menlo, Consolas, monospace; color: #cfe3f5; }
+    /* Bevy sizes the canvas to fill this box. */
+    #game { position: fixed; inset: 0; }
+    canvas { display: block; outline: none; }
+    #cover {
+      position: fixed; inset: 0; display: grid; place-items: center; text-align: center;
+      background: #02040a; padding: 16px; transition: opacity .4s;
+    }
+    #cover.gone { opacity: 0; pointer-events: none; }
+    h1 { letter-spacing: .3em; font-size: 28px; margin: 0 0 8px; color: #fff; }
+    .bar { width: min(320px, 80vw); height: 4px; background: #13202e; margin: 18px auto; overflow: hidden; }
+    .bar i { display: block; height: 100%; width: 35%; background: #6fb9ff; animation: run 1.1s infinite ease-in-out; }
+    @keyframes run { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
+    .note { max-width: 520px; color: #7f97ad; font-size: 13px; }
+    .note a { color: #6fb9ff; }
+    #error { color: #ff8a7a; }
+  </style>
+</head>
+<body>
+  <div id="game"><canvas id="fiveplay" tabindex="0"></canvas></div>
+  <div id="cover">
+    <div>
+      <h1>FIVEPLAY</h1>
+      <div id="status">LOADING THE GAME...</div>
+      <div class="bar"><i></i></div>
+      <p class="note">Browser version: play against bots on every map and mode. Click into the game to aim with the mouse; Esc pauses.
+        Online play needs the <a href="https://github.com/draftiermovie/fiveplay/releases/latest">downloaded game</a>.</p>
+      <p class="note" id="error"></p>
+    </div>
+  </div>
+  <script type="module">
+    const cover = document.getElementById('cover');
+    const fail = (text) => {
+      document.getElementById('status').textContent = 'THE GAME COULD NOT START';
+      document.querySelector('.bar').remove();
+      document.getElementById('error').textContent = text;
+    };
+    if (!document.createElement('canvas').getContext('webgl2')) {
+      fail('This browser has no WebGL 2. Try an up-to-date Chrome, Edge, Firefox or Safari, and turn on hardware acceleration.');
+    } else {
+      // Starting the game runs its main loop; once it is running the game
+      // shows its own loading screen, so the cover goes.
+      try {
+        const game = await import('./fiveplay.js');
+        await game.default();
+        cover.classList.add('gone');
+      } catch (e) {
+        // Bevy's event loop leaves start-up by throwing on purpose.
+        const text = String(e && e.message || e);
+        if (text.includes('Using exceptions for control flow')) cover.classList.add('gone');
+        else { fail(text); console.error(e); }
+      }
+    }
+  </script>
+</body>
+</html>

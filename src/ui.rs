@@ -561,37 +561,47 @@ fn menu_screen(
                         label(p, "", 12., SKY, 13);
                     }
                     primary_button(p, ui, "PLAY", Action::Play);
+                    // The browser version has no online play (no UDP) and
+                    // nothing to quit to.
+                    let web = cfg!(target_arch = "wasm32");
+                    if web {
+                        text(p, "ONLINE PLAY: DOWNLOAD THE GAME", 13., SKY);
+                    }
                     let online = if net.failed {
                         "RETRY CONNECTION"
                     } else {
                         "PLAY ONLINE"
                     };
-                    button(p, ui, online, Action::Online);
-                    button(p, ui, "SERVER BROWSER", Action::Browser);
-                    let cursor = if net.editing { "_" } else { "" };
-                    let address = if net.address.is_empty() && !net.editing {
-                        "CLICK TO ENTER".to_string()
-                    } else {
-                        net.address.to_uppercase()
-                    };
-                    button(
-                        p,
-                        ui,
-                        &format!("SERVER / {address}{cursor}"),
-                        Action::EditServer,
-                    );
-                    let cursor = if net.editing_name { "_" } else { "" };
-                    button(
-                        p,
-                        ui,
-                        &format!("NAME / {}{cursor}", net.name),
-                        Action::EditName,
-                    );
+                    if !web {
+                        button(p, ui, online, Action::Online);
+                        button(p, ui, "SERVER BROWSER", Action::Browser);
+                        let cursor = if net.editing { "_" } else { "" };
+                        let address = if net.address.is_empty() && !net.editing {
+                            "CLICK TO ENTER".to_string()
+                        } else {
+                            net.address.to_uppercase()
+                        };
+                        button(
+                            p,
+                            ui,
+                            &format!("SERVER / {address}{cursor}"),
+                            Action::EditServer,
+                        );
+                        let cursor = if net.editing_name { "_" } else { "" };
+                        button(
+                            p,
+                            ui,
+                            &format!("NAME / {}{cursor}", net.name),
+                            Action::EditName,
+                        );
+                    }
                     label(p, &net.status, 13., SKY, 12);
                     button(p, ui, "LOADOUT", Action::Loadout);
                     button(p, ui, "SETTINGS", Action::Settings);
                     button(p, ui, "PROFILE", Action::Profile);
-                    danger_button(p, ui, "QUIT", Action::Quit);
+                    if !web {
+                        danger_button(p, ui, "QUIT", Action::Quit);
+                    }
                 });
             }
             Screen::Loadout => {
@@ -1497,9 +1507,7 @@ pub fn interact(
             // Online, the server starts every match.
             Action::Play if net.active() => {}
             Action::Play => {
-                let seed = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map_or(7, |d| d.as_nanos() as u64);
+                let seed = (crate::platform::unix_nanos() as u64).max(7);
                 vote.begin(seed);
                 session.screen = Screen::Vote;
             }
