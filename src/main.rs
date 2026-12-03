@@ -461,7 +461,7 @@ fn online_smoke_test(
         (Without<combat::Bot>, Without<world::ArenaCamera>),
     >,
     (mut arsenal, vote): (ResMut<weapons::Arsenal>, Res<vote::Vote>),
-    mut voted: Local<bool>,
+    (mut voted, mut seen): (Local<bool>, Local<Vec<String>>),
     mut shot_at: Local<Option<f32>>,
     mut vote_shot: Local<bool>,
     mut joined: Local<Option<f32>>,
@@ -543,6 +543,14 @@ fn online_smoke_test(
             }
         }
     };
+    // Every player the first time they show up, whenever they join.
+    for (bot, _, vis) in &bots {
+        let name = score::name(bot.id());
+        if bot.health > 0. && *vis != Visibility::Hidden && !seen.contains(&name) {
+            info!("online test seen: sees {name}");
+            seen.push(name);
+        }
+    }
     if *stage == 0 && since > 2. {
         *stage = 1;
         report("start");

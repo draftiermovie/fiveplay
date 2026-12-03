@@ -76,7 +76,7 @@ grep -q "BRAVO joined" "$work/server.log" || fail "bravo never joined"
 grep -q "BOT .* joined" "$work/server.log" || fail "no bot joined"
 grep -q "ALPHA: hello from ci" "$work/server.log" || fail "the chat message never arrived"
 grep -q "ALPHA killed" "$work/server.log" || fail "alpha's shot did not kill"
-grep -aq "online test start: sees BRAVO" "$work/alpha.log" || fail "alpha never saw bravo"
+grep -aq "online test .*sees BRAVO" "$work/alpha.log" || fail "alpha never saw bravo"
 grep -aq "online test .*sees ALPHA" "$work/bravo.log" || fail "bravo never saw alpha"
 if grep -aq "panicked" "$work/alpha.log" "$work/bravo.log" "$work/server.log"; then
   fail "something panicked"
