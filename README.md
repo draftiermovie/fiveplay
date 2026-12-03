@@ -1,6 +1,9 @@
-<p align="center"><img src="packaging/icon.png" alt="FivePlay logo" width="160"></p>
-
-<h1 align="center">FivePlay</h1>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="packaging/banner.png">
+    <img src="packaging/banner-light.png" alt="FivePlay" width="560">
+  </picture>
+</p>
 
 <p align="center">A fast arena shooter against bots or online. <a href="https://github.com/draftiermovie/fiveplay/releases/latest">Download</a> for Windows, macOS and Linux (also Chromebooks), or <a href="https://draftiermovie.github.io/fiveplay/">play in the browser</a>.</p>
 
