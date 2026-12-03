@@ -56,8 +56,9 @@ cat <<'EOF'
 | Windows, want an installer (Start menu and desktop shortcuts, uninstall in Apps & Features) | `FivePlay.msi` |
 | Windows, want a single file to run from anywhere | `FivePlay.exe` |
 | macOS (Apple silicon or Intel) | `FivePlay-macOS.dmg`, then right-click > Open the first time |
-| Linux, any distribution | `FivePlay-x86_64.AppImage` (make it executable) |
-| Debian, Ubuntu and derivatives | `fiveplay_*_amd64.deb` |
+| Linux, any distribution | `FivePlay-x86_64.AppImage` (make it executable); on ARM: `FivePlay-aarch64.AppImage` |
+| Debian, Ubuntu and derivatives | `fiveplay_*_amd64.deb`; on ARM: `fiveplay_*_arm64.deb` |
+| Chromebook (Linux turned on in Settings > About ChromeOS > Developers) | the `.deb`: `amd64` for Intel/AMD, `arm64` for ARM (MediaTek, Snapdragon); open it from Files > Install with Linux |
 
 FivePlay 0.7 and later check for new releases at start-up; on Windows the main menu's update button installs them.
 

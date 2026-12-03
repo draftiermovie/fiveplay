@@ -117,6 +117,7 @@ fn main() {
     .insert_resource(session)
     .insert_resource(RunOptions { smoke_test: smoke })
     .insert_resource(settings)
+    .insert_resource(graphics::AutoQuality(!save::quality_saved()))
     .insert_resource(saved.career)
     .init_resource::<ui::Actions>()
     .add_observer(ui::activate)
@@ -203,7 +204,12 @@ fn main() {
     )
     .add_systems(
         Update,
-        (window_icon, update::update, graphics::apply, ui::browser),
+        (
+            window_icon,
+            update::update,
+            (graphics::pick_for_adapter, graphics::apply).chain(),
+            ui::browser,
+        ),
     )
     .add_systems(Last, (save::autosave, graphics::frame_cap).chain());
     if std::env::var("FIVEPLAY_THUMBNAIL").is_ok() {

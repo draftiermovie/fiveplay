@@ -7,6 +7,11 @@
 //! The Shadows setting still turns shadows off at Medium and High. The frame
 //! limit (Off, 30, 60, 120, 144) sleeps at the end of each frame, which saves
 //! power and heat and keeps frame times even on slow machines.
+//!
+//! On the first start (no quality in the save yet) the preset is chosen from
+//! the graphics adapter: Low for software rendering, OpenGL and virtual GPUs
+//! (a Chromebook's Linux, a virtual machine), Medium for integrated graphics,
+//! High otherwise. The player can change it in Settings as usual.
 use crate::{game::Settings, world::ArenaCamera};
 use bevy::{light::DirectionalLightShadowMap, prelude::*, render::view::Msaa};
 use std::time::{Duration, Instant};
@@ -58,6 +63,39 @@ impl Quality {
     /// Whether shadows are drawn, given the Shadows setting.
     pub fn shadows(self, setting: bool) -> bool {
         setting && self != Quality::Low
+    }
+}
+
+/// Set when the save has no quality yet: pick one from the adapter.
+#[derive(Resource)]
+pub struct AutoQuality(pub bool);
+
+/// The preset that suits an adapter.
+pub fn quality_for(backend: wgpu_types::Backend, device: wgpu_types::DeviceType) -> Quality {
+    use wgpu_types::{Backend, DeviceType};
+    match (backend, device) {
+        (_, DeviceType::Cpu | DeviceType::VirtualGpu) | (Backend::Gl, _) => Quality::Low,
+        (_, DeviceType::IntegratedGpu) => Quality::Medium,
+        _ => Quality::High,
+    }
+}
+
+/// Picks the first-start preset once the renderer is up.
+pub fn pick_for_adapter(
+    mut auto: ResMut<AutoQuality>,
+    adapter: Option<Res<bevy::render::renderer::RenderAdapterInfo>>,
+    mut settings: ResMut<Settings>,
+) {
+    let Some(adapter) = adapter.filter(|_| auto.0) else {
+        return;
+    };
+    auto.0 = false;
+    let info = (**adapter).clone();
+    let name = format!("{} ({:?}, {:?})", info.name, info.backend, info.device_type);
+    let quality = quality_for(info.backend, info.device_type);
+    info!("Graphics: {name}; first start, quality {}", quality.name());
+    if settings.quality != quality {
+        settings.quality = quality;
     }
 }
 
@@ -122,6 +160,22 @@ mod tests {
     #[test]
     fn presets_cycle_and_low_drops_shadows() {
         assert_eq!(Quality::High.next(), Quality::Low);
+        use wgpu_types::{Backend, DeviceType};
+        // Chromebook Linux without acceleration, or with virgl / Venus.
+        assert_eq!(quality_for(Backend::Vulkan, DeviceType::Cpu), Quality::Low);
+        assert_eq!(quality_for(Backend::Gl, DeviceType::Other), Quality::Low);
+        assert_eq!(
+            quality_for(Backend::Vulkan, DeviceType::VirtualGpu),
+            Quality::Low
+        );
+        assert_eq!(
+            quality_for(Backend::Vulkan, DeviceType::IntegratedGpu),
+            Quality::Medium
+        );
+        assert_eq!(
+            quality_for(Backend::Dx12, DeviceType::DiscreteGpu),
+            Quality::High
+        );
         assert!(!Quality::Low.shadows(true));
         assert!(Quality::Medium.shadows(true) && !Quality::High.shadows(false));
         assert_eq!(Quality::from_key("medium"), Some(Quality::Medium));

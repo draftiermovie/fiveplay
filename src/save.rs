@@ -280,6 +280,13 @@ pub fn load() -> SaveData {
     }
 }
 
+/// Whether the save already holds a graphics quality (chosen by the player
+/// or on an earlier start).
+pub fn quality_saved() -> bool {
+    std::fs::read_to_string(path())
+        .is_ok_and(|text| text.lines().any(|l| l.trim_start().starts_with("quality=")))
+}
+
 fn write(text: &str) {
     let path = path();
     if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {

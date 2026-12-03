@@ -45,7 +45,7 @@ This produces `dist/FivePlay.exe`: everything (models, audio, UI images) is insi
 
 **Release notes** are written by `tools/release-notes.sh` from the commit messages since the previous release (grouped by `feat:` / `fix:` / other), followed by a guide to which file to download.
 
-**Downloads:** each [GitHub release](https://github.com/draftiermovie/fiveplay/releases) has `FivePlay.exe` (the single file above), `FivePlay.msi`, a macOS `.dmg` and Linux AppImage and `.deb` packages. The MSI is a setup wizard: choose where to install and whether to add a desktop shortcut, and tick "Launch FivePlay" at the end; it adds a Start menu shortcut, shows the game's icon and links in Apps & Features (where Modify adds or removes the desktop shortcut), and a newer MSI upgrades an older install in place. The icon, the installer artwork and the exe's version details come from `packaging/icon.png`: after changing it run `python tools/make_icons.py` (needs Pillow) to rebuild `packaging/windows/fiveplay.ico`, `banner.bmp` and `dialog.bmp`.
+**Downloads:** each [GitHub release](https://github.com/draftiermovie/fiveplay/releases) has `FivePlay.exe` (the single file above), `FivePlay.msi`, a macOS `.dmg` and Linux AppImage and `.deb` packages for Intel/AMD (x86_64, amd64) and ARM (aarch64, arm64; ARM Chromebooks). The MSI is a setup wizard: choose where to install and whether to add a desktop shortcut, and tick "Launch FivePlay" at the end; it adds a Start menu shortcut, shows the game's icon and links in Apps & Features (where Modify adds or removes the desktop shortcut), and a newer MSI upgrades an older install in place. The icon, the installer artwork and the exe's version details come from `packaging/icon.png`: after changing it run `python tools/make_icons.py` (needs Pillow) to rebuild `packaging/windows/fiveplay.ico`, `banner.bmp` and `dialog.bmp`.
 
 Original WAV assets are included. Run `python tools/generate_audio.py` to regenerate the five firing sounds, reload start and ready cues, and menu music.
 
@@ -59,6 +59,17 @@ bash tools/build-linux.sh
 ```
 
 The script installs the system libraries Bevy needs (apt, dnf, pacman or zypper; it asks for your sudo password), installs or updates Rust 1.97.1+ through rustup, compiles a release build and packages it with its assets in `dist/fiveplay`. That folder is self-contained and can be copied anywhere. The first compile takes roughly 20–40 minutes. Settings and stats are saved to `~/.local/share/fiveplay/save.cfg`.
+
+### Chromebook
+
+FivePlay runs on Chromebooks through ChromeOS's Linux development environment (school and work Chromebooks often have it turned off by the administrator; then it cannot be installed):
+
+1. Turn on Linux: **Settings > About ChromeOS > Developers > Linux development environment > Set up** (older ChromeOS: **Settings > Advanced > Developers**).
+2. Find out the processor type: open the **Terminal** app and run `dpkg --print-architecture`. `amd64` means Intel or AMD, `arm64` means ARM (MediaTek, Snapdragon, Kompanio).
+3. Download the matching package from the [latest release](https://github.com/draftiermovie/fiveplay/releases/latest): `fiveplay_*_amd64.deb` or `fiveplay_*_arm64.deb`.
+4. In the **Files** app, move it to **Linux files**, double-click it and choose **Install**. FivePlay then appears in the launcher under **Linux apps**.
+
+On the first start the game picks its graphics quality from the GPU it finds: Low when ChromeOS gives Linux no graphics acceleration (software rendering, OpenGL or a virtual GPU), Medium for integrated graphics. It can be changed in **Settings > Quality**. If the game is slow, check that GPU acceleration for Linux is on (newer Chromebooks have it on; on some older ones it is `chrome://flags#crostini-gpu-support`), set **FPS limit** to 30 and play in a window. Clicking into the window captures the mouse for looking around; Esc releases it. Online play works as on any other computer; updates are installed by downloading the new `.deb` the same way.
 
 ## Model credits
 

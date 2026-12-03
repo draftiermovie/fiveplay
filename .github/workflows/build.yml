@@ -3,7 +3,8 @@
 # (or running it by hand with a release tag) also publishes a GitHub Release
 # with every package attached:
 #   Windows: FivePlay.exe (single file) and FivePlay.msi (installer)
-#   Linux:   FivePlay-x86_64.AppImage and a .deb package
+#   Linux:   FivePlay-x86_64.AppImage and an amd64 .deb, and the same for
+#            arm64 (FivePlay-aarch64.AppImage, ARM Chromebooks)
 #   macOS:   FivePlay-macOS.dmg (universal: Apple silicon and Intel)
 #
 # Optional repository variable FIVEPLAY_SERVER (Settings > Secrets and
@@ -143,10 +144,18 @@ jobs:
           if-no-files-found: error
 
   linux:
-    name: Linux (AppImage, .deb)
-    # The oldest supported runner, so the binaries run on older distributions
-    # too (they need at least its glibc).
-    runs-on: ubuntu-22.04
+    name: Linux ${{ matrix.arch }} (AppImage, .deb)
+    # The oldest supported runners, so the binaries run on older distributions
+    # too (they need at least its glibc), such as a Chromebook's Linux
+    # (Debian). arm64 is for ARM Chromebooks and other ARM Linux machines.
+    strategy:
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-22.04
+          - arch: aarch64
+            runner: ubuntu-22.04-arm
+    runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -173,13 +182,13 @@ jobs:
           cp packaging/icon.png AppDir/fiveplay.png
           ln -s usr/bin/fiveplay AppDir/AppRun
           wget -q -O appimagetool \
-            https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+            https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-${{ matrix.arch }}.AppImage
           chmod +x appimagetool
           # Runners have no FUSE; the tool unpacks itself instead.
-          ARCH=x86_64 ./appimagetool --appimage-extract-and-run AppDir dist/FivePlay-x86_64.AppImage
+          ARCH=${{ matrix.arch }} ./appimagetool --appimage-extract-and-run AppDir dist/FivePlay-${{ matrix.arch }}.AppImage
       - uses: actions/upload-artifact@v4
         with:
-          name: FivePlay-linux
+          name: FivePlay-linux-${{ matrix.arch }}
           path: |
             dist/*.AppImage
             dist/*.deb
