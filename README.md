@@ -132,10 +132,10 @@ PLAY (and PLAY AGAIN) opens a vote between three map + mode options, each shown 
 3. Open **UDP port 7777** in the host's firewall / cloud security group. Game traffic is UDP and goes straight to the container, not through Dokploy's HTTP proxy, so players connect to the server's IP or a DNS name pointing at it.
 4. Optional: add a Dokploy **domain** for the `fiveplay` service on container port **8080** to get an HTTPS status page (JSON with map, mode, phase and players). The container's health check uses the same port.
 5. Build the client with `./tools/build-exe.ps1 -Server your.domain.or.ip` and send players `dist/FivePlay.exe`.
-6. **Keep the server up to date.** A release can change the network protocol, and players with the new game cannot join a server running an older one (the game then says the server's owner needs to update it). Turn on Dokploy's **Autodeploy** for the service so every push to `master` redeploys it, or press **Deploy** after each release. The status page's `"protocol"` must match the latest release's.
+6. **Updates are automatic.** Each time the container starts it downloads the newest release's server (`fiveplay-server-x86_64` or `-aarch64`, checked against GitHub's published SHA-256) and runs it. Every 10 minutes the server checks for a newer release; when there is one it restarts as soon as nobody is playing (or at the end of a match, if people have kept playing for half an hour), and Docker brings it back on the new release. Nothing to redeploy. If GitHub can't be reached it keeps the release it has. `FIVEPLAY_AUTO_UPDATE=0` turns this off (the server built from the repository then runs). A server from before V0.13 has no auto-update: deploy it once more to get it.
 
 **Players can't join?**
-- *"This server runs an older FivePlay"*: redeploy the server from `master` (step 6).
+- *"This server runs an older FivePlay"*: it updates itself within about 10 minutes once nobody is playing (step 6); a server from before V0.13 needs one more deploy.
 - *"No response from …"*: the server is not running, the address or port is wrong, or UDP 7777 is not open in the firewall or cloud security group (step 3). The status page answering only shows the TCP side works.
 - *"Your game is older than this server"*: the player updates the game (the main menu's update button, or the latest release).
 
@@ -151,6 +151,8 @@ Server settings (Dokploy **Environment** tab or `.env`):
 | `FIVEPLAY_MAX_PLAYERS` | `6` | 1–6 |
 | `FIVEPLAY_THREADS` | `2` | Worker threads for parallel work (Rayon); never more than the CPU cores present |
 | `FIVEPLAY_PORT` | `7777` | Published UDP port on the host |
+| `FIVEPLAY_AUTO_UPDATE` | `1` | `1`: run the newest release and restart onto each new one; `0`: always run the server built from the repository |
+| `FIVEPLAY_UPDATE_MINUTES` | `10` | How often the server checks for a new release |
 
 Without Dokploy: `docker compose up -d --build`, or run the binary directly with `cargo run --release --manifest-path server/Cargo.toml` (it also runs on Windows).
 

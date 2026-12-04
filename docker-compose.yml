@@ -30,5 +30,8 @@ services:
       FIVEPLAY_NAME: ${FIVEPLAY_NAME:-FIVEPLAY SERVER}
       # Bots fill each match up to this many combatants; 0 for none.
       FIVEPLAY_BOTS: ${FIVEPLAY_BOTS:-4}
+      # 1: run the newest FivePlay release and restart onto each new one
+      # (when nobody is playing); 0: always run the server built here.
+      FIVEPLAY_AUTO_UPDATE: ${FIVEPLAY_AUTO_UPDATE:-1}
       # Worker threads for parallel work; capped at the CPU cores present.
       FIVEPLAY_THREADS: ${FIVEPLAY_THREADS:-2}

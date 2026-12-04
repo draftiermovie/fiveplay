@@ -7,6 +7,8 @@
 #            arm64 (FivePlay-aarch64.AppImage, ARM Chromebooks)
 #   macOS:   FivePlay-macOS.dmg (universal: Apple silicon and Intel)
 #   Browser: published to GitHub Pages (offline play against bots)
+#   Server:  fiveplay-server-x86_64 / -aarch64 (static Linux binaries that
+#            Docker servers download to keep themselves up to date)
 #
 # Optional repository variable FIVEPLAY_SERVER (Settings > Secrets and
 # variables > Actions > Variables) pre-fills PLAY ONLINE's server address.
@@ -169,6 +171,18 @@ jobs:
             pkg-config libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev
       - name: Build
         run: cargo build --release --locked
+      # The dedicated server as one static file, which Docker servers
+      # download and run (server/run.sh: automatic updates).
+      - name: Server
+        run: |
+          rustup target add ${{ matrix.arch }}-unknown-linux-musl
+          cargo build --release --locked --manifest-path server/Cargo.toml \
+            --target ${{ matrix.arch }}-unknown-linux-musl
+          mkdir -p dist
+          cp server/target/${{ matrix.arch }}-unknown-linux-musl/release/fiveplay-server \
+            dist/fiveplay-server-${{ matrix.arch }}
+          ./dist/fiveplay-server-${{ matrix.arch }} --health || true
+          file dist/fiveplay-server-${{ matrix.arch }}
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-deb
@@ -194,6 +208,7 @@ jobs:
           path: |
             dist/*.AppImage
             dist/*.deb
+            dist/fiveplay-server-*
           if-no-files-found: error
 
   web:

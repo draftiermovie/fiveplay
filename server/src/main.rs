@@ -25,6 +25,7 @@ mod bots;
 mod game;
 mod nav;
 mod objective;
+mod update;
 mod workers;
 
 use fiveplay_net::*;
@@ -150,6 +151,7 @@ fn main() -> std::process::ExitCode {
             .spawn(move || serve_status(listener, shared))
             .expect("status thread");
     }
+    let mut updater = update::Updater::start();
     let start = Instant::now();
     let tick = 1. / TICK_RATE;
     let snap_every = 1. / SNAPSHOT_RATE;
@@ -206,6 +208,14 @@ fn main() -> std::process::ExitCode {
                 *s = game.status_json();
             }
             next_status = now + 0.5;
+            // A newer release is waiting: stop when it disturbs nobody;
+            // the container restarts and runs it (see `update`).
+            if let Some(u) = &mut updater
+                && u.time_to_restart(game.humans(), game.phase != PHASE_PLAYING)
+            {
+                println!("Restarting for the new release");
+                return std::process::ExitCode::SUCCESS;
+            }
         }
     }
 }
