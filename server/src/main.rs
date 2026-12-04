@@ -163,9 +163,18 @@ fn main() -> std::process::ExitCode {
                     if let Some(msg) = ClientMsg::decode(bytes) {
                         game.handle(addr, msg);
                     } else if version_mismatch(bytes) {
-                        let reject = ServerMsg::Reject {
-                            reason: "VERSION MISMATCH / UPDATE FIVEPLAY".into(),
+                        // Seen from the player: their version against ours.
+                        let theirs = wire_version(bytes).unwrap_or(0);
+                        let reason = if theirs < VERSION {
+                            format!(
+                                "YOUR GAME IS OLDER THAN THIS SERVER. UPDATE FIVEPLAY TO JOIN (PROTOCOL {VERSION}, YOURS {theirs})"
+                            )
+                        } else {
+                            format!(
+                                "YOUR GAME IS NEWER THAN THIS SERVER. ITS OWNER NEEDS TO UPDATE IT (PROTOCOL {VERSION}, YOURS {theirs})"
+                            )
                         };
+                        let reject = ServerMsg::Reject { reason };
                         let _ = socket.send_to(&reject.encode(), addr);
                     }
                 }

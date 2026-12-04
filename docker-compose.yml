@@ -19,7 +19,7 @@ services:
     expose:
       - "8080"
     environment:
-      # Maps and modes played in turn: sector05 | skyreach | foundry,
+      # Maps and modes played in turn: sector05 | skyreach | foundry | timberline,
       # ffa | tdm | gun (Gun Game) | ctf | koth | kc (Kill Confirmed).
       FIVEPLAY_ROTATION: ${FIVEPLAY_ROTATION:-sector05:ffa,skyreach:koth,foundry:ctf,sector05:kc,skyreach:tdm,foundry:gun}
       FIVEPLAY_MATCH_SECONDS: ${FIVEPLAY_MATCH_SECONDS:-300}

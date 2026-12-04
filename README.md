@@ -132,6 +132,12 @@ PLAY (and PLAY AGAIN) opens a vote between three map + mode options, each shown 
 3. Open **UDP port 7777** in the host's firewall / cloud security group. Game traffic is UDP and goes straight to the container, not through Dokploy's HTTP proxy, so players connect to the server's IP or a DNS name pointing at it.
 4. Optional: add a Dokploy **domain** for the `fiveplay` service on container port **8080** to get an HTTPS status page (JSON with map, mode, phase and players). The container's health check uses the same port.
 5. Build the client with `./tools/build-exe.ps1 -Server your.domain.or.ip` and send players `dist/FivePlay.exe`.
+6. **Keep the server up to date.** A release can change the network protocol, and players with the new game cannot join a server running an older one (the game then says the server's owner needs to update it). Turn on Dokploy's **Autodeploy** for the service so every push to `master` redeploys it, or press **Deploy** after each release. The status page's `"protocol"` must match the latest release's.
+
+**Players can't join?**
+- *"This server runs an older FivePlay"*: redeploy the server from `master` (step 6).
+- *"No response from …"*: the server is not running, the address or port is wrong, or UDP 7777 is not open in the firewall or cloud security group (step 3). The status page answering only shows the TCP side works.
+- *"Your game is older than this server"*: the player updates the game (the main menu's update button, or the latest release).
 
 Server settings (Dokploy **Environment** tab or `.env`):
 
@@ -140,7 +146,7 @@ Server settings (Dokploy **Environment** tab or `.env`):
 | `FIVEPLAY_NAME` | `FIVEPLAY SERVER` | Name shown in players' server browsers (letters, digits, spaces and `-_.!'#`, up to 24 characters) |
 | `FIVEPLAY_BOTS` | `4` | Bots fill each match up to this many combatants while anyone plays; `0` for none |
 | `FIVEPLAY_VOTE` | `1` | `1`: players vote on the next map and mode after each match; `0`: play `FIVEPLAY_ROTATION` in order |
-| `FIVEPLAY_ROTATION` | `sector05:ffa,skyreach:tdm,foundry:gun,foundry:ffa,sector05:tdm,skyreach:gun` | Maps (`sector05`, `skyreach`, `foundry`) and modes (`ffa`, `tdm`, `gun`, `ctf`, `koth`, `kc`) played in turn; with voting on, only the first match after the server starts comes from it |
+| `FIVEPLAY_ROTATION` | `sector05:ffa,skyreach:tdm,foundry:gun,foundry:ffa,sector05:tdm,skyreach:gun` | Maps (`sector05`, `skyreach`, `foundry`, `timberline`) and modes (`ffa`, `tdm`, `gun`, `ctf`, `koth`, `kc`) played in turn; with voting on, only the first match after the server starts comes from it |
 | `FIVEPLAY_MATCH_SECONDS` | `300` | Match length |
 | `FIVEPLAY_MAX_PLAYERS` | `6` | 1–6 |
 | `FIVEPLAY_THREADS` | `2` | Worker threads for parallel work (Rayon); never more than the CPU cores present |

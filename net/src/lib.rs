@@ -565,7 +565,28 @@ impl<'a> Reader<'a> {
 
 /// True when a datagram is FivePlay traffic of another protocol version.
 pub fn version_mismatch(bytes: &[u8]) -> bool {
-    bytes.len() >= 3 && bytes[0..2] == MAGIC && bytes[2] != VERSION
+    wire_version(bytes).is_some_and(|v| v != VERSION)
+}
+/// The protocol version a FivePlay message was written in.
+pub fn wire_version(bytes: &[u8]) -> Option<u8> {
+    (bytes.len() >= 3 && bytes[0..2] == MAGIC).then(|| bytes[2])
+}
+/// What a player is told when the other side speaks protocol `theirs`:
+/// which side needs updating.
+pub fn version_advice(theirs: u8, server_side: bool) -> String {
+    let (older, newer) = if server_side {
+        (
+            "THIS SERVER RUNS AN OLDER FIVEPLAY. ITS OWNER NEEDS TO UPDATE IT",
+            "THIS SERVER RUNS A NEWER FIVEPLAY. UPDATE YOUR GAME TO JOIN",
+        )
+    } else {
+        (
+            "YOUR GAME IS OLDER THAN THIS SERVER. UPDATE FIVEPLAY TO JOIN",
+            "YOUR GAME IS NEWER THAN THIS SERVER. ITS OWNER NEEDS TO UPDATE IT",
+        )
+    };
+    let text = if theirs < VERSION { older } else { newer };
+    format!("{text} (PROTOCOL {theirs}, YOURS {VERSION})")
 }
 
 impl ClientMsg {

@@ -28,8 +28,8 @@ pub const MAX_SERVERS: usize = 10;
 pub enum Status {
     Asking,
     NoAnswer,
-    /// It answered in another protocol version.
-    Outdated,
+    /// It answered in another protocol version (this one).
+    Outdated(u8),
     Up {
         info: ServerInfo,
         ping_ms: u32,
@@ -187,7 +187,7 @@ fn ask(addresses: &[String], progress: impl Fn(Vec<Entry>)) -> Vec<Entry> {
             _ if proto::version_mismatch(bytes) => sent
                 .iter()
                 .find(|(_, addr, _)| *addr == from)
-                .map(|&(i, _, _)| (i, Status::Outdated)),
+                .map(|&(i, _, _)| (i, Status::Outdated(bytes[2]))),
             _ => None,
         };
         if let Some((i, status)) = answered {
@@ -203,7 +203,15 @@ pub fn describe(entry: &Entry) -> String {
     match &entry.status {
         Status::Asking => format!("{}  /  ASKING...", entry.address.to_uppercase()),
         Status::NoAnswer => format!("{}  /  NO ANSWER", entry.address.to_uppercase()),
-        Status::Outdated => format!("{}  /  OTHER VERSION", entry.address.to_uppercase()),
+        Status::Outdated(v) => format!(
+            "{}  /  {}",
+            entry.address.to_uppercase(),
+            if *v < proto::VERSION {
+                "OLDER SERVER: ITS OWNER NEEDS TO UPDATE IT"
+            } else {
+                "NEWER SERVER: UPDATE YOUR GAME"
+            }
+        ),
         Status::Up { info, ping_ms } => {
             let map = crate::net::map_of(info.map).name();
             let mode = crate::net::mode_of(info.mode).name();

@@ -530,6 +530,9 @@ impl Net {
                     conn.bye = Some((bye, server));
                 }
                 Event::Failed(reason) => return Err(reason),
+                // The server speaks another protocol version (its own reply,
+                // which this game cannot read, says so in its header).
+                Event::Version(theirs) => return Err(proto::version_advice(theirs, true)),
                 Event::Message(msg) => out.push(msg),
             }
         }
@@ -617,6 +620,7 @@ enum Event {
     Ready { server: SocketAddr, bye: UdpSocket },
     Failed(String),
     Message(ServerMsg),
+    Version(u8),
 }
 
 /// The browser has no UDP sockets.
@@ -679,7 +683,11 @@ async fn connection(
             },
             received = socket.recv_from(&mut buf) => match received {
                 Ok((n, from)) if from == server => {
-                    if let Some(msg) = ServerMsg::decode(&buf[..n]) {
+                    if let Some(theirs) =
+                        proto::wire_version(&buf[..n]).filter(|&v| v != proto::VERSION)
+                    {
+                        let _ = events.try_send(Event::Version(theirs));
+                    } else if let Some(msg) = ServerMsg::decode(&buf[..n]) {
                         match events.try_send(Event::Message(msg)) {
                             Err(TrySendError::Closed(_)) => return,
                             // A stalled game frame: drop instead of piling up.
@@ -1129,7 +1137,7 @@ pub fn update(
             ));
         } else {
             net.fail(&format!(
-                "NO RESPONSE FROM {endpoint}. CHECK THE ADDRESS AND PORT."
+                "NO RESPONSE FROM {endpoint}. CHECK THE ADDRESS, THAT THE SERVER IS RUNNING AND THAT ITS UDP PORT IS OPEN."
             ));
         }
         return;
@@ -1511,6 +1519,42 @@ mod tests {
             Event::Failed(reason) => assert!(reason.starts_with("CANNOT FIND"), "{reason}"),
             _ => panic!("expected the lookup to fail"),
         }
+    }
+    #[test]
+    fn an_older_server_is_reported_as_needing_an_update() {
+        // A server from an older release answers in its own protocol
+        // version, which this game cannot decode: the header still says
+        // which version it is, and the player is told the server is out of
+        // date instead of waiting for a timeout.
+        let runtime = crate::background::handle().unwrap();
+        let server = UdpSocket::bind("127.0.0.1:0").unwrap();
+        server
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let endpoint = server.local_addr().unwrap().to_string();
+        let (out, out_rx) = mpsc::channel(OUT_QUEUE);
+        let (events_tx, mut events) = mpsc::channel(IN_QUEUE);
+        runtime.spawn(connection(endpoint, out_rx, events_tx));
+        assert!(matches!(next_event(&mut events), Event::Ready { .. }));
+        out.try_send(ClientMsg::Hello {
+            name: "A".into(),
+            token: 1,
+        })
+        .unwrap();
+        let mut buf = [0u8; 512];
+        let (_, client) = server.recv_from(&mut buf).unwrap();
+        let old = proto::VERSION - 1;
+        server
+            .send_to(&[proto::MAGIC[0], proto::MAGIC[1], old, 6, 0], client)
+            .unwrap();
+        let Event::Version(theirs) = next_event(&mut events) else {
+            panic!("expected the version to be reported");
+        };
+        assert_eq!(theirs, old);
+        let text = proto::version_advice(theirs, true);
+        assert!(text.contains("OLDER") && text.contains("OWNER"), "{text}");
+        let newer = proto::version_advice(proto::VERSION + 1, true);
+        assert!(newer.contains("UPDATE YOUR GAME"), "{newer}");
     }
     #[test]
     fn connection_failure_keeps_address_for_retry() {
