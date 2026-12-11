@@ -142,7 +142,7 @@ fn help(settings: &Settings) -> String {
 }
 /// Curated Kenney crosshairs, in selection order. Outline variants stay legible
 /// on both the dark arena floor and bright emissive trim.
-pub const CROSSHAIRS: [(&str, &str); 8] = [
+pub const CROSSHAIRS: [(&str, &str); 9] = [
     ("CROSS", "ui/crosshairs/cross.png"),
     ("CROSS + DOT", "ui/crosshairs/cross_dot.png"),
     ("CIRCLE", "ui/crosshairs/circle_dot.png"),
@@ -151,7 +151,10 @@ pub const CROSSHAIRS: [(&str, &str); 8] = [
     ("CHEVRONS", "ui/crosshairs/chevrons.png"),
     ("RETICLE", "ui/crosshairs/reticle.png"),
     ("DOT", "ui/crosshairs/dot.png"),
+    ("STANDARD", "ui/crosshairs/standard.png"),
 ];
+/// The design's own reticle (four bars), the default.
+pub const STANDARD_CROSSHAIR: usize = 8;
 #[derive(Resource)]
 pub struct Crosshairs {
     pub images: Vec<Handle<Image>>,
@@ -179,6 +182,8 @@ pub struct UiAssets {
     pub banner: Handle<Image>,
     /// Montserrat (headings).
     pub display_font: Handle<Font>,
+    /// Slanted HUD shapes (HP bar, match bar).
+    pub hud: HudShapes,
     pub hexagon: Handle<Image>,
     pub player_preview: Handle<Image>,
     /// Vote card images.
@@ -1850,77 +1855,6 @@ fn menu_screen(
         label(root, &help(settings), 12., theme::HUD_DIM, 10);
     }
 }
-/// Online chat, bottom left above the controls help.
-#[derive(Component)]
-pub struct ChatBox;
-fn chat_box(root: &mut ChildSpawnerCommands) {
-    root.spawn(Node {
-        position_type: PositionType::Absolute,
-        left: px(28),
-        bottom: px(66),
-        max_width: px(560),
-        flex_direction: FlexDirection::Column,
-        ..default()
-    })
-    .with_children(|p| {
-        p.spawn((
-            ChatBox,
-            Text::new(""),
-            theme::mono(13., 700),
-            TextColor(theme::TEXT),
-            Node {
-                padding: UiRect::axes(px(10), px(4)),
-                border: UiRect::all(px(0)),
-                ..default()
-            },
-            BackgroundColor(Color::NONE),
-            BorderColor::all(theme::ONLINE),
-        ));
-    });
-}
-/// Writes the chat lines and, while typing, the message being written.
-pub fn chat(
-    net: Res<crate::net::Net>,
-    time: Res<Time>,
-    mut boxes: Query<(&mut Text, &mut TextColor, &mut BackgroundColor, &mut Node), With<ChatBox>>,
-) {
-    let mut lines: Vec<String> = net.chat_log.iter().map(|(l, _)| l.clone()).collect();
-    if net.chat_open {
-        let cursor = if time.elapsed_secs().fract() < 0.5 {
-            "_"
-        } else {
-            " "
-        };
-        lines.push(format!(
-            "SAY: {}{cursor}   (ENTER SEND / ESC CANCEL)",
-            net.chat_draft
-        ));
-    }
-    let value = lines.join("\n");
-    for (mut text, mut color, mut fill, mut node) in &mut boxes {
-        if text.0 != value {
-            text.0 = value.clone();
-        }
-        let target = if net.chat_open {
-            theme::ONLINE_TEXT
-        } else {
-            theme::TEXT
-        };
-        if color.0 != target {
-            color.0 = target;
-        }
-        // Lines sit on a 60% plate; typing adds a blue outline.
-        fill.0 = if value.is_empty() {
-            Color::NONE
-        } else {
-            theme::hud_plate().with_alpha(0.6)
-        };
-        let edge = px(if net.chat_open { 1. } else { 0. });
-        if node.border.top != edge {
-            node.border = UiRect::all(edge);
-        }
-    }
-}
 /// Full standings, shown while the scoreboard key is held.
 fn score_overlay(root: &mut ChildSpawnerCommands, ui: &UiAssets) {
     root.spawn((
@@ -2018,6 +1952,75 @@ fn death_hud(root: &mut ChildSpawnerCommands, ui: &UiAssets, title: &str) {
         });
     });
 }
+/// HUD shapes the interface cannot clip itself, drawn once at start-up as
+/// anti-aliased white masks and tinted: the HP bar's slanted right end and
+/// the match bar's slanted sides (FivePlay UI v0.13 HUD).
+#[derive(Resource, Clone)]
+pub struct HudShapes {
+    /// 300 x 26, right edge slanting in by 10 px at the bottom (drawn at 2x).
+    pub hp: Handle<Image>,
+    /// A trapezoid, 10 px narrower at the top on each side (sliced).
+    pub plate: Handle<Image>,
+}
+/// HP bar size (logical px) and its texture scale.
+const HP_W: f32 = 300.;
+const HP_H: f32 = 26.;
+const HP_SCALE: f32 = 2.;
+const PLATE_H: f32 = 40.;
+const PLATE_SLANT: f32 = 10.;
+
+/// A white mask image where `inside(x, y)` (in mask pixels, 4x4 samples per
+/// pixel) is covered.
+fn mask(width: u32, height: u32, inside: impl Fn(f32, f32) -> bool) -> Image {
+    use bevy::{
+        asset::RenderAssetUsages,
+        render::render_resource::{Extent3d, TextureDimension, TextureFormat},
+    };
+    let mut data = Vec::with_capacity((width * height * 4) as usize);
+    for y in 0..height {
+        for x in 0..width {
+            let mut hits = 0;
+            for sy in 0..4 {
+                for sx in 0..4 {
+                    let px = x as f32 + (sx as f32 + 0.5) / 4.;
+                    let py = y as f32 + (sy as f32 + 0.5) / 4.;
+                    if inside(px, py) {
+                        hits += 1;
+                    }
+                }
+            }
+            data.extend_from_slice(&[255, 255, 255, (hits * 255 / 16) as u8]);
+        }
+    }
+    Image::new(
+        Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        data,
+        TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::RENDER_WORLD | RenderAssetUsages::MAIN_WORLD,
+    )
+}
+pub fn hud_shapes(images: &mut Assets<Image>) -> HudShapes {
+    let (w, h) = ((HP_W * HP_SCALE) as u32, (HP_H * HP_SCALE) as u32);
+    let slant = PLATE_SLANT * HP_SCALE;
+    let hp = mask(w, h, |x, y| x < w as f32 - slant * (y / h as f32));
+    // polygon(10px 0, 100% - 10px 0, 100% 100%, 0 100%): slanted sides,
+    // narrower at the top. 3 slant widths across so the middle can stretch.
+    let (pw, ph) = ((PLATE_SLANT * 3.) as u32, PLATE_H as u32);
+    let plate = mask(pw, ph, |x, y| {
+        let inset = PLATE_SLANT * (1. - y / ph as f32);
+        x >= inset && x <= pw as f32 - inset
+    });
+    HudShapes {
+        hp: images.add(hp),
+        plate: images.add(plate),
+    }
+}
+
 /// HUD pieces updated every frame by `hud_widgets`.
 #[derive(Component)]
 pub struct HpFill;
@@ -2026,11 +2029,45 @@ pub struct HpText;
 #[derive(Component)]
 pub struct WeaponSlot(usize);
 #[derive(Component)]
+pub struct WeaponSlotKey(usize);
+#[derive(Component)]
 pub struct WeaponSlotName(usize);
 #[derive(Component)]
 pub struct FeedRow(usize);
+/// Kill-feed span `part` of row `row`: 0 killer, 1 weapon, 2 victim, 3 HS.
 #[derive(Component)]
-pub struct FeedHeadshot(usize);
+pub struct FeedSpan {
+    row: usize,
+    part: usize,
+}
+#[derive(Component)]
+pub struct ChatRow(usize);
+/// Chat span `part` of row `row`: 0 name, 1 text.
+#[derive(Component)]
+pub struct ChatSpan {
+    row: usize,
+    part: usize,
+}
+#[derive(Component)]
+pub struct ChatInput;
+/// Chat input spans: 0 "SAY: text", 1 cursor, 2 hint.
+#[derive(Component)]
+pub struct ChatInputSpan(usize);
+/// The status plate under the score line (notices, flag and hill state).
+#[derive(Component)]
+pub struct StatusPlate;
+/// Team score blocks (`score::BLUE` / `score::RED`), tinted by the team
+/// colour mode.
+#[derive(Component)]
+pub struct TeamBlock(usize);
+
+/// HUD text colours (FivePlay UI v0.13 HUD).
+const HUD_TEXT: Color = Color::srgb(0.949, 0.953, 0.969);
+const HUD_LABEL: Color = Color::srgb(0.725, 0.741, 0.788);
+const HUD_SEP: Color = Color::srgb(0.357, 0.376, 0.439);
+const HUD_ENEMY: Color = Color::srgb(1., 0.541, 0.502);
+const HP_INK: Color = Color::srgb(0.024, 0.125, 0.063);
+
 /// Short mode names for the match bar.
 fn mode_short(mode: Mode) -> &'static str {
     match mode {
@@ -2042,16 +2079,56 @@ fn mode_short(mode: Mode) -> &'static str {
         Mode::KillConfirmed => "KC",
     }
 }
-/// A HUD plate (82% black, or 70% for lighter ones).
-fn plate(light: bool) -> BackgroundColor {
-    BackgroundColor(if light {
-        theme::hud_plate_light()
-    } else {
-        theme::hud_plate()
-    })
+/// A weapon's short name: `AR-05 / ASSAULT` is `AR-05`.
+fn weapon_short(index: usize) -> &'static str {
+    let name = WEAPONS[index].name;
+    name.split(" / ").next().unwrap_or(name)
 }
-/// The kill feed, top right under the FPS counter: one plate per line,
-/// `HS` in gold for headshots.
+/// The score limit of team modes.
+fn team_limit(mode: Mode) -> u32 {
+    match mode {
+        Mode::CaptureTheFlag => crate::objective::CTF_LIMIT,
+        Mode::KingOfTheHill => crate::objective::KOTH_LIMIT,
+        Mode::KillConfirmed => crate::objective::KC_LIMIT,
+        _ => score::TDM_LIMIT,
+    }
+}
+/// The design's plate opacities are for a browser, which blends in sRGB;
+/// the game blends in linear light, where the same opacity lets a bright
+/// background show through far more. This gives the opacity that looks the
+/// same here.
+fn css_alpha(alpha: f32) -> f32 {
+    1. - (1. - alpha).powf(1.8)
+}
+/// The HUD plate colour at the design's `alpha` (82% for plates, 70% for
+/// lighter ones).
+fn plate_colour(alpha: f32) -> Color {
+    Color::srgb(0.031, 0.035, 0.051).with_alpha(css_alpha(alpha))
+}
+fn plate_at(alpha: f32) -> BackgroundColor {
+    BackgroundColor(plate_colour(alpha))
+}
+fn plate(light: bool) -> BackgroundColor {
+    plate_at(if light { 0.7 } else { 0.82 })
+}
+/// A text with mono `size` / `weight` / `color`, tagged `tag`.
+fn hud_label(p: &mut ChildSpawnerCommands, size: f32, weight: u16, color: Color, tag: u8) {
+    p.spawn((
+        Text::new(""),
+        theme::mono(size, weight),
+        TextColor(color),
+        Label(tag),
+    ));
+}
+fn hud_text(p: &mut ChildSpawnerCommands, value: &str, size: f32, weight: u16, color: Color) {
+    p.spawn((
+        Text::new(value),
+        theme::mono(size, weight),
+        TextColor(color),
+    ));
+}
+/// The kill feed, top right under the FPS counter: `KILLER [WEAPON]
+/// VICTIM` on 70% plates, `HS` in gold for headshots.
 fn kill_feed(root: &mut ChildSpawnerCommands) {
     root.spawn(Node {
         position_type: PositionType::Absolute,
@@ -2063,9 +2140,9 @@ fn kill_feed(root: &mut ChildSpawnerCommands) {
         ..default()
     })
     .with_children(|p| {
-        for i in 0..4 {
+        for row in 0..4 {
             p.spawn((
-                FeedRow(i),
+                FeedRow(row),
                 Node {
                     padding: UiRect::axes(px(10), px(4)),
                     ..default()
@@ -2073,67 +2150,123 @@ fn kill_feed(root: &mut ChildSpawnerCommands) {
                 plate(true),
                 Visibility::Hidden,
             ))
-            .with_children(|row| {
-                row.spawn((Text::new(""), theme::mono(13., 700), TextColor(theme::TEXT)))
-                    .with_child((
-                        FeedHeadshot(i),
-                        TextSpan::new(""),
-                        theme::mono(13., 800),
-                        TextColor(theme::GOLD),
-                    ));
+            .with_children(|r| {
+                r.spawn((Text::new(""), theme::mono(13., 700), TextColor(HUD_TEXT)))
+                    .with_children(|t| {
+                        for (part, weight, colour) in [
+                            (0, 700, HUD_TEXT),
+                            (1, 500, theme::HUD_DIM),
+                            (2, 700, HUD_TEXT),
+                            (3, 800, theme::GOLD),
+                        ] {
+                            t.spawn((
+                                FeedSpan { row, part },
+                                TextSpan::new(""),
+                                theme::mono(13., weight),
+                                TextColor(colour),
+                            ));
+                        }
+                    });
             });
         }
     });
 }
-/// Fills the HP bar, weapon slots and kill feed.
-pub fn hud_widgets(
-    player: Single<&Player>,
-    arsenal: Res<Arsenal>,
-    board: Res<Scoreboard>,
-    mut fills: Query<(&mut Node, &mut BackgroundColor), (With<HpFill>, Without<WeaponSlot>)>,
-    mut hp_texts: Query<(&mut Text, &mut TextColor), (With<HpText>, Without<FeedRow>)>,
-    mut slots: Query<(&WeaponSlot, &mut BackgroundColor), Without<HpFill>>,
-    mut slot_names: Query<
-        (&WeaponSlotName, &mut Node, &mut TextColor),
-        (Without<HpFill>, Without<HpText>),
-    >,
-    mut rows: Query<(&FeedRow, &mut Visibility, &Children)>,
-    mut row_texts: Query<&mut Text, (Without<HpText>, Without<FeedRow>)>,
-    mut spans: Query<(&FeedHeadshot, &mut TextSpan)>,
-) {
-    let hp = player.health.clamp(0., 100.);
-    let low = hp < 30.;
-    for (mut node, mut colour) in &mut fills {
-        node.width = percent(hp);
-        colour.0 = if low { theme::DANGER } else { theme::HEALTH };
-    }
-    for (mut text, mut colour) in &mut hp_texts {
-        let value = format!("{:.0}  / HP", hp.ceil());
-        if text.0 != value {
-            text.0 = value;
+/// Online chat, bottom left above the HP bar: up to three lines on 60%
+/// plates, and the input line (`SAY:`) with a blue outline while typing.
+fn chat_box(root: &mut ChildSpawnerCommands) {
+    root.spawn(Node {
+        position_type: PositionType::Absolute,
+        left: px(28),
+        bottom: px(70),
+        width: px(520),
+        flex_direction: FlexDirection::Column,
+        align_items: AlignItems::Start,
+        row_gap: px(2),
+        ..default()
+    })
+    .with_children(|p| {
+        for row in 0..3 {
+            p.spawn((
+                ChatRow(row),
+                Node {
+                    padding: UiRect::axes(px(10), px(3)),
+                    ..default()
+                },
+                plate_at(0.6),
+                Visibility::Hidden,
+            ))
+            .with_children(|r| {
+                r.spawn((Text::new(""), theme::mono(13., 500), TextColor(HUD_TEXT)))
+                    .with_children(|t| {
+                        t.spawn((
+                            ChatSpan { row, part: 0 },
+                            TextSpan::new(""),
+                            theme::mono(13., 700),
+                            TextColor(theme::ONLINE_TEXT),
+                        ));
+                        t.spawn((
+                            ChatSpan { row, part: 1 },
+                            TextSpan::new(""),
+                            theme::mono(13., 500),
+                            TextColor(HUD_TEXT),
+                        ));
+                    });
+            });
         }
-        colour.0 = if low {
-            Color::WHITE
-        } else {
-            Color::srgb(0.024, 0.125, 0.063)
-        };
-    }
-    for (slot, mut colour) in &mut slots {
-        colour.0 = if slot.0 == arsenal.selected {
-            theme::BRAND
-        } else {
-            theme::hud_plate()
-        };
-    }
-    for (slot, mut node, mut colour) in &mut slot_names {
-        let active = slot.0 == arsenal.selected;
-        node.display = if active { Display::Flex } else { Display::None };
-        colour.0 = if active { Color::WHITE } else { theme::HUD_DIM };
-    }
-    let lines: Vec<&str> = board.feed.iter().rev().map(|(l, _)| l.as_str()).collect();
-    for (row, mut visibility, children) in &mut rows {
-        let line = lines.get(row.0).copied();
-        let want = if line.is_some() {
+        p.spawn((
+            ChatInput,
+            Node {
+                margin: UiRect::top(px(4)),
+                padding: UiRect::axes(px(10), px(6)),
+                border: UiRect::all(px(1)),
+                ..default()
+            },
+            plate_at(0.88),
+            BorderColor::all(theme::ONLINE_TEXT),
+            Visibility::Hidden,
+        ))
+        .with_children(|r| {
+            r.spawn((
+                Text::new(""),
+                theme::mono(13., 700),
+                TextColor(theme::ONLINE_TEXT),
+            ))
+            .with_children(|t| {
+                for (part, weight, colour) in [
+                    (0, 700, theme::ONLINE_TEXT),
+                    (1, 700, HUD_TEXT),
+                    (2, 500, theme::HUD_DIM),
+                ] {
+                    t.spawn((
+                        ChatInputSpan(part),
+                        TextSpan::new(""),
+                        theme::mono(13., weight),
+                        TextColor(colour),
+                    ));
+                }
+            });
+        });
+    });
+}
+/// Fills the chat rows and the input line.
+pub fn chat(
+    net: Res<crate::net::Net>,
+    time: Res<Time>,
+    mut rows: Query<(&ChatRow, &mut Visibility), Without<ChatInput>>,
+    mut spans: Query<(&ChatSpan, &mut TextSpan), Without<ChatInputSpan>>,
+    mut input: Query<&mut Visibility, (With<ChatInput>, Without<ChatRow>)>,
+    mut input_spans: Query<(&ChatInputSpan, &mut TextSpan), Without<ChatSpan>>,
+) {
+    let lines: Vec<&str> = net
+        .chat_log
+        .iter()
+        .rev()
+        .take(3)
+        .rev()
+        .map(|(l, _)| l.as_str())
+        .collect();
+    for (row, mut visibility) in &mut rows {
+        let want = if row.0 < lines.len() {
             Visibility::Inherited
         } else {
             Visibility::Hidden
@@ -2141,33 +2274,207 @@ pub fn hud_widgets(
         if *visibility != want {
             *visibility = want;
         }
-        let line = line.unwrap_or("");
-        let (main, head) = match line.strip_suffix(score::HEADSHOT_MARK) {
-            Some(rest) => (rest, "  HS"),
-            None => (line, ""),
+    }
+    for (span, mut value) in &mut spans {
+        let line = lines.get(span.row).copied().unwrap_or("");
+        let (name, text) = match line.split_once(": ") {
+            Some((name, text)) => (format!("{name}:"), format!(" {text}")),
+            None => (String::new(), line.to_string()),
         };
-        for child in children.iter() {
-            if let Ok(mut text) = row_texts.get_mut(child)
-                && text.0 != main
-            {
-                text.0 = main.to_string();
+        let want = if span.part == 0 { name } else { text };
+        if value.0 != want {
+            value.0 = want;
+        }
+    }
+    for mut visibility in &mut input {
+        let want = if net.chat_open {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        };
+        if *visibility != want {
+            *visibility = want;
+        }
+    }
+    if net.chat_open {
+        let cursor = if time.elapsed_secs().fract() < 0.5 {
+            "▌"
+        } else {
+            " "
+        };
+        for (span, mut value) in &mut input_spans {
+            let want = match span.0 {
+                0 => format!("SAY: {}", net.chat_draft),
+                1 => cursor.to_string(),
+                _ => "  ENTER SEND / ESC CANCEL".to_string(),
+            };
+            if value.0 != want {
+                value.0 = want;
             }
         }
-        for (span, mut value) in &mut spans {
-            if span.0 == row.0 && value.0 != head {
-                value.0 = head.to_string();
+    }
+}
+/// Fills the HP bar, weapon slots, team blocks, status plate and kill feed.
+#[allow(clippy::too_many_arguments)]
+pub fn hud_widgets(
+    player: Single<&Player>,
+    (arsenal, board, settings, session): (
+        Res<Arsenal>,
+        Res<Scoreboard>,
+        Res<Settings>,
+        Res<Session>,
+    ),
+    mut fills: Query<(&mut Node, &mut ImageNode), (With<HpFill>, Without<WeaponSlot>)>,
+    mut hp_texts: Query<&mut TextColor, (With<HpText>, Without<WeaponSlotKey>)>,
+    mut slots: Query<(&WeaponSlot, &mut BackgroundColor, &mut Node), Without<HpFill>>,
+    mut keys: Query<(&WeaponSlotKey, &mut TextColor), Without<HpText>>,
+    mut names: Query<(&WeaponSlotName, &mut Node), (Without<HpFill>, Without<WeaponSlot>)>,
+    mut rows: Query<(&FeedRow, &mut Visibility), Without<StatusPlate>>,
+    mut spans: Query<
+        (&FeedSpan, &mut TextSpan, &mut TextColor),
+        (Without<HpText>, Without<WeaponSlotKey>),
+    >,
+    mut blocks: Query<(&TeamBlock, &mut BackgroundColor), Without<WeaponSlot>>,
+    mut status: Query<(&mut Visibility, &Children), (With<StatusPlate>, Without<FeedRow>)>,
+    status_texts: Query<&Text>,
+) {
+    // HP: the fill shows the left part of the slanted bar (like a clip).
+    let hp = player.health.clamp(0., 100.);
+    let low = hp < 30.;
+    for (mut node, mut image) in &mut fills {
+        node.width = px(HP_W * hp / 100.);
+        image.rect = Some(Rect::new(
+            0.,
+            0.,
+            HP_W * HP_SCALE * hp / 100.,
+            HP_H * HP_SCALE,
+        ));
+        image.color = if low { theme::DANGER } else { theme::HEALTH };
+    }
+    for mut colour in &mut hp_texts {
+        colour.0 = if low { Color::WHITE } else { HP_INK };
+    }
+    // Weapon slots: only the active one is purple and shows its name.
+    for (slot, mut fill, mut node) in &mut slots {
+        let active = slot.0 == arsenal.selected;
+        fill.0 = if active {
+            theme::BRAND
+        } else {
+            plate_colour(0.7)
+        };
+        let pad = px(if active { 10. } else { 0. });
+        if node.padding.left != pad {
+            node.padding = UiRect::horizontal(pad);
+            node.width = if active { Val::Auto } else { px(30) };
+        }
+    }
+    for (key, mut colour) in &mut keys {
+        colour.0 = if key.0 == arsenal.selected {
+            Color::WHITE
+        } else {
+            theme::HUD_DIM
+        };
+    }
+    for (name, mut node) in &mut names {
+        let want = if name.0 == arsenal.selected {
+            Display::Flex
+        } else {
+            Display::None
+        };
+        if node.display != want {
+            node.display = want;
+        }
+    }
+    // Team blocks follow the team colour mode.
+    for (block, mut fill) in &mut blocks {
+        fill.0 = settings.colour_mode.hud_fill(block.0 == score::BLUE);
+    }
+    for (mut visibility, children) in &mut status {
+        let empty = children
+            .iter()
+            .filter_map(|c| status_texts.get(c).ok())
+            .all(|t| t.0.is_empty());
+        let want = if empty {
+            Visibility::Hidden
+        } else {
+            Visibility::Inherited
+        };
+        if *visibility != want {
+            *visibility = want;
+        }
+    }
+    // Kill feed, newest first.
+    let lines: Vec<&score::FeedLine> = board.feed.iter().rev().map(|(l, _)| l).collect();
+    for (row, mut visibility) in &mut rows {
+        let want = if row.0 < lines.len() {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        };
+        if *visibility != want {
+            *visibility = want;
+        }
+    }
+    let side = |id: usize| {
+        let ally = id == PLAYER || !score::enemies(session.mode, PLAYER, id);
+        if ally {
+            settings.colour_mode.text(true)
+        } else if settings.colour_mode == crate::colours::ColourMode::Standard {
+            HUD_ENEMY
+        } else {
+            settings.colour_mode.text(false)
+        }
+    };
+    for (span, mut value, mut colour) in &mut spans {
+        let (text, tint) = match lines.get(span.row) {
+            None => (String::new(), HUD_TEXT),
+            Some(score::FeedLine::Note(note)) => {
+                if span.part == 0 {
+                    (note.clone(), HUD_TEXT)
+                } else {
+                    (String::new(), HUD_TEXT)
+                }
             }
+            Some(score::FeedLine::Kill {
+                killer,
+                victim,
+                weapon,
+                headshot,
+            }) => match span.part {
+                0 => (score::name(*killer), side(*killer)),
+                1 => (
+                    weapon.map_or(" > ".into(), |w| format!(" [{}] ", weapon_short(w))),
+                    theme::HUD_DIM,
+                ),
+                2 => (score::name(*victim), side(*victim)),
+                _ => (
+                    if *headshot {
+                        " HS".into()
+                    } else {
+                        String::new()
+                    },
+                    theme::GOLD,
+                ),
+            },
+        };
+        if value.0 != text {
+            value.0 = text;
+        }
+        if colour.0 != tint {
+            colour.0 = tint;
         }
     }
 }
 fn hud(
     root: &mut ChildSpawnerCommands,
-    _ui: &UiAssets,
+    ui: &UiAssets,
     crosshairs: &Crosshairs,
     settings: &Settings,
+    session: &Session,
 ) {
-    // Match bar, top centre: MAP / MODE / time, the score line under it,
-    // then notices and TAKING FIRE.
+    let shapes = &ui.hud;
+    // Match bar, top centre: MAP / MODE / time on a plate with slanted
+    // sides, the score line under it, then the status plate.
     root.spawn(Node {
         position_type: PositionType::Absolute,
         left: percent(0),
@@ -2180,47 +2487,133 @@ fn hud(
     })
     .with_children(|p| {
         p.spawn((
+            ImageNode {
+                image: shapes.plate.clone(),
+                color: plate_colour(0.82),
+                image_mode: NodeImageMode::Sliced(TextureSlicer {
+                    border: BorderRect::axes(PLATE_SLANT, 0.),
+                    center_scale_mode: SliceScaleMode::Stretch,
+                    sides_scale_mode: SliceScaleMode::Stretch,
+                    max_corner_scale: 1.,
+                }),
+                ..default()
+            },
+            // The image fills the node's content box, so the padding lives on
+            // the child below.
             Node {
-                padding: UiRect::axes(px(18), px(6)),
+                height: px(PLATE_H),
+                ..default()
+            },
+        ))
+        .with_children(|bar| {
+            bar.spawn(Node {
+                height: percent(100),
+                padding: UiRect::horizontal(px(18)),
                 flex_direction: FlexDirection::Row,
                 align_items: AlignItems::Center,
                 column_gap: px(14),
                 ..default()
-            },
-            plate(false),
-        ))
-        .with_children(|bar| {
-            bar.spawn((
-                Text::new(""),
-                theme::mono(13., 700),
-                TextColor(Color::srgb(0.73, 0.74, 0.79)),
-                Label(20),
-            ));
-            bar.spawn((
-                Text::new(""),
-                theme::mono(22., 800),
-                TextColor(theme::TEXT),
-                Label(21),
-            ));
+            })
+            .with_children(|bar| {
+                hud_label(bar, 13., 700, HUD_LABEL, 20);
+                hud_text(bar, "/", 13., 700, HUD_SEP);
+                hud_label(bar, 13., 700, HUD_LABEL, 26);
+                hud_text(bar, "/", 13., 700, HUD_SEP);
+                hud_label(bar, 22., 800, HUD_TEXT, 21);
+            });
         });
+        if session.mode.teams() {
+            // BLUE 12 | TO 30 | 09 RED
+            p.spawn(Node {
+                flex_direction: FlexDirection::Row,
+                align_items: AlignItems::Stretch,
+                ..default()
+            })
+            .with_children(|row| {
+                row.spawn((
+                    TeamBlock(score::BLUE),
+                    Node {
+                        padding: UiRect::axes(px(14), px(5)),
+                        align_items: AlignItems::Center,
+                        ..default()
+                    },
+                    BackgroundColor(theme::ONLINE),
+                ))
+                .with_children(|b| hud_label(b, 15., 800, theme::ONLINE_INK, 27));
+                row.spawn((
+                    Node {
+                        padding: UiRect::axes(px(12), px(5)),
+                        align_items: AlignItems::Center,
+                        ..default()
+                    },
+                    plate_at(0.8),
+                ))
+                .with_children(|b| hud_label(b, 12., 800, HUD_LABEL, 28));
+                row.spawn((
+                    TeamBlock(score::RED),
+                    Node {
+                        padding: UiRect::axes(px(14), px(5)),
+                        align_items: AlignItems::Center,
+                        ..default()
+                    },
+                    BackgroundColor(theme::DANGER),
+                ))
+                .with_children(|b| hud_label(b, 15., 800, Color::srgb(0.122, 0.024, 0.016), 29));
+            });
+        } else {
+            // YOU 07 / VIPER 06 / TO 20
+            p.spawn((
+                Node {
+                    padding: UiRect::axes(px(14), px(4)),
+                    flex_direction: FlexDirection::Row,
+                    column_gap: px(14),
+                    ..default()
+                },
+                plate_at(0.6),
+            ))
+            .with_children(|line| {
+                hud_label(line, 13., 700, HUD_TEXT, 27);
+                hud_text(line, "/", 13., 700, HUD_SEP);
+                hud_label(line, 13., 700, HUD_LABEL, 28);
+                hud_text(line, "/", 13., 700, HUD_SEP);
+                hud_label(line, 13., 700, HUD_LABEL, 29);
+            });
+        }
+        // Notices (HEADSHOT / ...) and objective state, when there is any.
         p.spawn((
+            StatusPlate,
             Node {
-                padding: UiRect::axes(px(14), px(4)),
+                padding: UiRect::axes(px(12), px(4)),
                 ..default()
             },
-            plate(true),
+            plate_at(0.6),
+            Visibility::Hidden,
         ))
-        .with_children(|p| label(p, "", 13., theme::TEXT, 4));
-        p.spawn(Node {
-            height: px(10),
-            ..default()
-        });
-        label(p, "", 17., theme::DANGER_TEXT, 6);
+        .with_children(|s| hud_label(s, 12., 700, HUD_LABEL, 4));
+    });
+    // TAKING FIRE, a third of the way down.
+    root.spawn(Node {
+        position_type: PositionType::Absolute,
+        left: percent(0),
+        top: percent(33.3),
+        width: percent(100),
+        justify_content: JustifyContent::Center,
+        ..default()
+    })
+    .with_children(|p| {
+        p.spawn((
+            Text::new(""),
+            theme::mono(14., 800),
+            TextColor(theme::DANGER_TEXT),
+            bevy::text::LetterSpacing::Px(1.7),
+            Label(6),
+        ));
     });
     kill_feed(root);
     chat_box(root);
-    score_overlay(root, _ui);
+    score_overlay(root, ui);
     // Crosshair.
+    let standard = settings.crosshair == STANDARD_CROSSHAIR;
     root.spawn(Node {
         position_type: PositionType::Absolute,
         left: percent(0),
@@ -2237,36 +2630,55 @@ fn hud(
             ImageNode::new(crosshairs.images[settings.crosshair].clone()),
             UiTransform::IDENTITY,
             Node {
-                width: px(48),
-                height: px(48),
+                width: px(if standard { 36. } else { 48. }),
+                height: px(if standard { 36. } else { 48. }),
                 ..default()
             },
         ));
     });
-    // HP bar, bottom left.
-    root.spawn((
-        Node {
-            position_type: PositionType::Absolute,
-            left: px(28),
-            bottom: px(28),
-            width: px(300),
-            height: px(26),
-            ..default()
-        },
-        plate(false),
-    ))
+    // HP bar, bottom left: 300 x 26, slanted right end; `72 / HP` inside.
+    root.spawn(Node {
+        position_type: PositionType::Absolute,
+        left: px(28),
+        bottom: px(28),
+        width: px(HP_W),
+        height: px(HP_H),
+        ..default()
+    })
     .with_children(|bar| {
         bar.spawn((
-            HpFill,
+            ImageNode {
+                image: shapes.hp.clone(),
+                color: plate_colour(0.82),
+                image_mode: NodeImageMode::Stretch,
+                ..default()
+            },
             Node {
                 position_type: PositionType::Absolute,
                 left: px(0),
                 top: px(0),
-                bottom: px(0),
-                width: percent(100),
+                width: px(HP_W),
+                height: px(HP_H),
                 ..default()
             },
-            BackgroundColor(theme::HEALTH),
+        ));
+        bar.spawn((
+            HpFill,
+            ImageNode {
+                image: shapes.hp.clone(),
+                color: theme::HEALTH,
+                image_mode: NodeImageMode::Stretch,
+                rect: Some(Rect::new(0., 0., HP_W * HP_SCALE, HP_H * HP_SCALE)),
+                ..default()
+            },
+            Node {
+                position_type: PositionType::Absolute,
+                left: px(0),
+                top: px(0),
+                width: px(HP_W),
+                height: px(HP_H),
+                ..default()
+            },
         ));
         bar.spawn(Node {
             position_type: PositionType::Absolute,
@@ -2281,11 +2693,14 @@ fn hud(
                 HpText,
                 Text::new(""),
                 theme::mono(13., 800),
-                TextColor(Color::srgb(0.024, 0.125, 0.063)),
-            ));
+                TextColor(HP_INK),
+                Label(22),
+            ))
+            .with_child((TextSpan::new(" / HP"), theme::mono(13., 700)));
         });
     });
-    // Weapon slots, bottom centre.
+    // Weapon slots, bottom centre: 30 px tabs; the active one is purple
+    // and shows its name.
     root.spawn(Node {
         position_type: PositionType::Absolute,
         left: percent(0),
@@ -2297,29 +2712,34 @@ fn hud(
     .with_children(|p| {
         p.spawn(Node {
             flex_direction: FlexDirection::Row,
+            align_items: AlignItems::End,
             column_gap: px(4),
             ..default()
         })
         .with_children(|row| {
-            for (i, weapon) in WEAPONS.iter().enumerate() {
+            for i in 0..WEAPONS.len() {
                 row.spawn((
                     WeaponSlot(i),
                     Node {
                         height: px(30),
-                        min_width: px(30),
-                        padding: UiRect::horizontal(px(8)),
+                        width: px(30),
                         align_items: AlignItems::Center,
                         justify_content: JustifyContent::Center,
                         column_gap: px(8),
                         ..default()
                     },
-                    plate(false),
+                    plate(true),
                 ))
                 .with_children(|s| {
-                    text(s, &format!("{}", i + 1), 12., theme::TEXT);
+                    s.spawn((
+                        WeaponSlotKey(i),
+                        Text::new(format!("{}", i + 1)),
+                        theme::mono(12., 700),
+                        TextColor(theme::HUD_DIM),
+                    ));
                     s.spawn((
                         WeaponSlotName(i),
-                        Text::new(weapon.name),
+                        Text::new(weapon_short(i)),
                         theme::mono(12., 700),
                         TextColor(Color::WHITE),
                         Node {
@@ -2349,7 +2769,7 @@ fn hud(
             },
             plate(true),
         ))
-        .with_children(|p| label(p, "", 12., Color::srgb(0.73, 0.74, 0.79), 23));
+        .with_children(|p| hud_label(p, 12., 700, HUD_LABEL, 23));
         p.spawn((
             Node {
                 padding: UiRect::new(px(8), px(8), px(2), px(4)),
@@ -2361,22 +2781,12 @@ fn hud(
             plate(false),
         ))
         .with_children(|p| {
-            p.spawn((
-                Text::new(""),
-                theme::mono(40., 800),
-                TextColor(theme::TEXT),
-                Label(24),
-            ));
-            p.spawn((
-                Text::new(""),
-                theme::mono(16., 700),
-                TextColor(theme::HUD_DIM),
-                Label(25),
-            ));
+            hud_label(p, 40., 800, HUD_TEXT, 24);
+            hud_label(p, 16., 700, theme::HUD_DIM, 25);
         });
     });
 }
-pub fn setup(mut commands: Commands, assets: Res<AssetServer>) {
+pub fn setup(mut commands: Commands, assets: Res<AssetServer>, mut images: ResMut<Assets<Image>>) {
     commands.insert_resource(UiState(Screen::Results));
     commands.insert_resource(UiAssets {
         panel: assets.load("ui/adventure/panel.png"),
@@ -2391,6 +2801,7 @@ pub fn setup(mut commands: Commands, assets: Res<AssetServer>) {
         bar_fill: assets.load("ui/adventure/bar_fill.png"),
         banner: assets.load("ui/banner.png"),
         display_font: assets.load("fonts/Montserrat.ttf"),
+        hud: hud_shapes(&mut images),
         hexagon: assets.load("ui/adventure/hexagon.png"),
         player_preview: assets.load("ui/sentinel-preview.png"),
         map_sector05: assets.load("ui/maps/sector05.png"),
@@ -2432,6 +2843,7 @@ pub fn refresh(
     arsenal: Res<Arsenal>,
     career: Res<Career>,
     progress: Res<BuildProgress>,
+    player: Single<&Player>,
     crosshairs: Res<Crosshairs>,
     ui: Res<UiAssets>,
     mouse: Res<ButtonInput<MouseButton>>,
@@ -2462,7 +2874,7 @@ pub fn refresh(
     if state.0 == screen && (screen != Screen::Menu || *failed == net.failed) {
         for (tag, mut text) in &mut labels {
             let value = match tag.0 {
-                20 => format!("{}  /  {}  /", session.map.name(), mode_short(session.mode)),
+                20 => session.map.name().to_string(),
                 21 => format!(
                     "{:02}:{:02}",
                     session.remaining as u32 / 60,
@@ -2493,49 +2905,48 @@ pub fn refresh(
                 4 => {
                     if session.notice_time > 0. {
                         session.notice.clone()
+                    } else if session.mode == Mode::GunGame {
+                        let kills = board.kills[PLAYER].min(u16::MAX as u32) as u16;
+                        let step = (kills / fiveplay_net::GUN_STEP) as usize;
+                        let ladder = fiveplay_net::GUN_LADDER.len();
+                        let next = match fiveplay_net::GUN_LADDER.get(step + 1) {
+                            Some(&w) => weapon_short(w as usize),
+                            None => "WIN",
+                        };
+                        format!(
+                            "WEAPON {} OF {ladder}  /  NEXT: {next}",
+                            (step + 1).min(ladder)
+                        )
                     } else {
-                        match session.mode {
-                            Mode::CaptureTheFlag | Mode::KingOfTheHill | Mode::KillConfirmed => {
-                                objective.hud_line(&session).unwrap_or_default()
-                            }
-                            Mode::GunGame => {
-                                let kills = board.kills[PLAYER].min(u16::MAX as u32) as u16;
-                                let step = (kills / fiveplay_net::GUN_STEP) as usize;
-                                let ladder = fiveplay_net::GUN_LADDER.len();
-                                let leader = board.leader();
-                                let next = match fiveplay_net::GUN_LADDER.get(step + 1) {
-                                    Some(&w) => WEAPONS[w as usize].name,
-                                    None => "WIN",
-                                };
-                                format!(
-                                    "WEAPON {} OF {ladder}  /  NEXT: {next}     LEADER {} {:02} / {}",
-                                    (step + 1).min(ladder),
-                                    score::name(leader),
-                                    board.kills[leader],
-                                    score::GUN_GAME_LIMIT
-                                )
-                            }
-                            Mode::TeamDeathmatch => format!(
-                                "BLUE {:02}   |   TO {}   |   {:02} RED",
-                                session.blue,
-                                score::TDM_LIMIT,
-                                session.red
-                            ),
-                            Mode::FreeForAll => {
-                                // You against the best other player.
-                                let rival = board
-                                    .standings()
-                                    .into_iter()
-                                    .find(|&id| id != PLAYER)
-                                    .unwrap_or(PLAYER);
-                                format!(
-                                    "YOU {:02}   /   {} {:02}   /   TO {}",
-                                    board.kills[PLAYER],
-                                    score::name(rival),
-                                    board.kills[rival],
-                                    score::FFA_LIMIT
-                                )
-                            }
+                        objective.hud_status(&session).unwrap_or_default()
+                    }
+                }
+                26 => mode_short(session.mode).to_string(),
+                22 => format!("{:.0}", player.health.clamp(0., 100.).ceil()),
+                27 | 28 | 29 => {
+                    let part = tag.0 - 27;
+                    if session.mode.teams() {
+                        match part {
+                            0 => format!("BLUE {:02}", session.blue),
+                            1 => format!("TO {}", team_limit(session.mode)),
+                            _ => format!("{:02} RED", session.red),
+                        }
+                    } else {
+                        // You against the best other player.
+                        let rival = board
+                            .standings()
+                            .into_iter()
+                            .find(|&id| id != PLAYER)
+                            .unwrap_or(PLAYER);
+                        let limit = if session.mode == Mode::GunGame {
+                            score::GUN_GAME_LIMIT
+                        } else {
+                            score::FFA_LIMIT
+                        };
+                        match part {
+                            0 => format!("YOU {:02}", board.kills[PLAYER]),
+                            1 => format!("{} {:02}", score::name(rival), board.kills[rival]),
+                            _ => format!("TO {limit}"),
                         }
                     }
                 }
@@ -2555,11 +2966,11 @@ pub fn refresh(
                 6 => {
                     if session.damage > 0. {
                         format!(
-                            "TAKING FIRE   {}",
+                            "TAKING FIRE {}",
                             if session.damage_angle.sin() > 0. {
-                                ">>>"
+                                "→"
                             } else {
-                                "<<<"
+                                "←"
                             }
                         )
                     } else {
@@ -2673,7 +3084,7 @@ pub fn refresh(
         ))
         .with_children(|root| {
             if playing {
-                hud(root, &ui, &crosshairs, &settings);
+                hud(root, &ui, &crosshairs, &settings, &session);
             } else if dead {
                 death_hud(root, &ui, &screen_title(screen, &session, &board));
             } else {
@@ -3009,10 +3420,8 @@ fn spawn_fps(commands: &mut Commands) {
                 position_type: PositionType::Absolute,
                 top: px(8),
                 right: px(10),
-                padding: UiRect::axes(px(8), px(2)),
                 ..default()
             },
-            BackgroundColor(theme::hud_plate_light()),
             // Above menus, the HUD and nameplates.
             GlobalZIndex(50),
             Visibility::Hidden,

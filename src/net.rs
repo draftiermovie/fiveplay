@@ -1058,12 +1058,13 @@ pub fn update(
                 headshot,
             } => {
                 let name = |id: u8| net.local_id(id).map_or("?".into(), score::name);
-                let mark = if headshot { score::HEADSHOT_MARK } else { "" };
-                let line = if killer == proto::NONE {
-                    format!("{}  FELL", name(victim))
-                } else {
-                    format!("{}  >  {}{mark}", name(killer), name(victim))
-                };
+                // The killer's weapon, from the latest snapshot.
+                let weapon = net
+                    .latest
+                    .as_ref()
+                    .and_then(|s| s.players.iter().find(|p| p.id == killer))
+                    .map(|p| p.weapon as usize)
+                    .filter(|&w| w < crate::weapons::WEAPONS.len());
                 if killer == net.my_id && victim != net.my_id {
                     crate::feedback::kill_sound(&mut commands, &settings);
                     session.notice = format!(
@@ -1073,7 +1074,12 @@ pub fn update(
                     );
                     session.notice_time = 2.5;
                 }
-                board.announce(line);
+                match (net.local_id(killer), net.local_id(victim)) {
+                    (Some(k), Some(v)) if killer != proto::NONE => {
+                        board.kill_line(k, v, weapon, headshot)
+                    }
+                    _ => board.announce(format!("{}  FELL", name(victim))),
+                }
             }
             ServerMsg::Pickup { player: who, index } => {
                 let index = index as usize;

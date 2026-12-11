@@ -40,12 +40,9 @@ pub const SELECTED: Color = hex(0x1A1426);
 pub const DISABLED_TEXT: Color = hex(0x5B6070);
 pub const TRACK: Color = hex(0x1E212B);
 
-/// HUD backgrounds (82%, lighter plates 70%).
+/// HUD backgrounds (82%).
 pub fn hud_plate() -> Color {
     hex(0x08090D).with_alpha(0.82)
-}
-pub fn hud_plate_light() -> Color {
-    hex(0x08090D).with_alpha(0.7)
 }
 
 const MONO: &[u8] = include_bytes!("../assets/fonts/JetBrainsMono.ttf");

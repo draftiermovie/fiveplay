@@ -113,22 +113,17 @@ impl Objective {
             FlagState::Carried(id) => format!("TAKEN BY {}", score::name(id)),
         }
     }
-    /// The HUD's top-centre line for objective modes.
-    pub fn hud_line(&self, session: &Session) -> Option<String> {
+    /// The objective's state under the HUD's team score (flags, the hill,
+    /// tags on the field).
+    pub fn hud_status(&self, session: &Session) -> Option<String> {
         match session.mode {
             Mode::CaptureTheFlag => Some(format!(
-                "BLUE {}  /  RED {}  /  FIRST TO {}     YOUR FLAG: {}     ENEMY FLAG: {}",
-                session.blue,
-                session.red,
-                CTF_LIMIT,
+                "YOUR FLAG: {}  /  ENEMY FLAG: {}",
                 self.status(BLUE),
                 self.status(RED)
             )),
             Mode::KingOfTheHill => Some(format!(
-                "BLUE {}  /  RED {}  /  FIRST TO {}     HILL: {}",
-                session.blue,
-                session.red,
-                KOTH_LIMIT,
+                "HILL: {}",
                 match (self.contested, self.hill_owner) {
                     (true, _) => "CONTESTED",
                     (false, Some(t)) => team_name(t),
@@ -136,10 +131,7 @@ impl Objective {
                 }
             )),
             Mode::KillConfirmed => Some(format!(
-                "BLUE {}  /  RED {}  /  FIRST TO {}     COLLECT TAGS TO SCORE  ({} ON THE FIELD)",
-                session.blue,
-                session.red,
-                KC_LIMIT,
+                "COLLECT TAGS TO SCORE  /  {} ON THE FIELD",
                 self.tags.len()
             )),
             _ => None,

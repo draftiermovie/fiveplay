@@ -413,6 +413,7 @@ pub fn update(
                         killed = true;
                         bot.respawn = 3.;
                         board.record(&mut session, &mut career, PLAYER, bot.id(), head);
+                        board.set_last_weapon(index);
                         session.notice = format!(
                             "{}  /  SENTINEL {:02}",
                             if head { "HEADSHOT" } else { "ELIMINATED" },

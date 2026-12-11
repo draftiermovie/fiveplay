@@ -1,0 +1,32 @@
+# Arch Linux package for FivePlay, built from the official release's .deb
+# (the same binary as the AppImage; every asset is inside it).
+#
+#   makepkg -si            # in this folder: download, check and install
+#
+# CI builds fiveplay-<version>-1-x86_64.pkg.tar.zst for each release with
+# this file; it can also be published on the AUR as fiveplay-bin.
+pkgname=fiveplay-bin
+pkgver=0.13.0
+pkgrel=1
+pkgdesc="Fast arena shooter against bots or other players online"
+arch=('x86_64' 'aarch64')
+url="https://github.com/draftiermovie/fiveplay"
+license=('custom')
+provides=('fiveplay')
+conflicts=('fiveplay')
+depends=('glibc' 'gcc-libs' 'alsa-lib' 'systemd-libs' 'libxkbcommon' 'wayland'
+         'libx11' 'libxcursor' 'libxrandr' 'libxi' 'vulkan-icd-loader')
+optdepends=('vulkan-driver: graphics acceleration (mesa or your GPU vendor)')
+_release="https://github.com/draftiermovie/fiveplay/releases/download/V${pkgver%.0}"
+source_x86_64=("${_release}/fiveplay_${pkgver}-1_amd64.deb")
+source_aarch64=("${_release}/fiveplay_${pkgver}-1_arm64.deb")
+# The release publishes each file's SHA-256; SKIP keeps this file valid for
+# every version (set the sums when publishing on the AUR).
+sha256sums_x86_64=('SKIP')
+sha256sums_aarch64=('SKIP')
+options=('!strip' '!debug')
+
+package() {
+  bsdtar -xf data.tar.* -C "$pkgdir"
+  chmod 755 "$pkgdir/usr" "$pkgdir/usr/bin" "$pkgdir/usr/share"
+}

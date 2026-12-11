@@ -44,10 +44,8 @@ fn spawn_number(commands: &mut Commands, at: Vec3, damage: f32, head: bool) {
     commands.spawn((
         DamageNumber { at, age: 0., head },
         Text::new(format!("{:.0}", damage.max(1.))),
-        TextFont {
-            font_size: if head { 24. } else { 19. }.into(),
-            ..default()
-        },
+        // 20 px extra bold (FivePlay UI v0.13 HUD).
+        crate::theme::mono(20., 800),
         TextColor(if head { GOLD } else { Color::WHITE }),
         TextShadow {
             offset: Vec2::splat(1.5),

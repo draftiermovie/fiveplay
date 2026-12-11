@@ -8,8 +8,19 @@ pub const PLAYER: usize = 0;
 pub const COMBATANTS: usize = 7;
 /// Kills needed to win Free For All.
 pub const FFA_LIMIT: u32 = 20;
-/// Ends a kill-feed line for a headshot (the HUD shows it as a gold HS).
-pub const HEADSHOT_MARK: &str = "  [HS]";
+/// One kill-feed line: a kill (drawn as `KILLER [WEAPON] VICTIM`, gold
+/// `HS` for headshots) or a plain line (flag events, falls).
+#[derive(Clone, Debug, PartialEq)]
+pub enum FeedLine {
+    Kill {
+        killer: usize,
+        victim: usize,
+        /// Index into `weapons::WEAPONS`, when known.
+        weapon: Option<usize>,
+        headshot: bool,
+    },
+    Note(String),
+}
 /// Team kills needed to win Team Deathmatch.
 pub const TDM_LIMIT: u32 = 30;
 /// Kills needed to get through the whole Gun Game ladder.
@@ -26,7 +37,7 @@ pub struct Scoreboard {
     pub kills: [u32; COMBATANTS],
     pub deaths: [u32; COMBATANTS],
     /// Newest last: (text, seconds left).
-    pub feed: Vec<(String, f32)>,
+    pub feed: Vec<(FeedLine, f32)>,
     /// Who killed the player most recently.
     pub killed_by: Option<usize>,
 }
@@ -129,11 +140,31 @@ impl Scoreboard {
             career.deaths += 1;
             self.killed_by = Some(killer);
         }
-        let mark = if headshot { HEADSHOT_MARK } else { "" };
-        self.feed.push((
-            format!("{}  >  {}{mark}", name(killer), name(victim)),
-            FEED_TIME,
-        ));
+        self.kill_line(killer, victim, None, headshot);
+    }
+    /// Adds a kill to the feed (online kills come from the server).
+    pub fn kill_line(
+        &mut self,
+        killer: usize,
+        victim: usize,
+        weapon: Option<usize>,
+        headshot: bool,
+    ) {
+        self.push_line(FeedLine::Kill {
+            killer,
+            victim,
+            weapon,
+            headshot,
+        });
+    }
+    /// Names the weapon of the kill just recorded.
+    pub fn set_last_weapon(&mut self, index: usize) {
+        if let Some((FeedLine::Kill { weapon, .. }, _)) = self.feed.last_mut() {
+            *weapon = Some(index);
+        }
+    }
+    fn push_line(&mut self, line: FeedLine) {
+        self.feed.push((line, FEED_TIME));
         if self.feed.len() > 4 {
             self.feed.remove(0);
         }
@@ -141,10 +172,7 @@ impl Scoreboard {
     /// Adds a non-kill line (flag events) to the kill feed.
     pub fn announce(&mut self, text: String) {
         debug!("{text}");
-        self.feed.push((text, FEED_TIME));
-        if self.feed.len() > 4 {
-            self.feed.remove(0);
-        }
+        self.push_line(FeedLine::Note(text));
     }
     pub fn tick(&mut self, dt: f32) {
         for entry in &mut self.feed {

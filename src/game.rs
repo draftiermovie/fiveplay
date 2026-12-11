@@ -183,7 +183,7 @@ impl Default for Settings {
             fov: 90.,
             volume: 0.4,
             shadows: true,
-            crosshair: 1,
+            crosshair: crate::ui::STANDARD_CROSSHAIR,
             show_fps: true,
             fullscreen: false,
             bindings: default(),

@@ -53,6 +53,17 @@ impl ColourMode {
             (ColourMode::BlueYellow, false) => (0.88, 0.12, 0.36),
         }
     }
+    /// Team score block fills on the HUD (your team `ally`).
+    pub fn hud_fill(self, ally: bool) -> Color {
+        match (self, ally) {
+            (ColourMode::Standard, true) => crate::theme::ONLINE,
+            (ColourMode::Standard, false) => crate::theme::DANGER,
+            (ColourMode::RedGreen, true) => Color::srgb(0.05, 0.55, 1.),
+            (ColourMode::RedGreen, false) => Color::srgb(1., 0.62, 0.1),
+            (ColourMode::BlueYellow, true) => Color::srgb(0., 0.74, 0.68),
+            (ColourMode::BlueYellow, false) => Color::srgb(0.9, 0.16, 0.4),
+        }
+    }
     /// The lighter tint for text and the minimap.
     pub fn text(self, ally: bool) -> Color {
         match (self, ally) {

@@ -726,6 +726,8 @@ pub fn bots(
             session.damage_angle = from.x.atan2(from.z) - player.0.yaw;
             if player.0.health <= 0. {
                 board.record(&mut session, &mut career, shot.attacker, PLAYER, false);
+                // Bots carry the assault rifle.
+                board.set_last_weapon(0);
                 spectate.begin(shot.attacker);
                 session.screen = Screen::Dead;
             }
@@ -741,6 +743,7 @@ pub fn bots(
             if bot.health <= 0. {
                 bot.respawn = 3.;
                 board.record(&mut session, &mut career, shot.attacker, shot.victim, false);
+                board.set_last_weapon(0);
             }
         }
     }

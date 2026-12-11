@@ -57,6 +57,7 @@ cat <<'EOF'
 | Windows, want a single file to run from anywhere | `FivePlay.exe` |
 | macOS (Apple silicon or Intel) | `FivePlay-macOS.dmg`, then right-click > Open the first time |
 | Linux, any distribution | `FivePlay-x86_64.AppImage` (make it executable); on ARM: `FivePlay-aarch64.AppImage` |
+| Arch Linux (and Manjaro, EndeavourOS) | `fiveplay-bin-*-x86_64.pkg.tar.zst`, then `sudo pacman -U` it; ARM: the `aarch64` AppImage, or `makepkg -si` with `packaging/arch/PKGBUILD` |
 | Debian, Ubuntu and derivatives | `fiveplay_*_amd64.deb`; on ARM: `fiveplay_*_arm64.deb` |
 | Running a server | Nothing: Docker servers (`docker-compose.yml`, Dokploy) download `fiveplay-server-*` and update themselves |
 | Chromebook (Linux turned on in Settings > About ChromeOS > Developers) | the `.deb`: `amd64` for Intel/AMD, `arm64` for ARM (MediaTek, Snapdragon); open it from Files > Install with Linux |

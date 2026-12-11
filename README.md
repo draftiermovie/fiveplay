@@ -75,6 +75,10 @@ The script installs the system libraries Bevy needs (apt, dnf, pacman or zypper;
 
 Each release publishes it to GitHub Pages (the repository's **Settings > Pages > Source** must be **GitHub Actions**). To build it yourself: `rustup target add wasm32-unknown-unknown`, `cargo install wasm-bindgen-cli --version <the wasm-bindgen version in Cargo.lock> --locked`, then `bash tools/build-web.sh` and serve `dist/web` with any web server, e.g. `python3 -m http.server -d dist/web 8000`.
 
+### Arch Linux
+
+Download `fiveplay-bin-<version>-1-x86_64.pkg.tar.zst` from the [latest release](https://github.com/draftiermovie/fiveplay/releases/latest) and install it with `sudo pacman -U fiveplay-bin-*.pkg.tar.zst`; FivePlay then appears in the application menu and runs as `fiveplay`. It needs a Vulkan driver (`vulkan-radeon`, `vulkan-intel`, `nvidia-utils`, or Mesa's `vulkan-swrast` without a GPU). On ARM (Arch Linux ARM), or to build the package yourself, run `makepkg -si` in `packaging/arch/` (it uses the release's `.deb` for x86_64 or aarch64); the same `PKGBUILD` can be published on the AUR as `fiveplay-bin`. The AppImage also runs on Arch.
+
 ### Chromebook
 
 The easiest way is the [browser version](https://draftiermovie.github.io/fiveplay/) above, which works on any Chromebook. The full game, with online play, runs through ChromeOS's Linux development environment (school and work Chromebooks often have it turned off by the administrator; then use the browser version):

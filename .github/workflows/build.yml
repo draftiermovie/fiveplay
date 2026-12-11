@@ -6,6 +6,7 @@
 #   Linux:   FivePlay-x86_64.AppImage and an amd64 .deb, and the same for
 #            arm64 (FivePlay-aarch64.AppImage, ARM Chromebooks)
 #   macOS:   FivePlay-macOS.dmg (universal: Apple silicon and Intel)
+#   Arch:    fiveplay-bin-<version>-1-x86_64.pkg.tar.zst (pacman -U)
 #   Browser: published to GitHub Pages (offline play against bots)
 #   Server:  fiveplay-server-x86_64 / -aarch64 (static Linux binaries that
 #            Docker servers download to keep themselves up to date)
@@ -279,11 +280,51 @@ jobs:
           path: dist/FivePlay-macOS.dmg
           if-no-files-found: error
 
+  # Arch Linux package from the x86_64 .deb (packaging/arch/PKGBUILD),
+  # built and test-installed in an Arch container.
+  arch:
+    name: Arch Linux (.pkg.tar.zst)
+    needs: linux
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: FivePlay-linux-x86_64
+          path: dist
+      - name: Package
+        run: |
+          pacman -Syu --noconfirm
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)
+          useradd -m builder
+          mkdir -p /build
+          cp packaging/arch/PKGBUILD /build/
+          sed -i "s/^pkgver=.*/pkgver=$version/" /build/PKGBUILD
+          # makepkg uses a source file already in the folder instead of
+          # downloading it (the release does not exist yet).
+          cp "dist/fiveplay_${version}-1_amd64.deb" /build/
+          chown -R builder /build
+          su builder -c "cd /build && makepkg --nodeps --noconfirm"
+          # Install it like a player would and check every library resolves.
+          pacman -U --noconfirm /build/fiveplay-bin-*.pkg.tar.zst
+          test -x /usr/bin/fiveplay
+          test -f /usr/share/applications/fiveplay.desktop
+          if ldd /usr/bin/fiveplay | grep "not found"; then exit 1; fi
+          mkdir -p out
+          cp /build/fiveplay-bin-*.pkg.tar.zst out/
+          ls -l out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FivePlay-arch
+          path: out/*.pkg.tar.zst
+          if-no-files-found: error
+
   release:
     name: GitHub Release
     if: startsWith(github.ref, 'refs/tags/') || inputs.release_tag != ''
     # Never publish a release whose tests fail.
-    needs: [test, windows, linux, macos, web]
+    needs: [test, windows, linux, macos, web, arch]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -297,7 +338,7 @@ jobs:
           path: dist
           merge-multiple: true
           # The browser version goes to GitHub Pages, not the release.
-          pattern: FivePlay-{windows,macos,linux-*}
+          pattern: FivePlay-{windows,macos,linux-*,arch}
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
