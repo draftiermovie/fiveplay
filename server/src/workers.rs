@@ -81,6 +81,7 @@ mod tests {
                             killer: i as u8,
                             victim: 0,
                             headshot: false,
+                            weapon: fiveplay_net::NONE,
                         },
                     )
                 })

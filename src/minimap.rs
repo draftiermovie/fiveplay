@@ -209,6 +209,9 @@ pub fn update(
 /// Nothing solid between the eye and the target (the target's own body
 /// may stop the ray just short of it).
 fn in_sight(spatial: &SpatialQuery, from: Vec3, to: Vec3) -> bool {
+    if crate::grenades::smoke_hides(from, to) {
+        return false;
+    }
     let offset = to - from;
     let distance = offset.length();
     let Ok(dir) = Dir3::new(offset) else {

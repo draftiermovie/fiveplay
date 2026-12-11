@@ -11,7 +11,7 @@
 //! (alive, enemies, range, fire rate) before applying damage.
 
 pub const MAGIC: [u8; 2] = *b"FP";
-pub const VERSION: u8 = 7;
+pub const VERSION: u8 = 8;
 pub const DEFAULT_PORT: u16 = 7777;
 /// Players per server. The client shows remote players with its six bot
 /// avatars, so this is one local player plus six others at most.
@@ -294,6 +294,7 @@ pub fn clean_chat(text: &str) -> Option<String> {
 pub type V3 = [f32; 3];
 
 pub mod arena;
+pub mod grenade;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ClientMsg {
@@ -342,6 +343,13 @@ pub enum ClientMsg {
     /// Walked into supply box `index`; the server decides who gets it.
     Pickup {
         index: u8,
+    },
+    /// Throw a grenade (`grenade::KIND_*`) where this player looks; the
+    /// server launches it from where it has the player.
+    Throw {
+        kind: u8,
+        yaw: f32,
+        pitch: f32,
     },
     /// The server browser asks what is playing (no join needed); `nonce`
     /// comes back in the reply.
@@ -394,6 +402,9 @@ pub enum ServerMsg {
         killer: u8,
         victim: u8,
         headshot: bool,
+        /// The killing weapon (a gun index, `grenade::WEAPON_FRAG`), or
+        /// `NONE`.
+        weapon: u8,
     },
     /// A chat message, relayed to everyone (the sender included).
     Chat {
@@ -411,6 +422,19 @@ pub enum ServerMsg {
     Pickup {
         player: u8,
         index: u8,
+    },
+    /// A grenade left `player`'s hand: clients fly it with the same
+    /// `grenade` simulation to draw it.
+    Throw {
+        player: u8,
+        kind: u8,
+        pos: V3,
+        vel: V3,
+    },
+    /// A frag went off, or a smoke cloud started, at `pos`.
+    Blast {
+        kind: u8,
+        pos: V3,
     },
     /// Reply to a server-browser query.
     Info(ServerInfo),
@@ -667,6 +691,13 @@ impl ClientMsg {
                 w.u8(*index);
                 w
             }
+            ClientMsg::Throw { kind, yaw, pitch } => {
+                let mut w = Writer::new(13);
+                w.u8(*kind);
+                w.f32(*yaw);
+                w.f32(*pitch);
+                w
+            }
         };
         w.0
     }
@@ -706,6 +737,11 @@ impl ClientMsg {
             8 => ClientMsg::Chat { text: r.str()? },
             9 => ClientMsg::Vote { option: r.u8()? },
             10 => ClientMsg::Pickup { index: r.u8()? },
+            13 => ClientMsg::Throw {
+                kind: r.u8()?,
+                yaw: r.f32()?,
+                pitch: r.f32()?,
+            },
             _ => return None,
         })
     }
@@ -785,11 +821,13 @@ impl ServerMsg {
                 killer,
                 victim,
                 headshot,
+                weapon,
             } => {
                 let mut w = Writer::new(5);
                 w.u8(*killer);
                 w.u8(*victim);
                 w.u8(*headshot as u8);
+                w.u8(*weapon);
                 w
             }
             ServerMsg::Chat { from, text } => {
@@ -830,6 +868,25 @@ impl ServerMsg {
                 let mut w = Writer::new(7);
                 w.u8(*player);
                 w.u8(*index);
+                w
+            }
+            ServerMsg::Throw {
+                player,
+                kind,
+                pos,
+                vel,
+            } => {
+                let mut w = Writer::new(11);
+                w.u8(*player);
+                w.u8(*kind);
+                w.v3(*pos);
+                w.v3(*vel);
+                w
+            }
+            ServerMsg::Blast { kind, pos } => {
+                let mut w = Writer::new(12);
+                w.u8(*kind);
+                w.v3(*pos);
                 w
             }
         };
@@ -909,6 +966,7 @@ impl ServerMsg {
                 killer: r.u8()?,
                 victim: r.u8()?,
                 headshot: r.u8()? != 0,
+                weapon: r.u8()?,
             },
             6 => ServerMsg::Chat {
                 from: r.u8()?,
@@ -933,6 +991,16 @@ impl ServerMsg {
             7 => ServerMsg::Pickup {
                 player: r.u8()?,
                 index: r.u8()?,
+            },
+            11 => ServerMsg::Throw {
+                player: r.u8()?,
+                kind: r.u8()?,
+                pos: r.v3()?,
+                vel: r.v3()?,
+            },
+            12 => ServerMsg::Blast {
+                kind: r.u8()?,
+                pos: r.v3()?,
             },
             _ => return None,
         })
@@ -980,6 +1048,11 @@ mod tests {
             },
             ClientMsg::Vote { option: 2 },
             ClientMsg::Pickup { index: 5 },
+            ClientMsg::Throw {
+                kind: grenade::KIND_SMOKE,
+                yaw: 0.5,
+                pitch: -0.2,
+            },
         ]
     }
     #[test]
@@ -1056,6 +1129,17 @@ mod tests {
                 killer: 1,
                 victim: 0,
                 headshot: true,
+                weapon: 2,
+            },
+            ServerMsg::Throw {
+                player: 1,
+                kind: grenade::KIND_FRAG,
+                pos: [1., 1.5, 2.],
+                vel: [0., 4., -14.],
+            },
+            ServerMsg::Blast {
+                kind: grenade::KIND_SMOKE,
+                pos: [3., 0.1, -6.],
             },
             ServerMsg::Chat {
                 from: 2,
@@ -1116,8 +1200,9 @@ mod tests {
     /// written without bumping `VERSION` would let them connect and then
     /// misread each other. When this fails: if the change is wanted, bump
     /// `VERSION` and add a line for it (old lines stay as a record).
-    const RELEASED: &[(u8, u64)] = &[(7, FINGERPRINT_V7)];
+    const RELEASED: &[(u8, u64)] = &[(7, FINGERPRINT_V7), (8, FINGERPRINT_V8)];
     const FINGERPRINT_V7: u64 = 0x632b_21b8_24ad_374d;
+    const FINGERPRINT_V8: u64 = 0x81cc_c31f_c67a_d3eb;
     #[test]
     fn the_wire_layout_matches_the_protocol_version() {
         let now = fingerprint();

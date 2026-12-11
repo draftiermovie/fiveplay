@@ -119,6 +119,10 @@ pub struct Player {
     /// Where this player was on each recent tick (newest last), so hits can
     /// be checked against what the shooter saw.
     pub history: std::collections::VecDeque<(u32, V3)>,
+    /// Grenades left this life (frag, smoke) and seconds until the next
+    /// throw is allowed.
+    pub grenades: [u8; 2],
+    pub throw_cooldown: f32,
 }
 
 /// How far back hits are checked (ticks: half a second).
@@ -153,6 +157,13 @@ pub struct Game {
     pub outbox: Vec<(SocketAddr, ServerMsg)>,
     /// Human-readable log lines.
     pub log: Vec<String>,
+    /// Grenades in flight, smoke clouds (centre, seconds left) and the map
+    /// cover they bounce off.
+    pub grenades: Vec<grenade::Grenade>,
+    pub smokes: Vec<(V3, f32)>,
+    cover: Option<(u8, Vec<(V3, V3)>)>,
+    /// The weapon of the damage being applied, for the kill message.
+    kill_weapon: u8,
 }
 
 fn distance(a: V3, b: V3) -> f32 {
@@ -183,6 +194,10 @@ impl Game {
             supplies: [0.; SUPPLY_COUNT],
             objective: Default::default(),
             nav: None,
+            grenades: Vec::new(),
+            smokes: Vec::new(),
+            cover: None,
+            kill_weapon: NONE,
             seed: 0x9e37_79b9_7f4a_7c15,
             outbox: Vec::new(),
             log: Vec::new(),
@@ -307,6 +322,7 @@ impl Game {
             ClientMsg::Chat { text } => self.chat(id, &text),
             ClientMsg::Vote { option } => self.vote(id, option),
             ClientMsg::Pickup { index } => self.pickup(id, index as usize),
+            ClientMsg::Throw { kind, yaw, pitch } => self.throw(id, kind, yaw, pitch),
         }
     }
 
@@ -516,6 +532,8 @@ impl Game {
             token: 0,
             held_since: None,
             history: Default::default(),
+            grenades: [0; 2],
+            throw_cooldown: 0.,
         });
     }
     pub(crate) fn smallest_team(&self) -> u8 {
@@ -571,6 +589,8 @@ impl Game {
         p.alive = true;
         p.health = 100.;
         p.history.clear();
+        p.grenades = grenade::CARRY;
+        p.throw_cooldown = 0.;
         p.life = p.life.wrapping_add(1);
         p.attacker = NONE;
         p.hurt_time = 99.;
@@ -654,7 +674,9 @@ impl Game {
         }
         a.ammo[weapon as usize] -= 1.;
         let damage = rule.damage * zone_multiplier(zone);
+        self.kill_weapon = weapon;
         self.damage(victim, attacker, damage, zone == ZONE_HEAD);
+        self.kill_weapon = NONE;
     }
     /// `attacker` hurts `victim` (a validated hit or a bot's shot).
     pub(crate) fn damage(&mut self, victim: usize, attacker: usize, amount: f32, headshot: bool) {
@@ -690,14 +712,156 @@ impl Game {
             self.objective_kill(victim);
         }
         self.log.push(line);
+        // The weapon: a validated hit's or a grenade's, else what the
+        // killer holds (bots).
+        let weapon = match (self.kill_weapon, killer) {
+            (NONE, Some(k)) => self.players[k].as_ref().map_or(NONE, |p| p.weapon),
+            (w, _) => w,
+        };
         self.broadcast(
             ServerMsg::Kill {
                 killer: killer.map_or(NONE, |k| k as u8),
                 victim: victim as u8,
                 headshot,
+                weapon,
             },
             None,
         );
+    }
+
+    /// The current map's cover boxes (what grenades bounce off).
+    fn cover_boxes(&mut self) -> Vec<(V3, V3)> {
+        let map = self.current().0;
+        if self.cover.as_ref().is_none_or(|(m, _)| *m != map) {
+            self.cover = Some((map, arena::spawn_cover(map)));
+        }
+        self.cover.as_ref().map(|c| c.1.clone()).unwrap_or_default()
+    }
+    /// Smoke cloud centres now.
+    pub(crate) fn smoke_centres(&self) -> Vec<V3> {
+        self.smokes.iter().map(|s| s.0).collect()
+    }
+    /// A player throws a grenade where they look (validated: alive, one
+    /// left, not too soon after the last).
+    pub(crate) fn throw(&mut self, id: usize, kind: u8, yaw: f32, pitch: f32) {
+        if self.phase != PHASE_PLAYING
+            || kind > grenade::KIND_SMOKE
+            || !yaw.is_finite()
+            || !pitch.is_finite()
+        {
+            return;
+        }
+        let Some(p) = self.players[id].as_mut() else {
+            return;
+        };
+        let k = kind as usize;
+        if !p.alive || p.grenades[k] == 0 || p.throw_cooldown > 0. {
+            return;
+        }
+        p.grenades[k] -= 1;
+        p.throw_cooldown = grenade::THROW_COOLDOWN;
+        let line = format!(
+            "{} threw a {}",
+            p.name,
+            if kind == grenade::KIND_FRAG {
+                "frag"
+            } else {
+                "smoke"
+            }
+        );
+        self.log.push(line);
+        let p = self.players[id].as_mut().unwrap();
+        let eye = [p.pos[0], p.pos[1] + 0.65, p.pos[2]];
+        let (pos, vel) = grenade::launch(eye, yaw, pitch, p.vel);
+        self.grenades.push(grenade::Grenade {
+            kind,
+            owner: id as u8,
+            pos,
+            vel,
+            age: 0.,
+        });
+        self.broadcast(
+            ServerMsg::Throw {
+                player: id as u8,
+                kind,
+                pos,
+                vel,
+            },
+            None,
+        );
+    }
+    /// Flies grenades; frags hurt everyone in range and in sight (the
+    /// thrower too, but not teammates), smoke starts a cloud.
+    fn step_grenades(&mut self, dt: f32) {
+        for s in &mut self.smokes {
+            s.1 -= dt;
+        }
+        self.smokes.retain(|s| s.1 > 0.);
+        for p in self.players.iter_mut().flatten() {
+            p.throw_cooldown = (p.throw_cooldown - dt).max(0.);
+        }
+        if self.grenades.is_empty() {
+            return;
+        }
+        let boxes = self.cover_boxes();
+        let mut blasts = Vec::new();
+        self.grenades.retain_mut(|g| {
+            if g.advance(dt, &boxes) {
+                blasts.push(*g);
+                false
+            } else {
+                true
+            }
+        });
+        for g in blasts {
+            self.broadcast(
+                ServerMsg::Blast {
+                    kind: g.kind,
+                    pos: g.pos,
+                },
+                None,
+            );
+            if g.kind == grenade::KIND_SMOKE {
+                self.smokes.push((g.pos, grenade::SMOKE_TIME));
+                continue;
+            }
+            if self.phase != PHASE_PLAYING {
+                continue;
+            }
+            let owner = g.owner as usize;
+            let centre = [g.pos[0], g.pos[1] + 0.3, g.pos[2]];
+            for victim in 0..MAX_PLAYERS {
+                let Some(v) = self.players[victim].as_ref().filter(|v| v.alive) else {
+                    continue;
+                };
+                let chest = [v.pos[0], v.pos[1] + 0.2, v.pos[2]];
+                let mut damage = grenade::frag_damage(distance(centre, chest));
+                if damage <= 0. {
+                    continue;
+                }
+                if victim == owner {
+                    damage *= 0.5;
+                } else if self.players[owner].is_some() && !self.enemies(owner, victim) {
+                    continue;
+                }
+                if !self.clear_sight(centre, chest) {
+                    continue;
+                }
+                self.kill_weapon = grenade::WEAPON_FRAG;
+                if victim == owner {
+                    // Your own grenade: no kill to credit.
+                    let v = self.players[victim].as_mut().unwrap();
+                    v.health -= damage;
+                    v.hurt_time = 0.;
+                    if v.health <= 0. {
+                        self.kill(victim, None, false);
+                    }
+                } else if self.players[owner].is_some() {
+                    self.damage(victim, owner, damage, false);
+                }
+                self.kill_weapon = NONE;
+            }
+        }
     }
 
     fn finished(&self) -> bool {
@@ -712,6 +876,8 @@ impl Game {
 
     /// Starts the next match: scores reset, teams rebalanced, everyone respawns.
     fn restart_match(&mut self, advance: bool) {
+        self.grenades.clear();
+        self.smokes.clear();
         if advance {
             if self.vote_winner != NONE {
                 self.playing = Some(self.vote_options[self.vote_winner as usize]);
@@ -801,6 +967,7 @@ impl Game {
             self.objective_step(dt);
         }
         self.step_bots(dt);
+        self.step_grenades(dt);
         // Remember where everyone was this tick, for lag-compensated hits.
         let tick = self.tick;
         for p in self.players.iter_mut().flatten() {
@@ -1008,6 +1175,82 @@ mod tests {
     /// Standing at a spot on the floor (the protocol's capsule centre).
     fn stand(g: &mut Game, id: usize, at: V3) {
         place(g, id, [at[0], at[1] + 0.87, at[2]]);
+    }
+
+    #[test]
+    fn frag_grenades_are_counted_and_hurt_enemies_in_sight() {
+        let mut g = game(MODE_FFA);
+        let a = hello(&mut g, 1, "a");
+        let b = hello(&mut g, 2, "b");
+        run(&mut g, &[1, 2], 0.3);
+        // Open lane at z = 24; B stands 8 m in front of A (A faces -X).
+        stand(&mut g, a, [-12., 0., 24.]);
+        stand(&mut g, b, [-20., 0., 24.]);
+        let throw = |g: &mut Game| {
+            g.handle(
+                addr(1),
+                ClientMsg::Throw {
+                    kind: grenade::KIND_FRAG,
+                    yaw: std::f32::consts::FRAC_PI_2,
+                    pitch: -0.25,
+                },
+            )
+        };
+        throw(&mut g);
+        throw(&mut g); // too soon after the first
+        assert_eq!(g.grenades.len(), 1);
+        assert_eq!(g.players[a].as_ref().unwrap().grenades, [1, 1]);
+        // Hold both still while it flies (no client updates in this test).
+        for _ in 0..30 {
+            stand(&mut g, a, [-12., 0., 24.]);
+            stand(&mut g, b, [-20., 0., 24.]);
+            g.step(0.1);
+        }
+        assert!(g.grenades.is_empty(), "it went off");
+        let blast = g
+            .outbox
+            .iter()
+            .find_map(|(_, m)| match m {
+                ServerMsg::Blast { pos, .. } => Some(*pos),
+                _ => None,
+            })
+            .expect("a blast was sent");
+        let hurt = 100. - g.players[b].as_ref().unwrap().health;
+        assert!(hurt > 0., "b was hurt (blast at {blast:?})");
+        // Grenades run out.
+        let p = g.players[a].as_mut().unwrap();
+        p.grenades = [0, 1];
+        p.throw_cooldown = 0.;
+        throw(&mut g);
+        assert!(g.grenades.is_empty(), "none left");
+    }
+
+    #[test]
+    fn smoke_clouds_last_and_block_sight() {
+        let mut g = game(MODE_FFA);
+        let a = hello(&mut g, 1, "a");
+        run(&mut g, &[1], 0.3);
+        stand(&mut g, a, [0., 0., 24.]);
+        g.handle(
+            addr(1),
+            ClientMsg::Throw {
+                kind: grenade::KIND_SMOKE,
+                yaw: 0.,
+                pitch: 0.,
+            },
+        );
+        for _ in 0..20 {
+            g.step(0.1);
+        }
+        assert_eq!(g.smokes.len(), 1);
+        let c = g.smokes[0].0;
+        let left = [c[0] - 8., 1.2, c[2]];
+        let right = [c[0] + 8., 1.2, c[2]];
+        assert!(grenade::smoke_blocks(left, right, &g.smoke_centres()));
+        for _ in 0..(grenade::SMOKE_TIME * 10.) as usize {
+            g.step(0.1);
+        }
+        assert!(g.smokes.is_empty(), "the cloud clears");
     }
 
     #[test]

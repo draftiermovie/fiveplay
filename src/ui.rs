@@ -128,7 +128,7 @@ pub struct UiState(pub Screen);
 fn help(settings: &Settings) -> String {
     let b = &settings.bindings;
     format!(
-        "{}{}{}{} MOVE    {} SPRINT    {} SLIDE    {} JUMP    LMB FIRE    RMB AIM    {} RELOAD    1-5 WEAPONS    {} SCORES    T CHAT    ESC PAUSE",
+        "{}{}{}{} MOVE    {} SPRINT    {} SLIDE    {} JUMP    LMB FIRE    RMB AIM    {} RELOAD    1-5 WEAPONS    {} FRAG    {} SMOKE    {} SCORES    T CHAT    ESC PAUSE",
         b.name(Bind::Forward),
         b.name(Bind::Left),
         b.name(Bind::Back),
@@ -137,6 +137,8 @@ fn help(settings: &Settings) -> String {
         b.name(Bind::Crouch),
         b.name(Bind::Jump),
         b.name(Bind::Reload),
+        b.name(Bind::Grenade),
+        b.name(Bind::Smoke),
         b.name(Bind::Scoreboard),
     )
 }
@@ -2079,9 +2081,13 @@ fn mode_short(mode: Mode) -> &'static str {
         Mode::KillConfirmed => "KC",
     }
 }
-/// A weapon's short name: `AR-05 / ASSAULT` is `AR-05`.
+/// A weapon's short name: `AR-05 / ASSAULT` is `AR-05` (and the frag
+/// grenade's kill-feed index is `FRAG`).
 fn weapon_short(index: usize) -> &'static str {
-    let name = WEAPONS[index].name;
+    let Some(weapon) = WEAPONS.get(index) else {
+        return "FRAG";
+    };
+    let name = weapon.name;
     name.split(" / ").next().unwrap_or(name)
 }
 /// The score limit of team modes.
@@ -2762,6 +2768,16 @@ fn hud(
         ..default()
     })
     .with_children(|p| {
+        // Grenades left: G FRAG 2   H SMOKE 1.
+        p.spawn((
+            Node {
+                padding: UiRect::axes(px(8), px(2)),
+                margin: UiRect::bottom(px(2)),
+                ..default()
+            },
+            plate(true),
+        ))
+        .with_children(|p| hud_label(p, 12., 700, HUD_LABEL, 30));
         p.spawn((
             Node {
                 padding: UiRect::axes(px(8), px(2)),
@@ -2826,6 +2842,7 @@ pub fn setup(mut commands: Commands, assets: Res<AssetServer>, mut images: ResMu
         hit: assets.load("audio/hit.wav"),
         kill: assets.load("audio/kill.wav"),
         headshot: assets.load("audio/headshot.wav"),
+        explosion: assets.load("audio/explosion.wav"),
         jumps: [
             assets.load("audio/jump_a.ogg"),
             assets.load("audio/jump_b.ogg"),
@@ -2890,6 +2907,13 @@ pub fn refresh(
                     }
                 ),
                 24 => format!("{:02}", arsenal.ammo[arsenal.selected]),
+                30 => format!(
+                    "{}  FRAG {}   {}  SMOKE {}",
+                    settings.bindings.name(Bind::Grenade),
+                    player.grenades[0],
+                    settings.bindings.name(Bind::Smoke),
+                    player.grenades[1]
+                ),
                 25 => format!("/ {:03}", arsenal.reserve[arsenal.selected]),
                 2 => format!(
                     "{}\n{:02} / {:03}{}",

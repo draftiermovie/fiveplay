@@ -55,7 +55,7 @@ FIVEPLAY_STATUS_PORT=$status_port "$server" --health || fail "the health check f
 client bravo 50 &
 victim_pid=$!
 sleep 5
-client alpha 44 FIVEPLAY_TEST_SHOOT=1 FIVEPLAY_TEST_CHAT="hello from ci"
+client alpha 44 FIVEPLAY_TEST_SHOOT=1 FIVEPLAY_TEST_CHAT="hello from ci" FIVEPLAY_TEST_GRENADE=smoke
 alpha_exit=$?
 wait "$victim_pid"
 bravo_exit=$?
@@ -76,6 +76,7 @@ grep -q "BRAVO joined" "$work/server.log" || fail "bravo never joined"
 grep -q "BOT .* joined" "$work/server.log" || fail "no bot joined"
 grep -q "ALPHA: hello from ci" "$work/server.log" || fail "the chat message never arrived"
 grep -q "ALPHA killed" "$work/server.log" || fail "alpha's shot did not kill"
+grep -q "ALPHA threw a smoke" "$work/server.log" || fail "alpha's grenade never reached the server"
 grep -aq "online test .*sees BRAVO" "$work/alpha.log" || fail "alpha never saw bravo"
 grep -aq "online test .*sees ALPHA" "$work/bravo.log" || fail "bravo never saw alpha"
 if grep -aq "panicked" "$work/alpha.log" "$work/bravo.log" "$work/server.log"; then

@@ -11,6 +11,8 @@ pub struct Player {
     pub crouched: bool,
     pub grounded: bool,
     pub hurt_time: f32,
+    /// Grenades left this life: frag, smoke (see `grenades`).
+    pub grenades: [u8; 2],
 }
 impl Default for Player {
     fn default() -> Self {
@@ -23,6 +25,7 @@ impl Default for Player {
             crouched: false,
             grounded: true,
             hurt_time: 0.,
+            grenades: fiveplay_net::grenade::CARRY,
         }
     }
 }
@@ -267,9 +270,11 @@ mod tests {
             crouched: true,
             grounded: false,
             hurt_time: 0.,
+            grenades: [0, 0],
         };
         p.redeploy();
         assert_eq!(p.health, 100.);
+        assert_eq!(p.grenades, fiveplay_net::grenade::CARRY, "grenades back");
         assert_eq!(p.slide, 0.);
         assert!(!p.crouched);
         assert_eq!(p.velocity, Vec3::ZERO);

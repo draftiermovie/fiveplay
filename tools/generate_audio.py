@@ -106,6 +106,21 @@ def bell(duration, base, partials, decay):
         yield attack * sample * min(1, (duration - t) / 0.02)
 
 
+def explosion(duration=1.3):
+    """Frag grenade: a sharp crack over a deep, rolling boom."""
+    rng = random.Random(99)
+    low = 0.0
+    for frame in range(round(RATE * duration)):
+        t = frame / RATE
+        white = rng.uniform(-1, 1)
+        low += (white - low) * 0.06
+        crack = white * math.exp(-t * 45) * 0.5
+        rumble = low * 3.2 * math.exp(-t * 3.2)
+        thump = math.sin(math.tau * 48 * t * (1 - t * 0.4)) * math.exp(-t * 6) * 0.6
+        attack = min(1, t / 0.002)
+        yield 0.6 * attack * (crack + rumble + thump) * min(1, (duration - t) / 0.05)
+
+
 for index, profile in enumerate(SHOTS):
     save(f"shot{index}.wav", report(index, profile))
 save("reload_start.wav", reload_cue(0.16, [(0, 610, 0.45), (0.055, 380, 0.4)]))
@@ -113,6 +128,7 @@ save("reload_ready.wav", reload_cue(0.14, [(0, 720, 0.45), (0.028, 1320, 0.38)])
 # Hit marker: click and thump. Kill: a rising two-note chime.
 save("hit.wav", hit_marker())
 # Headshot: a bright "ding" (Settings > Headshot ding).
+save("explosion.wav", explosion())
 save("headshot.wav", bell(0.5, 1567.98, [(1, 0.5), (2.0, 0.18), (2.76, 0.16), (5.4, 0.06)], 7.5))
 save("kill.wav", chime(0.42, [(0, 880, 0.42), (0.09, 1318.5, 0.5)]))
 save("menu.wav", [

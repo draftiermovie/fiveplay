@@ -212,6 +212,8 @@ pub struct Net {
     pub chat_draft: String,
     /// Recent chat lines, newest last: (text, seconds left on screen).
     pub chat_log: Vec<(String, f32)>,
+    /// Grenade throws and blasts from the server, for `grenades` to draw.
+    pub grenade_events: Vec<crate::grenades::Event>,
     /// Connect as soon as the main menu is reached (`--connect`).
     pub auto_connect: bool,
     conn: Option<Conn>,
@@ -1056,15 +1058,11 @@ pub fn update(
                 killer,
                 victim,
                 headshot,
+                weapon: killed_with,
             } => {
                 let name = |id: u8| net.local_id(id).map_or("?".into(), score::name);
-                // The killer's weapon, from the latest snapshot.
-                let weapon = net
-                    .latest
-                    .as_ref()
-                    .and_then(|s| s.players.iter().find(|p| p.id == killer))
-                    .map(|p| p.weapon as usize)
-                    .filter(|&w| w < crate::weapons::WEAPONS.len());
+                // The killing weapon (gun index or the frag grenade).
+                let weapon = (killed_with != proto::NONE).then_some(killed_with as usize);
                 if killer == net.my_id && victim != net.my_id {
                     crate::feedback::kill_sound(&mut commands, &settings);
                     session.notice = format!(
@@ -1080,6 +1078,14 @@ pub fn update(
                     }
                     _ => board.announce(format!("{}  FELL", name(victim))),
                 }
+            }
+            ServerMsg::Throw { kind, pos, vel, .. } => {
+                net.grenade_events
+                    .push(crate::grenades::Event::Throw { kind, pos, vel });
+            }
+            ServerMsg::Blast { kind, pos } => {
+                net.grenade_events
+                    .push(crate::grenades::Event::Blast { kind, pos });
             }
             ServerMsg::Pickup { player: who, index } => {
                 let index = index as usize;

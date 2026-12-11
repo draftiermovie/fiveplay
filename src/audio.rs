@@ -11,6 +11,8 @@ pub struct AudioBank {
     pub hit: Handle<AudioSource>,
     pub kill: Handle<AudioSource>,
     pub headshot: Handle<AudioSource>,
+    /// Frag grenade blast.
+    pub explosion: Handle<AudioSource>,
     pub jumps: [Handle<AudioSource>; 3],
     pub land: Handle<AudioSource>,
     pub walking: Handle<AudioSource>,
@@ -27,6 +29,7 @@ impl AudioBank {
             &self.hit,
             &self.kill,
             &self.headshot,
+            &self.explosion,
             &self.land,
             &self.walking,
             &self.music,

@@ -117,6 +117,9 @@ pub struct Pad {
     /// Sprint latches on with a stick click and ends when you stop moving.
     pub sprint: bool,
     pub reload: bool,
+    /// Throw a frag (D-pad up) or a smoke (D-pad down).
+    pub grenade: bool,
+    pub smoke: bool,
     pub next_weapon: bool,
     pub prev_weapon: bool,
     pub pause: bool,
@@ -220,6 +223,8 @@ pub fn read(
     pad.crouch = gp.pressed(B::East);
     pad.crouch_just = gp.just_pressed(B::East);
     pad.reload = gp.just_pressed(B::West);
+    pad.grenade = gp.just_pressed(B::DPadUp);
+    pad.smoke = gp.just_pressed(B::DPadDown);
     pad.next_weapon = gp.just_pressed(B::RightTrigger)
         || gp.just_pressed(B::North)
         || gp.just_pressed(B::DPadRight);

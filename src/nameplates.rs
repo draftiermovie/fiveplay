@@ -110,17 +110,18 @@ pub fn update(
             .ok()
             .map(|p| p * upscale.to_screen);
         let occluded = || {
-            Dir3::new(offset).is_ok_and(|dir| {
-                spatial
-                    .cast_ray(
-                        cam_tr.translation,
-                        dir,
-                        distance,
-                        true,
-                        &SpatialQueryFilter::default(),
-                    )
-                    .is_some_and(|hit| hit.distance < distance - 0.3)
-            })
+            crate::grenades::smoke_hides(cam_tr.translation, anchor)
+                || Dir3::new(offset).is_ok_and(|dir| {
+                    spatial
+                        .cast_ray(
+                            cam_tr.translation,
+                            dir,
+                            distance,
+                            true,
+                            &SpatialQueryFilter::default(),
+                        )
+                        .is_some_and(|hit| hit.distance < distance - 0.3)
+                })
         };
         let shown = playing && bot.health > 0. && distance < MAX_DISTANCE;
         let Some(pos) = screen.filter(|_| shown && !occluded()) else {

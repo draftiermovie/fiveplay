@@ -303,6 +303,9 @@ fn rand(seed: &mut u64) -> f32 {
     (*seed >> 40) as f32 / (1u64 << 24) as f32
 }
 pub(crate) fn visible(spatial: &SpatialQuery, from: Vec3, to: Vec3) -> bool {
+    if crate::grenades::smoke_hides(from, to) {
+        return false;
+    }
     let delta = to - from;
     let distance = delta.length();
     let Ok(dir) = Dir3::new(delta) else {

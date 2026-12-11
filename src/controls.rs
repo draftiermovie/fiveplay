@@ -13,9 +13,11 @@ pub enum Bind {
     Jump,
     Reload,
     Scoreboard,
+    Grenade,
+    Smoke,
 }
 impl Bind {
-    pub const ALL: [Bind; 9] = [
+    pub const ALL: [Bind; 11] = [
         Bind::Forward,
         Bind::Back,
         Bind::Left,
@@ -25,6 +27,8 @@ impl Bind {
         Bind::Jump,
         Bind::Reload,
         Bind::Scoreboard,
+        Bind::Grenade,
+        Bind::Smoke,
     ];
     pub fn label(self) -> &'static str {
         match self {
@@ -37,6 +41,8 @@ impl Bind {
             Bind::Jump => "JUMP",
             Bind::Reload => "RELOAD",
             Bind::Scoreboard => "SCOREBOARD",
+            Bind::Grenade => "FRAG GRENADE",
+            Bind::Smoke => "SMOKE GRENADE",
         }
     }
     /// Key used in the save file.
@@ -51,12 +57,14 @@ impl Bind {
             Bind::Jump => "key_jump",
             Bind::Reload => "key_reload",
             Bind::Scoreboard => "key_scoreboard",
+            Bind::Grenade => "key_grenade",
+            Bind::Smoke => "key_smoke",
         }
     }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Bindings([KeyCode; 9]);
+pub struct Bindings([KeyCode; 11]);
 impl Default for Bindings {
     fn default() -> Self {
         Self([
@@ -75,6 +83,8 @@ impl Default for Bindings {
             KeyCode::Space,
             KeyCode::KeyR,
             KeyCode::Tab,
+            KeyCode::KeyG,
+            KeyCode::KeyH,
         ])
     }
 }

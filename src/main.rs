@@ -13,6 +13,7 @@ mod feedback;
 mod game;
 mod gamepad;
 mod graphics;
+mod grenades;
 mod minimap;
 mod models;
 mod nameplates;
@@ -127,6 +128,7 @@ fn main() {
     .insert_resource(settings)
     .insert_resource(graphics::AutoQuality(!save::quality_saved()))
     .init_resource::<graphics::Upscale>()
+    .init_resource::<grenades::Grenades>()
     .insert_resource(saved.career)
     .init_resource::<ui::Actions>()
     .add_observer(ui::activate)
@@ -182,7 +184,7 @@ fn main() {
                 (ui::hover, theme::hover),
                 player::look,
                 player::movement,
-                weapons::update,
+                (weapons::update, grenades::update),
                 ai::bots,
                 net::update,
                 objective::update,

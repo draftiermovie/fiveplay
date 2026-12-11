@@ -202,6 +202,23 @@ impl Game {
             }
         }
         self.nav = Some((nav_map, nav));
+        // Now and then a bot in a firefight lobs a frag instead.
+        let throws: Vec<(usize, V3, V3)> = shots
+            .iter()
+            .map(|&(shooter, _, from, to, _)| (shooter, from, to))
+            .collect();
+        for (shooter, from, to) in throws {
+            let (dx, dz) = (to[0] - from[0], to[2] - from[2]);
+            let range = dx.hypot(dz);
+            let has_frag = self.players[shooter]
+                .as_ref()
+                .is_some_and(|p| p.grenades[0] > 0 && p.throw_cooldown <= 0.);
+            if !has_frag || !(7. ..22.).contains(&range) || self.random() % 30 != 0 {
+                continue;
+            }
+            let (yaw, pitch) = lob(dx, dz, range);
+            self.throw(shooter, grenade::KIND_FRAG, yaw, pitch);
+        }
         // Tracers for everyone, then damage.
         for (shooter, victim, from, to, hit) in shots {
             self.broadcast(
@@ -230,9 +247,11 @@ impl Game {
         let me = *bodies.iter().find(|b| b.id == id)?;
         let eye = [me.feet[0], me.feet[1] + 1.5, me.feet[2]];
         let enemies = |b: &&Body| b.id != id && (!team_mode(mode) || b.team != me.team);
+        // Smoke hides players from bots as it does from people.
+        let clouds = self.smoke_centres();
         let visible = |b: &Body| {
             let d = ((b.chest[0] - eye[0]).powi(2) + (b.chest[2] - eye[2]).powi(2)).sqrt();
-            d < SIGHT && !nav.blocked(eye, b.chest)
+            d < SIGHT && !nav.blocked(eye, b.chest) && !grenade::smoke_blocks(eye, b.chest, &clouds)
         };
         let goal = self.bot_goal(id, me, bodies);
         let attacker = self.players[id].as_ref().map_or(NONE, |p| p.attacker);
@@ -501,4 +520,14 @@ struct Goal {
     pos: [f32; 2],
     rush: bool,
     radius: f32,
+}
+
+/// The view (yaw, pitch) that lobs a grenade `range` metres along (dx, dz)
+/// on level ground (`grenade::launch` raises the pitch a little itself).
+fn lob(dx: f32, dz: f32, range: f32) -> (f32, f32) {
+    let yaw = (-dx).atan2(-dz);
+    let g = 16.;
+    let v = grenade::THROW_SPEED;
+    let angle = 0.5 * (range * g / (v * v)).min(1.).asin();
+    (yaw, angle - 0.18)
 }
