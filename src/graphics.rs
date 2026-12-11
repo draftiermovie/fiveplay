@@ -61,10 +61,6 @@ impl Quality {
     pub fn from_key(key: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|q| q.key() == key)
     }
-    pub fn next(self) -> Self {
-        let i = Self::ALL.iter().position(|&q| q == self).unwrap_or(0);
-        Self::ALL[(i + 1) % Self::ALL.len()]
-    }
     fn msaa(self) -> Msaa {
         match self {
             Quality::Low => Msaa::Off,
@@ -138,13 +134,6 @@ pub fn pick_for_adapter(
 
 /// Render scales offered in Settings (percent of the window's resolution).
 pub const RENDER_SCALES: [u32; 6] = [50, 60, 70, 80, 90, 100];
-pub fn next_render_scale(scale: u32) -> u32 {
-    let i = RENDER_SCALES
-        .iter()
-        .position(|&s| s == scale)
-        .unwrap_or(RENDER_SCALES.len() - 1);
-    RENDER_SCALES[(i + 1) % RENDER_SCALES.len()]
-}
 /// The 3D image's size for a window of `window` physical pixels.
 pub fn scaled_size(window: UVec2, percent: u32) -> UVec2 {
     (window.as_vec2() * percent.min(100) as f32 / 100.)
@@ -205,7 +194,7 @@ pub fn setup_screen(mut commands: Commands) {
 
 /// Window height (logical pixels) the menus are laid out for; shorter
 /// windows (a laptop screen, a browser tab) scale the interface down.
-const UI_HEIGHT: f32 = 840.;
+const UI_HEIGHT: f32 = 900.;
 /// Fits the interface to the window's height.
 pub fn fit_ui(window: Single<&Window, With<PrimaryWindow>>, mut scale: ResMut<UiScale>) {
     let fit = (window.height() / UI_HEIGHT).clamp(0.55, 1.);
@@ -252,10 +241,6 @@ pub fn upscale(
 
 /// Frame-rate limits offered in Settings (0 = no limit).
 pub const FPS_CAPS: [u32; 5] = [0, 30, 60, 120, 144];
-pub fn next_fps_cap(cap: u32) -> u32 {
-    let i = FPS_CAPS.iter().position(|&c| c == cap).unwrap_or(0);
-    FPS_CAPS[(i + 1) % FPS_CAPS.len()]
-}
 pub fn fps_cap_name(cap: u32) -> String {
     if cap == 0 {
         "OFF".into()
@@ -314,7 +299,10 @@ mod tests {
     use super::*;
     #[test]
     fn presets_cycle_and_low_drops_shadows() {
-        assert_eq!(Quality::High.next(), Quality::Low);
+        assert_eq!(
+            crate::ui::step(&Quality::ALL, Quality::High, true),
+            Quality::Low
+        );
         use wgpu_types::{Backend, DeviceType};
         let pick = |b, d| {
             let s = suggested_for(b, d);
@@ -337,8 +325,8 @@ mod tests {
             pick(Backend::Dx12, DeviceType::DiscreteGpu),
             (Quality::High, 100, 0)
         );
-        assert_eq!(next_render_scale(100), 50);
-        assert_eq!(next_render_scale(70), 80);
+        assert_eq!(crate::ui::step(&RENDER_SCALES, 100, true), 50);
+        assert_eq!(crate::ui::step(&RENDER_SCALES, 70, false), 60);
         assert_eq!(
             scaled_size(UVec2::new(1920, 1080), 50),
             UVec2::new(960, 540)
@@ -347,8 +335,8 @@ mod tests {
         assert!(!Quality::Low.shadows(true));
         assert!(Quality::Medium.shadows(true) && !Quality::High.shadows(false));
         assert_eq!(Quality::from_key("medium"), Some(Quality::Medium));
-        assert_eq!(next_fps_cap(0), 30);
-        assert_eq!(next_fps_cap(144), 0);
+        assert_eq!(crate::ui::step(&FPS_CAPS, 0, true), 30);
+        assert_eq!(crate::ui::step(&FPS_CAPS, 144, true), 0);
         assert_eq!(fps_cap_name(60), "60");
     }
 }

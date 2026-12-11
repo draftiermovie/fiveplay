@@ -8,6 +8,8 @@ pub const PLAYER: usize = 0;
 pub const COMBATANTS: usize = 7;
 /// Kills needed to win Free For All.
 pub const FFA_LIMIT: u32 = 20;
+/// Ends a kill-feed line for a headshot (the HUD shows it as a gold HS).
+pub const HEADSHOT_MARK: &str = "  [HS]";
 /// Team kills needed to win Team Deathmatch.
 pub const TDM_LIMIT: u32 = 30;
 /// Kills needed to get through the whole Gun Game ladder.
@@ -127,9 +129,11 @@ impl Scoreboard {
             career.deaths += 1;
             self.killed_by = Some(killer);
         }
-        let mark = if headshot { "  [HEADSHOT]  " } else { "  >  " };
-        self.feed
-            .push((format!("{}{mark}{}", name(killer), name(victim)), FEED_TIME));
+        let mark = if headshot { HEADSHOT_MARK } else { "" };
+        self.feed.push((
+            format!("{}  >  {}{mark}", name(killer), name(victim)),
+            FEED_TIME,
+        ));
         if self.feed.len() > 4 {
             self.feed.remove(0);
         }

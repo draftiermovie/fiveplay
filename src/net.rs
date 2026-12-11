@@ -1058,11 +1058,11 @@ pub fn update(
                 headshot,
             } => {
                 let name = |id: u8| net.local_id(id).map_or("?".into(), score::name);
-                let mark = if headshot { "  [HEADSHOT]  " } else { "  >  " };
+                let mark = if headshot { score::HEADSHOT_MARK } else { "" };
                 let line = if killer == proto::NONE {
                     format!("{}  FELL", name(victim))
                 } else {
-                    format!("{}{mark}{}", name(killer), name(victim))
+                    format!("{}  >  {}{mark}", name(killer), name(victim))
                 };
                 if killer == net.my_id && victim != net.my_id {
                     crate::feedback::kill_sound(&mut commands, &settings);

@@ -10,6 +10,9 @@ use crate::{
 };
 use bevy::prelude::*;
 
+/// Offline bot votes (`begin`): the main menu now picks the match
+/// directly, so only the tests use it for now.
+#[cfg_attr(not(test), allow(dead_code))]
 pub const VOTE_TIME: f32 = 5.;
 const REVEAL_TIME: f32 = 2.4;
 const FADE_OUT: f32 = 0.45;
@@ -49,6 +52,9 @@ pub struct Vote {
     pub online: bool,
     /// How many can vote (everyone in the match).
     pub voters: usize,
+    /// Started from the main menu with a chosen map and mode: no vote
+    /// screen, so leaving it does not cancel the start.
+    pub direct: bool,
 }
 
 impl Vote {
@@ -64,6 +70,21 @@ impl Vote {
     }
     /// Starts a vote: three different maps, each with a random mode, and no
     /// mode offered twice.
+    /// Starts `map` and `mode` straight away, without a vote (singleplayer
+    /// from the main menu): the same fade and map loading as after a vote.
+    pub fn start_direct(&mut self, map: Map, mode: Mode) {
+        *self = Self {
+            seed: 1,
+            voters: COMBATANTS,
+            options: [(map, mode); 3],
+            winner: 0,
+            direct: true,
+            phase: Phase::FadeOut,
+            timer: FADE_OUT,
+            ..default()
+        };
+    }
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn begin(&mut self, seed: u64) {
         *self = Self {
             seed: seed | 1,
@@ -219,6 +240,7 @@ pub fn update(
         vote.phase,
         Phase::Voting | Phase::Reveal | Phase::FadeOut | Phase::Loading
     ) && session.screen != Screen::Vote
+        && !vote.direct
     {
         vote.phase = Phase::Idle;
         vote.fade = 0.;

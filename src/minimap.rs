@@ -41,16 +41,16 @@ pub fn setup(mut commands: Commands) {
             Minimap,
             Node {
                 position_type: PositionType::Absolute,
-                top: px(34),
-                right: px(10),
+                top: px(24),
+                left: px(24),
                 width: px(SIZE),
                 height: px(SIZE),
                 border: UiRect::all(px(1)),
                 overflow: Overflow::clip(),
                 ..default()
             },
-            BackgroundColor(Color::srgba(0.02, 0.04, 0.07, 0.88)),
-            BorderColor::all(Color::srgba(0.62, 0.9, 1., 0.35)),
+            BackgroundColor(crate::theme::hud_plate().with_alpha(0.9)),
+            BorderColor::all(crate::theme::BORDER),
             Visibility::Hidden,
             GlobalZIndex(3),
         ))

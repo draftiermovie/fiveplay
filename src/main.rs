@@ -25,6 +25,7 @@ mod score;
 mod soldier;
 mod spectate;
 mod supply;
+mod theme;
 mod ui;
 mod update;
 mod vote;
@@ -151,6 +152,7 @@ fn main() {
             world::setup,
             colours::setup,
             graphics::setup_screen,
+            theme::setup,
             ui::setup,
             minimap::setup,
             objective::setup,
@@ -177,7 +179,7 @@ fn main() {
                 gamepad::menu,
                 ui::interact,
                 vote::update,
-                ui::hover,
+                (ui::hover, theme::hover),
                 player::look,
                 player::movement,
                 weapons::update,
@@ -195,14 +197,13 @@ fn main() {
                 weapons::skins,
                 nameplates::spawn,
                 nameplates::update,
-                ui::refresh,
+                (ui::refresh, ui::hud_widgets),
                 ui::fps,
                 gamepad::toast,
                 vote::fade,
                 ui::standings,
                 ui::chat,
-                feedback::update,
-                minimap::update,
+                (feedback::update, minimap::update),
                 ui::sliders,
                 objective::visuals,
                 supply::visuals,
@@ -360,12 +361,23 @@ fn smoke_test(
     }
     // FIVEPLAY_TEST_BROWSER / FIVEPLAY_TEST_SETTINGS: open the server
     // browser or the settings, screenshot it, exit.
+    // FIVEPLAY_TEST_SCREEN=loadout|profile|controls|servers: the same for
+    // other menu screens (screen-preview.png).
     let page = if std::env::var_os("FIVEPLAY_TEST_BROWSER").is_some() {
         Some((ui::Action::Browser, "browser-preview.png"))
     } else if std::env::var_os("FIVEPLAY_TEST_SETTINGS").is_some() {
         Some((ui::Action::Settings, "settings-preview.png"))
     } else {
-        None
+        std::env::var("FIVEPLAY_TEST_SCREEN")
+            .ok()
+            .and_then(|name| match name.as_str() {
+                "loadout" => Some(ui::Action::Loadout),
+                "profile" => Some(ui::Action::Profile),
+                "controls" => Some(ui::Action::Controls),
+                "servers" => Some(ui::Action::Browser),
+                _ => None,
+            })
+            .map(|action| (action, "screen-preview.png"))
     };
     if let Some((open, file)) = page {
         if *stage == 0 && t > 3.0 && session.screen == Screen::Menu {
@@ -403,6 +415,19 @@ fn smoke_test(
         }
         actions.0.push(ui::Action::Launch);
         *stage = 2;
+    } else if *stage == 2 && t > 6.0 && t < 6.5 {
+        // FIVEPLAY_TEST_MATCH_SCREEN=pause|results|dead: show that screen
+        // in the first match's screenshot.
+        let want = match std::env::var("FIVEPLAY_TEST_MATCH_SCREEN").as_deref() {
+            Ok("pause") => Some(Screen::Paused),
+            Ok("results") => Some(Screen::Results),
+            Ok("dead") => Some(Screen::Dead),
+            _ => None,
+        };
+        if let Some(screen) = want {
+            session.paused_from = Screen::Playing;
+            session.screen = screen;
+        }
     } else if *stage == 2 && t > 7.0 {
         commands
             .spawn(Screenshot::primary_window())

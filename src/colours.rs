@@ -40,10 +40,6 @@ impl ColourMode {
     pub fn from_key(key: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|m| m.key() == key)
     }
-    pub fn next(self) -> Self {
-        let i = Self::ALL.iter().position(|&m| m == self).unwrap_or(0);
-        Self::ALL[(i + 1) % Self::ALL.len()]
-    }
     /// A team's colour on soldiers, flags and tracers (`score::BLUE` is the
     /// player's team, `score::RED` the other).
     pub fn team(self, team: usize) -> (f32, f32, f32) {
@@ -141,6 +137,9 @@ mod tests {
             let gap = (a.0 - e.0).abs() + (a.1 - e.1).abs() + (a.2 - e.2).abs();
             assert!(gap > 0.8, "{mode:?} teams too alike");
         }
-        assert_eq!(ColourMode::BlueYellow.next(), ColourMode::Standard);
+        assert_eq!(
+            crate::ui::step(&ColourMode::ALL, ColourMode::BlueYellow, true),
+            ColourMode::Standard
+        );
     }
 }

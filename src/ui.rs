@@ -62,8 +62,6 @@ pub enum Action {
     Resume,
     Respawn,
     Shadows,
-    Crosshair,
-    Resolution,
     Fullscreen,
     PadInvert,
     Controls,
@@ -85,32 +83,52 @@ pub enum Action {
     EditName,
     /// Install (or open the page of) the newer release on offer.
     Update,
-    /// Cycle the graphics preset and the frame-rate limit.
-    Quality,
-    FpsCap,
-    RenderScale,
-    TeamColours,
     Minimap,
     HeadshotDing,
     /// Open the server browser, ask the servers again, or join row `n`.
     Browser,
     RefreshServers,
     JoinServer(usize),
+    /// Step a choice back (`false`) or forward (`true`).
+    Cycle(Pick, bool),
+    /// Choose a map (main menu strip) or a reticle (loadout).
+    PickMap(Map),
+    PickCrosshair(usize),
+    /// Settings back to their defaults (key bindings stay).
+    ResetSettings,
+    /// Open the project's page (or the download page in the browser).
+    Github,
+}
+/// Window sizes offered in Settings (physical pixels).
+const RESOLUTIONS: [(u32, u32); 3] = [(1920, 1080), (2560, 1440), (3840, 2160)];
+/// Settings and menu choices with ‹ › arrows.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Pick {
+    Mode,
+    Map,
+    Quality,
+    RenderScale,
+    FpsCap,
+    Resolution,
+    Crosshair,
+    TeamColours,
+}
+/// The choice after (or before) `current` in `list`, wrapping around.
+pub fn step<T: PartialEq + Copy>(list: &[T], current: T, forward: bool) -> T {
+    let i = list.iter().position(|&x| x == current).unwrap_or(0);
+    let n = list.len();
+    list[if forward {
+        (i + 1) % n
+    } else {
+        (i + n - 1) % n
+    }]
 }
 #[derive(Resource)]
 pub struct UiState(pub Screen);
-/// Accent used on the dark screen background.
-const BLUE: Color = Color::srgb(0.05, 0.65, 1.);
-/// Brighter accent that stays readable on the pack's medium-grey panels.
-const SKY: Color = Color::srgb(0.62, 0.9, 1.);
-/// Ink for text sitting on the pack's light buttons and panels.
-const INK: Color = Color::srgb(0.05, 0.09, 0.14);
-const MUTED: Color = Color::srgb(0.52, 0.62, 0.72);
-const DANGER: Color = Color::srgb(1., 0.32, 0.24);
 fn help(settings: &Settings) -> String {
     let b = &settings.bindings;
     format!(
-        "{}{}{}{} MOVE   /   {} SPRINT   /   {} SLIDE   /   {} JUMP\nLMB FIRE   /   RMB AIM   /   {} RELOAD   /   1-5 WEAPONS   /   {} SCORES   /   T CHAT (ONLINE)   /   ESC PAUSE",
+        "{}{}{}{} MOVE    {} SPRINT    {} SLIDE    {} JUMP    LMB FIRE    RMB AIM    {} RELOAD    1-5 WEAPONS    {} SCORES    T CHAT    ESC PAUSE",
         b.name(Bind::Forward),
         b.name(Bind::Left),
         b.name(Bind::Back),
@@ -157,7 +175,10 @@ pub struct UiAssets {
     pub check_off: Handle<Image>,
     pub bar_track: Handle<Image>,
     pub bar_fill: Handle<Image>,
+    /// The FivePlay logo and word mark.
     pub banner: Handle<Image>,
+    /// Montserrat (headings).
+    pub display_font: Handle<Font>,
     pub hexagon: Handle<Image>,
     pub player_preview: Handle<Image>,
     /// Vote card images.
@@ -191,27 +212,25 @@ impl UiAssets {
         .into_iter()
     }
 }
-fn sliced_rect(image: &Handle<Image>, border: BorderRect) -> ImageNode {
-    ImageNode {
-        image: image.clone(),
-        image_mode: NodeImageMode::Sliced(TextureSlicer {
-            border,
-            ..default()
-        }),
-        ..default()
+use crate::theme::{self, Kind};
+/// A flat panel: surface fill with a 1 px border (FivePlay UI v0.13).
+fn panel(_image: &Handle<Image>, _border: f32, tint: Color, mut node: Node) -> impl Bundle {
+    if node.border == UiRect::DEFAULT {
+        node.border = UiRect::all(px(1));
     }
+    let fill = if tint == Color::WHITE {
+        theme::SURFACE
+    } else {
+        theme::hud_plate()
+    };
+    (
+        node,
+        BackgroundColor(fill),
+        BorderColor::all(theme::BORDER),
+        UiTransform::IDENTITY,
+    )
 }
-fn sliced(image: &Handle<Image>, border: f32) -> ImageNode {
-    sliced_rect(image, BorderRect::all(border))
-}
-fn panel(image: &Handle<Image>, border: f32, tint: Color, node: Node) -> impl Bundle {
-    let mut frame = sliced(image, border);
-    frame.color = tint;
-    (frame, node, UiTransform::IDENTITY)
-}
-/// The pack frames are backgrounds, and Bevy draws an `ImageNode` inside the
-/// node's content box. Padding therefore lives on a wrapper child so the frame
-/// fills the whole node instead of shrinking by the inset.
+/// A column of rows on a flat panel.
 fn column_panel(
     parent: &mut ChildSpawnerCommands,
     image: &Handle<Image>,
@@ -219,241 +238,338 @@ fn column_panel(
     padding: f32,
     children: impl FnOnce(&mut ChildSpawnerCommands),
 ) {
-    sized_panel(parent, image, border, padding, 430., children);
+    sized_panel(parent, image, border, padding, 520., children);
 }
 /// A `column_panel` of another width (the server browser's is wide).
 fn sized_panel(
     parent: &mut ChildSpawnerCommands,
-    image: &Handle<Image>,
-    border: f32,
+    _image: &Handle<Image>,
+    _border: f32,
     padding: f32,
     width: f32,
     children: impl FnOnce(&mut ChildSpawnerCommands),
 ) {
     parent
-        .spawn(panel(
-            image,
-            border,
-            Color::WHITE,
+        .spawn((
             Node {
                 width: px(width),
                 max_width: percent(100),
-                ..default()
-            },
-        ))
-        .with_children(|p| {
-            p.spawn(Node {
-                width: percent(100),
-                padding: UiRect::all(px(padding)),
+                padding: UiRect::all(px(padding.min(28.))),
                 flex_direction: FlexDirection::Column,
                 row_gap: px(10),
+                border: UiRect::all(px(1)),
                 ..default()
-            })
-            .with_children(children);
-        });
+            },
+            BackgroundColor(theme::SURFACE),
+            BorderColor::all(theme::BORDER),
+        ))
+        .with_children(children);
 }
 fn text(parent: &mut ChildSpawnerCommands, value: &str, size: f32, color: Color) {
+    parent.spawn((Text::new(value), theme::mono(size, 700), TextColor(color)));
+}
+/// Body copy (JetBrains Mono medium).
+fn body(parent: &mut ChildSpawnerCommands, value: &str, size: f32, color: Color) {
+    parent.spawn((Text::new(value), theme::mono(size, 500), TextColor(color)));
+}
+/// Small spaced capitals above a field or a section.
+fn kicker(parent: &mut ChildSpawnerCommands, value: &str, color: Color) {
     parent.spawn((
         Text::new(value),
-        TextFont {
-            font_size: size.into(),
-            ..default()
-        },
+        theme::mono(12., 700),
+        TextColor(color),
+        bevy::text::LetterSpacing::Px(1.4),
+    ));
+}
+/// A Montserrat ExtraBold heading.
+fn heading(parent: &mut ChildSpawnerCommands, ui: &UiAssets, value: &str, size: f32, color: Color) {
+    parent.spawn((
+        Text::new(value),
+        theme::display(&ui.display_font, size),
         TextColor(color),
     ));
 }
 fn label(parent: &mut ChildSpawnerCommands, value: &str, size: f32, color: Color, tag: u8) {
     parent.spawn((
         Text::new(value),
-        TextFont {
-            font_size: size.into(),
-            ..default()
-        },
+        theme::mono(size, 700),
         TextColor(color),
         Label(tag),
     ));
 }
-fn button_with(
+/// A flat button of `kind`, `height` px tall, filling its container's width.
+fn flat_button(
     parent: &mut ChildSpawnerCommands,
     title: &str,
     action: Action,
-    image: &Handle<Image>,
-    base: Color,
-    hover: Color,
-    ink: Color,
+    kind: Kind,
+    height: f32,
+    size: f32,
 ) {
-    let mut frame = sliced(image, 10.);
-    frame.color = base;
+    let look = kind.look();
     parent
         .spawn((
             Button,
             Hovered::default(),
             action,
-            ButtonTint { base, hover },
-            frame,
+            look,
             Node {
                 width: percent(100),
-                min_height: px(44),
-                ..default()
-            },
-            UiTransform::IDENTITY,
-        ))
-        .with_children(|p| {
-            p.spawn(Node {
-                width: percent(100),
-                padding: UiRect::axes(px(16), px(8)),
+                min_height: px(height.max(44.)),
+                padding: UiRect::axes(px(16), px(6)),
+                border: UiRect::all(px(look.width)),
                 align_items: AlignItems::Center,
                 justify_content: JustifyContent::Center,
                 ..default()
-            })
-            .with_children(|p| text(p, title, 17., ink));
-        });
+            },
+            BackgroundColor(look.fill),
+            BorderColor::all(look.edge),
+            UiTransform::IDENTITY,
+        ))
+        .with_children(|p| text(p, title, size, kind.ink()));
 }
-fn button(parent: &mut ChildSpawnerCommands, ui: &UiAssets, title: &str, action: Action) {
-    button_with(
-        parent,
-        title,
-        action,
-        &ui.button,
-        Color::WHITE,
-        Color::srgb(0.72, 0.9, 1.05),
-        INK,
-    );
+fn button(parent: &mut ChildSpawnerCommands, _ui: &UiAssets, title: &str, action: Action) {
+    flat_button(parent, title, action, Kind::Secondary, 50., 15.);
 }
-fn primary_button(parent: &mut ChildSpawnerCommands, ui: &UiAssets, title: &str, action: Action) {
-    button_with(
-        parent,
-        title,
-        action,
-        &ui.button,
-        Color::srgb(0.72, 0.9, 1.),
-        Color::srgb(0.6, 0.85, 1.05),
-        INK,
-    );
+fn primary_button(parent: &mut ChildSpawnerCommands, _ui: &UiAssets, title: &str, action: Action) {
+    flat_button(parent, title, action, Kind::Primary, 56., 15.);
 }
-fn danger_button(parent: &mut ChildSpawnerCommands, ui: &UiAssets, title: &str, action: Action) {
-    button_with(
-        parent,
-        title,
-        action,
-        &ui.button_danger,
-        Color::WHITE,
-        Color::srgb(1., 0.82, 0.78),
-        Color::WHITE,
-    );
+fn online_button(parent: &mut ChildSpawnerCommands, title: &str, action: Action) {
+    flat_button(parent, title, action, Kind::Multiplayer, 50., 14.);
 }
-fn banner_title(parent: &mut ChildSpawnerCommands, ui: &UiAssets, title: &str) {
+fn danger_button(parent: &mut ChildSpawnerCommands, _ui: &UiAssets, title: &str, action: Action) {
+    flat_button(parent, title, action, Kind::Danger, 50., 15.);
+}
+/// A small square icon button (the back arrow).
+fn icon_button(parent: &mut ChildSpawnerCommands, icon: &str, action: Action) {
+    let look = Kind::Secondary.look();
     parent
         .spawn((
-            ImageNode::new(ui.banner.clone()),
+            Button,
+            Hovered::default(),
+            action,
+            look,
             Node {
-                width: px(430),
-                max_width: percent(100),
-                height: px(84),
+                width: px(48),
+                height: px(48),
+                border: UiRect::all(px(1)),
                 align_items: AlignItems::Center,
                 justify_content: JustifyContent::Center,
+                flex_shrink: 0.,
                 ..default()
             },
-            UiTransform::IDENTITY,
+            BackgroundColor(Color::NONE),
+            BorderColor::all(theme::BORDER),
         ))
-        .with_children(|p| text(p, title, 32., INK));
+        .with_children(|p| text(p, icon, 20., theme::TEXT));
 }
-fn header(parent: &mut ChildSpawnerCommands, image: &Handle<Image>, title: &str) {
-    parent
-        .spawn(panel(
-            image,
-            18.,
-            Color::WHITE,
-            Node {
-                width: px(430),
-                max_width: percent(100),
-                min_height: px(52),
-                ..default()
-            },
-        ))
-        .with_children(|p| {
-            p.spawn(Node {
-                width: percent(100),
-                padding: UiRect::axes(px(22), px(12)),
-                align_items: AlignItems::Center,
-                ..default()
-            })
-            .with_children(|p| text(p, title, 20., Color::WHITE));
-        });
-}
-fn weapon_button(
+/// A screen's header: back arrow, kicker and title, with optional buttons
+/// on the right (Kit3: ScreenHeader).
+fn screen_header(
     parent: &mut ChildSpawnerCommands,
     ui: &UiAssets,
+    kicker_text: &str,
     title: &str,
-    selected: bool,
-    action: Action,
+    back: bool,
+    right: impl FnOnce(&mut ChildSpawnerCommands),
 ) {
-    let base = if selected {
-        Color::srgb(0.72, 0.9, 1.)
-    } else {
-        Color::WHITE
-    };
-    let mut frame = sliced(&ui.button, 10.);
-    frame.color = base;
     parent
-        .spawn((
-            Button,
-            Hovered::default(),
-            action,
-            ButtonTint {
-                base,
-                hover: Color::srgb(0.6, 0.85, 1.05),
-            },
-            frame,
-            Node {
-                width: percent(100),
-                min_height: px(42),
+        .spawn(Node {
+            width: percent(100),
+            flex_direction: FlexDirection::Row,
+            align_items: AlignItems::Center,
+            column_gap: px(20),
+            ..default()
+        })
+        .with_children(|row| {
+            if back {
+                icon_button(row, "<-", Action::Back);
+            }
+            row.spawn(Node {
+                flex_direction: FlexDirection::Column,
+                row_gap: px(2),
+                flex_grow: 1.,
                 ..default()
-            },
-            UiTransform::IDENTITY,
-        ))
-        .with_children(|p| {
-            p.spawn(Node {
-                width: percent(100),
-                padding: UiRect::axes(px(12), px(6)),
-                align_items: AlignItems::Center,
+            })
+            .with_children(|col| {
+                if !kicker_text.is_empty() {
+                    kicker(col, kicker_text, theme::ONLINE_TEXT);
+                }
+                heading(col, ui, title, 44., theme::TEXT);
+            });
+            row.spawn(Node {
+                flex_direction: FlexDirection::Row,
                 column_gap: px(10),
                 ..default()
             })
-            .with_children(|p| {
-                p.spawn((
-                    ImageNode::new(if selected {
-                        ui.check_on.clone()
-                    } else {
-                        ui.check_off.clone()
-                    }),
-                    Node {
-                        width: px(22),
-                        height: px(22),
-                        ..default()
-                    },
-                ));
-                text(p, title, 16., INK);
-            });
+            .with_children(right);
         });
 }
-fn stat_badge(parent: &mut ChildSpawnerCommands, ui: &UiAssets, value: &str, caption: &str) {
+/// A fixed-width cell holding a button (rows of buttons side by side).
+fn cell(
+    parent: &mut ChildSpawnerCommands,
+    width: Val,
+    children: impl FnOnce(&mut ChildSpawnerCommands),
+) {
+    parent
+        .spawn(Node {
+            width,
+            flex_grow: if width == Val::Auto { 1. } else { 0. },
+            flex_shrink: if width == Val::Auto { 1. } else { 0. },
+            flex_basis: if width == Val::Auto { px(0) } else { Val::Auto },
+            ..default()
+        })
+        .with_children(children);
+}
+/// A settings row: a label on the left and the control on the right.
+fn setting_row(
+    parent: &mut ChildSpawnerCommands,
+    title: &str,
+    control: impl FnOnce(&mut ChildSpawnerCommands),
+) {
     parent
         .spawn((
-            ImageNode::new(ui.hexagon.clone()),
             Node {
-                width: px(92),
-                height: px(120),
-                flex_direction: FlexDirection::Column,
+                width: percent(100),
+                min_height: px(58),
+                padding: UiRect::axes(px(20), px(6)),
+                border: UiRect::all(px(1)),
+                flex_direction: FlexDirection::Row,
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::SpaceBetween,
+                column_gap: px(16),
+                ..default()
+            },
+            BackgroundColor(theme::SURFACE),
+            BorderColor::all(theme::BORDER),
+        ))
+        .with_children(|row| {
+            row.spawn(Node {
+                width: px(190),
+                flex_shrink: 0.,
+                ..default()
+            })
+            .with_children(|p| text(p, title, 14., theme::TEXT));
+            row.spawn(Node {
+                flex_grow: 1.,
+                flex_direction: FlexDirection::Row,
+                justify_content: JustifyContent::End,
+                align_items: AlignItems::Center,
+                ..default()
+            })
+            .with_children(control);
+        });
+}
+/// `‹ value ›`: the arrows step back and forward through the choices.
+fn selector(parent: &mut ChildSpawnerCommands, value: &str, prev: Action, next: Action) {
+    let arrow = |p: &mut ChildSpawnerCommands, glyph: &str, action: Action| {
+        let mut look = Kind::Secondary.look();
+        look.fill = Color::NONE;
+        look.edge = Color::NONE;
+        p.spawn((
+            Button,
+            Hovered::default(),
+            action,
+            look,
+            Node {
+                width: px(44),
+                height: px(44),
+                border: UiRect::all(px(0)),
                 align_items: AlignItems::Center,
                 justify_content: JustifyContent::Center,
                 ..default()
             },
-            UiTransform::IDENTITY,
+            BackgroundColor(Color::NONE),
+            BorderColor::all(Color::NONE),
+        ))
+        .with_children(|p| text(p, glyph, 18., theme::TEXT_MUTED));
+    };
+    parent
+        .spawn(Node {
+            flex_direction: FlexDirection::Row,
+            align_items: AlignItems::Center,
+            ..default()
+        })
+        .with_children(|p| {
+            arrow(p, "<", prev);
+            p.spawn(Node {
+                min_width: px(150),
+                justify_content: JustifyContent::Center,
+                ..default()
+            })
+            .with_children(|p| text(p, value, 14., theme::TEXT));
+            arrow(p, ">", next);
+        });
+}
+/// ON / OFF: the lit half is purple; clicking the other half switches.
+fn toggle(parent: &mut ChildSpawnerCommands, on: bool, action: Action) {
+    parent
+        .spawn(Node {
+            flex_direction: FlexDirection::Row,
+            ..default()
+        })
+        .with_children(|p| {
+            for (caption, lit) in [("ON", on), ("OFF", !on)] {
+                let mut look = Kind::Secondary.look();
+                look.fill = if lit { theme::BRAND } else { theme::TRACK };
+                look.hover_fill = if lit { theme::BRAND } else { theme::SELECTED };
+                look.edge = look.fill;
+                look.hover_edge = if lit { theme::BRAND } else { theme::BRAND };
+                look.width = 0.;
+                let ink = if lit { Color::WHITE } else { theme::HUD_DIM };
+                let mut cmd = p.spawn((
+                    Node {
+                        width: px(56),
+                        height: px(44),
+                        align_items: AlignItems::Center,
+                        justify_content: JustifyContent::Center,
+                        ..default()
+                    },
+                    BackgroundColor(look.fill),
+                    BorderColor::all(look.edge),
+                ));
+                if !lit {
+                    cmd.insert((Button, Hovered::default(), action, look));
+                }
+                cmd.with_children(|p| text(p, caption, 13., ink));
+            }
+        });
+}
+/// The FivePlay banner (logo and word mark).
+fn banner_title(parent: &mut ChildSpawnerCommands, ui: &UiAssets, _title: &str) {
+    parent.spawn((
+        ImageNode::new(ui.banner.clone()),
+        Node {
+            width: px(400),
+            height: px(110),
+            max_width: percent(100),
+            ..default()
+        },
+    ));
+}
+/// A stat tile: big number with a caption (Kit3: StatTile).
+fn stat_badge(parent: &mut ChildSpawnerCommands, _ui: &UiAssets, value: &str, caption: &str) {
+    parent
+        .spawn((
+            Node {
+                flex_grow: 1.,
+                flex_basis: px(0),
+                padding: UiRect::axes(px(16), px(14)),
+                border: UiRect::all(px(1)),
+                flex_direction: FlexDirection::Column,
+                row_gap: px(4),
+                ..default()
+            },
+            BackgroundColor(theme::SURFACE),
+            BorderColor::all(theme::BORDER),
         ))
         .with_children(|p| {
-            text(p, value, 26., INK);
-            text(p, caption, 10., Color::srgb(0.2, 0.28, 0.36));
+            kicker(p, caption, theme::TEXT_MUTED);
+            p.spawn((
+                Text::new(value),
+                theme::mono(30., 800),
+                TextColor(theme::TEXT),
+            ));
         });
 }
 fn screen_title(screen: Screen, session: &Session, board: &Scoreboard) -> String {
@@ -485,6 +601,479 @@ fn screen_title(screen: Screen, session: &Session, board: &Scoreboard) -> String
     };
     title.into()
 }
+/// How a mode is won, for the map preview line.
+fn mode_goal(mode: Mode) -> String {
+    match mode {
+        Mode::FreeForAll => format!("first to {} kills", score::FFA_LIMIT),
+        Mode::TeamDeathmatch => format!("first team to {} kills", score::TDM_LIMIT),
+        Mode::CaptureTheFlag => format!("first to {} captures", crate::objective::CTF_LIMIT),
+        Mode::KingOfTheHill => format!("first to {} s on the hill", crate::objective::KOTH_LIMIT),
+        Mode::GunGame => "a kill with every weapon".into(),
+        Mode::KillConfirmed => format!("first to {} tags", crate::objective::KC_LIMIT),
+    }
+}
+fn map_image(ui: &UiAssets, map: Map) -> Handle<Image> {
+    match map {
+        Map::Sector05 => ui.map_sector05.clone(),
+        Map::Skyreach => ui.map_skyreach.clone(),
+        Map::Foundry => ui.map_foundry.clone(),
+        Map::Timberline => ui.map_timberline.clone(),
+    }
+}
+/// A text field look-alike: clicking it starts typing (Kit1: TextField).
+fn text_field(
+    parent: &mut ChildSpawnerCommands,
+    caption: &str,
+    value: &str,
+    placeholder: &str,
+    typing: bool,
+    action: Action,
+    width: Val,
+) {
+    parent
+        .spawn(Node {
+            width,
+            flex_grow: if width == Val::Auto { 1. } else { 0. },
+            flex_direction: FlexDirection::Column,
+            row_gap: px(6),
+            ..default()
+        })
+        .with_children(|col| {
+            kicker(col, caption, theme::TEXT_MUTED);
+            let mut look = Kind::Secondary.look();
+            look.fill = theme::BG;
+            look.hover_fill = theme::BG;
+            if typing {
+                look.edge = theme::BRAND;
+                look.width = 2.;
+            }
+            col.spawn((
+                Button,
+                Hovered::default(),
+                action,
+                look,
+                Node {
+                    height: px(44),
+                    padding: UiRect::horizontal(px(12)),
+                    border: UiRect::all(px(look.width)),
+                    align_items: AlignItems::Center,
+                    overflow: Overflow::clip(),
+                    ..default()
+                },
+                BackgroundColor(theme::BG),
+                BorderColor::all(look.edge),
+            ))
+            .with_children(|p| {
+                let (shown, colour) = if value.is_empty() && !typing {
+                    (placeholder.to_string(), theme::DISABLED_TEXT)
+                } else {
+                    (
+                        format!("{value}{}", if typing { "_" } else { "" }),
+                        theme::TEXT,
+                    )
+                };
+                p.spawn((Text::new(shown), theme::mono(14., 500), TextColor(colour)));
+            });
+        });
+}
+fn main_menu(
+    root: &mut ChildSpawnerCommands,
+    ui: &UiAssets,
+    session: &Session,
+    net: &crate::net::Net,
+    updater: &crate::update::Updater,
+) {
+    let web = cfg!(target_arch = "wasm32");
+    root.spawn(Node {
+        flex_direction: FlexDirection::Row,
+        column_gap: px(48),
+        flex_grow: 1.,
+        min_height: px(0),
+        ..default()
+    })
+    .with_children(|row| {
+        // Left column.
+        row.spawn(Node {
+            width: px(600),
+            flex_shrink: 0.,
+            flex_direction: FlexDirection::Column,
+            row_gap: px(18),
+            ..default()
+        })
+        .with_children(|col| {
+            col.spawn(Node {
+                flex_direction: FlexDirection::Column,
+                row_gap: px(8),
+                ..default()
+            })
+            .with_children(|top| {
+                banner_title(top, ui, "");
+                top.spawn(Node {
+                    flex_direction: FlexDirection::Row,
+                    align_items: AlignItems::Center,
+                    column_gap: px(14),
+                    ..default()
+                })
+                .with_children(|line| {
+                    text(
+                        line,
+                        &format!("v{}", crate::update::VERSION),
+                        13.,
+                        theme::TEXT,
+                    );
+                    body(line, "/   A FAST ARENA SHOOTER", 13., theme::TEXT_MUTED);
+                    line.spawn(Node {
+                        flex_grow: 1.,
+                        ..default()
+                    });
+                    line.spawn(Node {
+                        width: px(130),
+                        ..default()
+                    })
+                    .with_children(|p| {
+                        flat_button(p, "</> GITHUB", Action::Github, Kind::Secondary, 36., 13.)
+                    });
+                });
+            });
+            if let Some(caption) = updater.button() {
+                primary_button(col, ui, &caption, Action::Update);
+                label(col, "", 12., theme::ONLINE_TEXT, 13);
+            }
+            // Singleplayer: one big button with the mode and map pickers.
+            col.spawn(Node {
+                flex_direction: FlexDirection::Column,
+                row_gap: px(10),
+                ..default()
+            })
+            .with_children(|sp| {
+                let look = Kind::Primary.look();
+                sp.spawn((
+                    Button,
+                    Hovered::default(),
+                    Action::Play,
+                    look,
+                    Node {
+                        height: px(112),
+                        padding: UiRect::horizontal(px(26)),
+                        border: UiRect::all(px(1)),
+                        flex_direction: FlexDirection::Row,
+                        align_items: AlignItems::Center,
+                        justify_content: JustifyContent::SpaceBetween,
+                        ..default()
+                    },
+                    BackgroundColor(look.fill),
+                    BorderColor::all(look.edge),
+                ))
+                .with_children(|b| {
+                    b.spawn(Node {
+                        flex_direction: FlexDirection::Column,
+                        row_gap: px(8),
+                        ..default()
+                    })
+                    .with_children(|t| {
+                        heading(t, ui, "SINGLEPLAYER", 38., Color::WHITE);
+                        body(t, &format!("You + {} bots  /  offline", score::COMBATANTS - 1), 13., Color::WHITE);
+                    });
+                    text(b, "->", 30., Color::WHITE);
+                });
+                sp.spawn(Node {
+                    flex_direction: FlexDirection::Row,
+                    column_gap: px(10),
+                    ..default()
+                })
+                .with_children(|pick| {
+                    for (caption, value, prev, next) in [
+                        (
+                            "MODE",
+                            session.mode.name(),
+                            Action::Cycle(Pick::Mode, false),
+                            Action::Cycle(Pick::Mode, true),
+                        ),
+                        (
+                            "MAP",
+                            session.map.name(),
+                            Action::Cycle(Pick::Map, false),
+                            Action::Cycle(Pick::Map, true),
+                        ),
+                    ] {
+                        pick.spawn((
+                            Node {
+                                flex_grow: 1.,
+                                flex_basis: px(0),
+                                height: px(50),
+                                padding: UiRect::left(px(16)),
+                                border: UiRect::all(px(1)),
+                                flex_direction: FlexDirection::Row,
+                                align_items: AlignItems::Center,
+                                justify_content: JustifyContent::SpaceBetween,
+                                ..default()
+                            },
+                            BackgroundColor(theme::SURFACE),
+                            BorderColor::all(theme::BORDER),
+                        ))
+                        .with_children(|p| {
+                            kicker(p, caption, theme::TEXT_MUTED);
+                            p.spawn(Node {
+                                flex_direction: FlexDirection::Row,
+                                align_items: AlignItems::Center,
+                                ..default()
+                            })
+                            .with_children(|p| {
+                                for (glyph, action) in [("<", prev), (">", next)] {
+                                    if glyph == ">" {
+                                        text(p, value, 14., theme::TEXT);
+                                    }
+                                    let mut look = Kind::Secondary.look();
+                                    look.fill = Color::NONE;
+                                    look.edge = Color::NONE;
+                                    look.width = 0.;
+                                    p.spawn((
+                                        Button,
+                                        Hovered::default(),
+                                        action,
+                                        look,
+                                        Node {
+                                            width: px(36),
+                                            height: px(46),
+                                            align_items: AlignItems::Center,
+                                            justify_content: JustifyContent::Center,
+                                            ..default()
+                                        },
+                                        BackgroundColor(Color::NONE),
+                                        BorderColor::all(Color::NONE),
+                                    ))
+                                    .with_children(|p| text(p, glyph, 15., theme::TEXT_MUTED));
+                                }
+                            });
+                        });
+                    }
+                });
+            });
+            // Multiplayer panel (Kit3: browser builds show the download note).
+            col.spawn((
+                Node {
+                    padding: UiRect::axes(px(20), px(18)),
+                    border: UiRect::all(px(2)),
+                    flex_direction: FlexDirection::Column,
+                    row_gap: px(14),
+                    ..default()
+                },
+                BackgroundColor(Color::srgb(0.063, 0.075, 0.106)),
+                BorderColor::all(if web { theme::BORDER } else { theme::ONLINE }),
+            ))
+            .with_children(|mp| {
+                mp.spawn(Node {
+                    flex_direction: FlexDirection::Row,
+                    justify_content: JustifyContent::SpaceBetween,
+                    align_items: AlignItems::End,
+                    ..default()
+                })
+                .with_children(|h| {
+                    heading(h, ui, "MULTIPLAYER", 30., theme::TEXT);
+                    body(h, "Up to 6 players per server", 13., theme::TEXT_MUTED);
+                });
+                if web {
+                    body(
+                        mp,
+                        "Online play needs the downloaded game: Windows, macOS, Linux and Chromebook (Linux).",
+                        13.,
+                        theme::TEXT_MUTED,
+                    );
+                    flat_button(
+                        mp,
+                        "DOWNLOAD FIVEPLAY",
+                        Action::Github,
+                        Kind::Multiplayer,
+                        50.,
+                        14.,
+                    );
+                    return;
+                }
+                mp.spawn(Node {
+                    flex_direction: FlexDirection::Row,
+                    column_gap: px(10),
+                    ..default()
+                })
+                .with_children(|fields| {
+                    text_field(
+                        fields,
+                        "NAME",
+                        &net.name,
+                        "PLAYER",
+                        net.editing_name,
+                        Action::EditName,
+                        px(180),
+                    );
+                    text_field(
+                        fields,
+                        "SERVER ADDRESS",
+                        &net.address,
+                        "host:7777  /  Ctrl+V pastes",
+                        net.editing,
+                        Action::EditServer,
+                        Val::Auto,
+                    );
+                });
+                mp.spawn(Node {
+                    flex_direction: FlexDirection::Row,
+                    column_gap: px(10),
+                    ..default()
+                })
+                .with_children(|buttons| {
+                    cell(buttons, Val::Auto, |p| {
+                        flat_button(
+                            p,
+                            "=  SERVER BROWSER",
+                            Action::Browser,
+                            Kind::Secondary,
+                            50.,
+                            14.,
+                        )
+                    });
+                    cell(buttons, Val::Auto, |p| {
+                        online_button(
+                            p,
+                            if net.failed {
+                                "RETRY CONNECTION  ->"
+                            } else {
+                                "PLAY ONLINE  ->"
+                            },
+                            Action::Online,
+                        )
+                    });
+                });
+                label(mp, &net.status, 13., theme::ONLINE_TEXT, 12);
+            });
+            col.spawn(Node {
+                flex_grow: 1.,
+                ..default()
+            });
+            col.spawn(Node {
+                flex_direction: FlexDirection::Row,
+                column_gap: px(10),
+                ..default()
+            })
+            .with_children(|nav| {
+                for (title, action) in [
+                    ("LOADOUT", Action::Loadout),
+                    ("SETTINGS", Action::Settings),
+                    ("PROFILE", Action::Profile),
+                ] {
+                    cell(nav, Val::Auto, |p| {
+                        flat_button(p, title, action, Kind::Secondary, 68., 17.)
+                    });
+                }
+                if !web {
+                    cell(nav, Val::Auto, |p| {
+                        flat_button(p, "QUIT", Action::Quit, Kind::Danger, 68., 17.)
+                    });
+                }
+            });
+        });
+        // Right side: the selected map.
+        row.spawn(Node {
+            flex_grow: 1.,
+            min_width: px(0),
+            flex_direction: FlexDirection::Column,
+            row_gap: px(12),
+            padding: UiRect::top(px(30)),
+            ..default()
+        })
+        .with_children(|col| {
+            col.spawn((
+                ImageNode {
+                    image: map_image(ui, session.map),
+                    image_mode: NodeImageMode::Stretch,
+                    ..default()
+                },
+                Node {
+                    flex_grow: 1.,
+                    border: UiRect::all(px(1)),
+                    flex_direction: FlexDirection::Column,
+                    justify_content: JustifyContent::End,
+                    ..default()
+                },
+                BorderColor::all(theme::BORDER),
+            ))
+            .with_children(|preview| {
+                preview
+                    .spawn((
+                        Node {
+                            padding: UiRect::axes(px(28), px(22)),
+                            flex_direction: FlexDirection::Column,
+                            row_gap: px(4),
+                            ..default()
+                        },
+                        BackgroundColor(theme::BG.with_alpha(0.88)),
+                    ))
+                    .with_children(|cap| {
+                        heading(cap, ui, session.map.name(), 36., theme::TEXT);
+                        body(
+                            cap,
+                            &format!(
+                                "{}  /  {}  /  5 min",
+                                session.mode.name(),
+                                mode_goal(session.mode)
+                            ),
+                            14.,
+                            Color::srgb(0.77, 0.78, 0.82),
+                        );
+                    });
+            });
+            col.spawn(Node {
+                flex_direction: FlexDirection::Row,
+                column_gap: px(12),
+                ..default()
+            })
+            .with_children(|strip| {
+                for map in Map::ALL {
+                    let chosen = map == session.map;
+                    let look = theme::Look {
+                        fill: Color::NONE,
+                        hover_fill: Color::NONE,
+                        edge: if chosen { theme::BRAND } else { theme::BORDER },
+                        hover_edge: theme::BRAND_TEXT,
+                        width: 2.,
+                    };
+                    strip
+                        .spawn((
+                            Button,
+                            Hovered::default(),
+                            Action::PickMap(map),
+                            look,
+                            ImageNode {
+                                image: map_image(ui, map),
+                                image_mode: NodeImageMode::Stretch,
+                                ..default()
+                            },
+                            Node {
+                                flex_grow: 1.,
+                                flex_basis: px(0),
+                                height: px(104),
+                                border: UiRect::all(px(2)),
+                                flex_direction: FlexDirection::Column,
+                                justify_content: JustifyContent::End,
+                                ..default()
+                            },
+                            BackgroundColor(Color::NONE),
+                            BorderColor::all(look.edge),
+                        ))
+                        .with_children(|tile| {
+                            tile.spawn((
+                                Node {
+                                    padding: UiRect::axes(px(10), px(6)),
+                                    ..default()
+                                },
+                                BackgroundColor(theme::BG.with_alpha(0.85)),
+                            ))
+                            .with_children(|p| text(p, map.name(), 12., theme::TEXT));
+                        });
+                }
+            });
+        });
+    });
+}
+#[allow(clippy::too_many_arguments)]
 fn menu_screen(
     root: &mut ChildSpawnerCommands,
     ui: &UiAssets,
@@ -500,467 +1089,766 @@ fn menu_screen(
     net: &crate::net::Net,
     updater: &crate::update::Updater,
     browser: &crate::browser::Browser,
+    window_size: UVec2,
 ) {
     let screen = session.screen;
     let title = screen_title(screen, session, board);
-    root.spawn(Node {
-        flex_direction: FlexDirection::Column,
-        row_gap: px(12),
-        ..default()
-    })
-    .with_children(|p| {
-        match screen {
-            Screen::Menu => {
-                banner_title(p, ui, &title);
-                text(
-                    p,
-                    &format!("TACTICAL ARENA  /  V{}", crate::update::VERSION),
-                    13.,
-                    BLUE,
-                );
-            }
-            Screen::Results => banner_title(p, ui, &title),
-            Screen::Dead => header(p, &ui.panel_danger, &title),
-            _ => header(p, &ui.panel_dark, &title),
-        }
-        match screen {
-            Screen::Loading => {
-                column_panel(p, &ui.panel_blue, 32., 38., |p| {
-                    label(p, "Initializing Engine", 16., Color::WHITE, 5);
-                    let mut track_image = sliced_rect(&ui.bar_track, BorderRect::axes(8., 0.));
-                    track_image.color = Color::srgb(0.16, 0.2, 0.27);
+    let from_match = session.settings_from == Screen::Paused;
+    match screen {
+        Screen::Menu => main_menu(root, ui, session, net, updater),
+        Screen::Loading => {
+            root.spawn(Node {
+                flex_grow: 1.,
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                row_gap: px(28),
+                ..default()
+            })
+            .with_children(|p| {
+                banner_title(p, ui, "");
+                p.spawn(Node {
+                    width: px(520),
+                    flex_direction: FlexDirection::Column,
+                    row_gap: px(14),
+                    ..default()
+                })
+                .with_children(|p| {
+                    label(p, "", 14., theme::TEXT, 5);
                     p.spawn((
-                        track_image,
-                        BackgroundColor(Color::srgb(0.16, 0.2, 0.27)),
                         Node {
                             width: percent(100),
-                            height: px(16),
-                            border_radius: BorderRadius::all(px(8)),
+                            height: px(8),
                             ..default()
                         },
-                        UiTransform::IDENTITY,
+                        BackgroundColor(theme::TRACK),
                     ))
                     .with_children(|track| {
                         track.spawn((
                             LoadingBar,
-                            sliced_rect(&ui.bar_fill, BorderRect::axes(8., 0.)),
-                            BackgroundColor(Color::srgb(0.36, 0.64, 0.88)),
                             Node {
                                 width: percent(0),
                                 height: percent(100),
-                                border_radius: BorderRadius::all(px(8)),
                                 ..default()
                             },
-                            UiTransform::IDENTITY,
+                            BackgroundColor(theme::BRAND),
                         ));
                     });
+                    label(p, "", 12., theme::TEXT_MUTED, 14);
                 });
-            }
-            Screen::Menu => {
-                column_panel(p, &ui.panel_blue, 32., 38., |p| {
-                    text(p, "01 / READY TO DEPLOY", 13., SKY);
-                    if let Some(caption) = updater.button() {
-                        primary_button(p, ui, &caption, Action::Update);
-                        label(p, "", 12., SKY, 13);
-                    }
-                    primary_button(p, ui, "PLAY", Action::Play);
-                    // The browser version has no online play (no UDP) and
-                    // nothing to quit to.
-                    let web = cfg!(target_arch = "wasm32");
-                    if web {
-                        text(p, "ONLINE PLAY: DOWNLOAD THE GAME", 13., SKY);
-                    }
-                    let online = if net.failed {
-                        "RETRY CONNECTION"
-                    } else {
-                        "PLAY ONLINE"
-                    };
-                    if !web {
-                        button(p, ui, online, Action::Online);
-                        button(p, ui, "SERVER BROWSER", Action::Browser);
-                        let cursor = if net.editing { "_" } else { "" };
-                        let address = if net.address.is_empty() && !net.editing {
-                            "CLICK TO ENTER".to_string()
-                        } else {
-                            net.address.to_uppercase()
-                        };
-                        button(
-                            p,
-                            ui,
-                            &format!("SERVER / {address}{cursor}"),
-                            Action::EditServer,
-                        );
-                        let cursor = if net.editing_name { "_" } else { "" };
-                        button(
-                            p,
-                            ui,
-                            &format!("NAME / {}{cursor}", net.name),
-                            Action::EditName,
-                        );
-                    }
-                    label(p, &net.status, 13., SKY, 12);
-                    button(p, ui, "LOADOUT", Action::Loadout);
-                    button(p, ui, "SETTINGS", Action::Settings);
-                    button(p, ui, "PROFILE", Action::Profile);
-                    if !web {
-                        danger_button(p, ui, "QUIT", Action::Quit);
-                    }
-                });
-            }
-            Screen::Loadout => {
-                p.spawn(Node {
-                    column_gap: px(16),
-                    row_gap: px(16),
-                    flex_wrap: FlexWrap::Wrap,
-                    align_items: AlignItems::Start,
+            });
+            root.spawn(Node {
+                width: percent(100),
+                justify_content: JustifyContent::Center,
+                ..default()
+            })
+            .with_children(|p| {
+                kicker(
+                    p,
+                    &format!("TACTICAL ARENA  /  V{}", crate::update::VERSION),
+                    theme::TEXT_MUTED,
+                )
+            });
+            return;
+        }
+        Screen::Loadout => {
+            screen_header(root, ui, "PROFILE", "SELECT PRIMARY", true, |_| {});
+            root.spawn(Node {
+                flex_grow: 1.,
+                flex_direction: FlexDirection::Row,
+                column_gap: px(24),
+                padding: UiRect::top(px(24)),
+                align_items: AlignItems::Start,
+                ..default()
+            })
+            .with_children(|row| {
+                row.spawn(Node {
+                    width: px(640),
+                    flex_direction: FlexDirection::Column,
+                    row_gap: px(10),
                     ..default()
                 })
-                .with_children(|row| {
-                    column_panel(row, &ui.panel_blue, 32., 38., |p| {
-                        for (i, weapon) in WEAPONS.iter().enumerate() {
-                            weapon_button(
-                                p,
-                                ui,
-                                weapon.name,
-                                i == arsenal.selected,
-                                Action::Weapon(i),
-                            );
-                        }
-                        button(p, ui, "BACK", Action::Back);
-                    });
-                    row.spawn(panel(
-                        &ui.panel_dark,
-                        20.,
-                        Color::WHITE,
-                        Node {
-                            width: px(246),
-                            max_width: percent(100),
-                            padding: UiRect::all(px(12)),
-                            flex_direction: FlexDirection::Column,
-                            row_gap: px(8),
-                            ..default()
-                        },
-                    ))
-                    .with_children(|preview| {
-                        text(preview, "SENTINEL / PLAYER MODEL", 14., SKY);
-                        preview.spawn((
-                            ImageNode::new(ui.player_preview.clone()),
+                .with_children(|list| {
+                    for (i, weapon) in WEAPONS.iter().enumerate() {
+                        let selected = i == arsenal.selected;
+                        let kind = if selected { Kind::Selected } else { Kind::Secondary };
+                        let look = kind.look();
+                        list.spawn((
+                            Button,
+                            Hovered::default(),
+                            Action::Weapon(i),
+                            look,
                             Node {
-                                width: percent(100),
-                                aspect_ratio: Some(320. / 366.),
-                                ..default()
-                            },
-                        ));
-                    });
-                });
-            }
-            Screen::Settings => {
-                p.spawn(Node {
-                    flex_direction: FlexDirection::Row,
-                    column_gap: px(16),
-                    align_items: AlignItems::Start,
-                    flex_wrap: FlexWrap::Wrap,
-                    row_gap: px(16),
-                    ..default()
-                })
-                .with_children(|p| {
-                    column_panel(p, &ui.panel_blue, 32., 38., |p| {
-                        p.spawn(panel(
-                            &ui.panel,
-                            18.,
-                            Color::srgb(0.3, 0.36, 0.43),
-                            Node {
-                                width: px(72),
-                                height: px(72),
-                                align_self: AlignSelf::Center,
+                                padding: UiRect::axes(px(20), px(12)),
+                                border: UiRect::all(px(look.width)),
+                                flex_direction: FlexDirection::Row,
                                 align_items: AlignItems::Center,
-                                justify_content: JustifyContent::Center,
+                                column_gap: px(18),
                                 ..default()
                             },
+                            BackgroundColor(look.fill),
+                            BorderColor::all(look.edge),
                         ))
-                        .with_children(|p| {
-                            p.spawn((
-                                ImageNode::new(crosshairs.images[settings.crosshair].clone()),
-                                Node {
-                                    width: px(44),
-                                    height: px(44),
-                                    ..default()
-                                },
-                            ));
-                        });
-                        button(
-                            p,
-                            ui,
-                            &format!("CROSSHAIR / {}", CROSSHAIRS[settings.crosshair].0),
-                            Action::Crosshair,
-                        );
-                        for kind in SliderKind::ALL {
-                            setting_slider(p, kind, settings);
-                        }
-                        let on = |v: bool| if v { "ON" } else { "OFF" };
-                        button(
-                            p,
-                            ui,
-                            &format!("TEAM COLOURS / {}", settings.colour_mode.name()),
-                            Action::TeamColours,
-                        );
-                        button(
-                            p,
-                            ui,
-                            &format!("MINIMAP / {}", on(settings.minimap)),
-                            Action::Minimap,
-                        );
-                        button(
-                            p,
-                            ui,
-                            &format!("HEADSHOT DING / {}", on(settings.headshot_ding)),
-                            Action::HeadshotDing,
-                        );
-                    });
-                    column_panel(p, &ui.panel_blue, 32., 38., |p| {
-                        let on = |v: bool| if v { "ON" } else { "OFF" };
-                        button(
-                            p,
-                            ui,
-                            &format!("FULLSCREEN / {}", on(settings.fullscreen)),
-                            Action::Fullscreen,
-                        );
-                        button(
-                            p,
-                            ui,
-                            &format!("QUALITY / {}", settings.quality.name()),
-                            Action::Quality,
-                        );
-                        button(
-                            p,
-                            ui,
-                            &format!("RENDER SCALE / {}%", settings.render_scale),
-                            Action::RenderScale,
-                        );
-                        button(
-                            p,
-                            ui,
-                            &format!(
-                                "SHADOWS / {}",
-                                on(settings.quality.shadows(settings.shadows))
-                            ),
-                            Action::Shadows,
-                        );
-                        button(
-                            p,
-                            ui,
-                            &format!(
-                                "FPS LIMIT / {}",
-                                crate::graphics::fps_cap_name(settings.fps_cap)
-                            ),
-                            Action::FpsCap,
-                        );
-                        button(
-                            p,
-                            ui,
-                            &format!("FPS COUNTER / {}", on(settings.show_fps)),
-                            Action::Fps,
-                        );
-                        button(
-                            p,
-                            ui,
-                            &format!("INVERT Y (CONTROLLER) / {}", on(settings.pad_invert)),
-                            Action::PadInvert,
-                        );
-                        button(p, ui, "RESOLUTION / 1080p-4K", Action::Resolution);
-                        button(p, ui, "CONTROLS", Action::Controls);
-                        primary_button(
-                            p,
-                            ui,
-                            if session.settings_from == Screen::Paused {
-                                "BACK TO MATCH MENU"
-                            } else {
-                                "BACK"
-                            },
-                            Action::Back,
-                        );
-                    });
-                });
-            }
-            Screen::Controls => {
-                p.spawn(Node {
-                    flex_direction: FlexDirection::Row,
-                    column_gap: px(16),
-                    align_items: AlignItems::Start,
-                    flex_wrap: FlexWrap::Wrap,
-                    row_gap: px(16),
-                    ..default()
-                })
-                .with_children(|p| {
-                    column_panel(p, &ui.panel_blue, 32., 38., |p| {
-                        text(
-                            p,
-                            "CLICK AN ACTION, THEN PRESS A KEY  /  ESC CANCELS",
-                            12.,
-                            SKY,
-                        );
-                        if cfg!(target_arch = "wasm32") {
+                        .with_children(|item| {
                             text(
-                                p,
-                                "IN THE BROWSER CTRL CAN'T BE USED (CTRL+W CLOSES THE TAB)",
-                                11.,
-                                MUTED,
+                                item,
+                                &format!("{}", i + 1),
+                                14.,
+                                if selected { theme::BRAND_TEXT } else { theme::HUD_DIM },
                             );
-                        }
-                        for bind in Bind::ALL {
-                            let key = if rebind.0 == Some(bind) {
-                                "PRESS A KEY..."
-                            } else {
-                                settings.bindings.name(bind)
-                            };
-                            button(
-                                p,
-                                ui,
-                                &format!("{}  /  {key}", bind.label()),
-                                Action::Rebind(bind),
-                            );
-                        }
-                        button(p, ui, "RESET TO DEFAULTS", Action::ResetControls);
-                        primary_button(p, ui, "BACK", Action::Back);
-                    });
-                    column_panel(p, &ui.panel_blue, 32., 38., |p| {
-                        text(
-                            p,
-                            &format!("CONTROLLER  /  {:?} LAYOUT", pad.style).to_uppercase(),
-                            12.,
-                            SKY,
-                        );
-                        for line in pad.style.help().replace('\n', "   /   ").split("   /   ") {
-                            text(p, line, 15., Color::WHITE);
-                        }
-                        text(
-                            p,
-                            "MENUS: D-PAD OR STICK TO MOVE, CONFIRM / BACK WITH THE FACE BUTTONS",
-                            11.,
-                            MUTED,
-                        );
-                    });
-                });
-            }
-            Screen::Profile => {
-                column_panel(p, &ui.panel_blue, 32., 38., |p| {
-                    let badges = |p: &mut ChildSpawnerCommands, stats: [(String, &str); 3]| {
-                        p.spawn(Node {
-                            width: percent(100),
-                            flex_direction: FlexDirection::Row,
-                            justify_content: JustifyContent::SpaceBetween,
-                            ..default()
-                        })
-                        .with_children(|row| {
-                            for (value, caption) in &stats {
-                                stat_badge(row, ui, value, caption);
+                            item.spawn(Node {
+                                flex_grow: 1.,
+                                flex_direction: FlexDirection::Column,
+                                row_gap: px(4),
+                                ..default()
+                            })
+                            .with_children(|c| {
+                                text(c, weapon.name, 16., theme::TEXT);
+                                let rpm = 60. / weapon.interval;
+                                body(
+                                    c,
+                                    &format!(
+                                        "DMG {:.0}{}  /  {:.0} RPM  /  MAG {}  /  RELOAD {:.1} S  /  RANGE {:.0} M",
+                                        weapon.damage,
+                                        if weapon.pellets > 1 {
+                                            format!(" x{}", weapon.pellets)
+                                        } else {
+                                            String::new()
+                                        },
+                                        rpm,
+                                        weapon.magazine,
+                                        weapon.reload,
+                                        weapon.range
+                                    ),
+                                    12.,
+                                    theme::TEXT_MUTED,
+                                );
+                            });
+                            if selected {
+                                kicker(item, "EQUIPPED", theme::BRAND_TEXT);
                             }
                         });
+                    }
+                });
+                row.spawn((
+                    Node {
+                        flex_grow: 1.,
+                        padding: UiRect::all(px(20)),
+                        border: UiRect::all(px(1)),
+                        flex_direction: FlexDirection::Column,
+                        row_gap: px(14),
+                        ..default()
+                    },
+                    BackgroundColor(theme::SURFACE),
+                    BorderColor::all(theme::BORDER),
+                ))
+                .with_children(|card| {
+                    kicker(card, "SENTINEL  /  PLAYER MODEL", theme::ONLINE_TEXT);
+                    card.spawn((
+                        ImageNode::new(ui.player_preview.clone()),
+                        Node {
+                            height: px(300),
+                            aspect_ratio: Some(320. / 366.),
+                            align_self: AlignSelf::Center,
+                            ..default()
+                        },
+                    ));
+                    kicker(card, "RETICLE", theme::TEXT_MUTED);
+                    card.spawn(Node {
+                        flex_direction: FlexDirection::Row,
+                        flex_wrap: FlexWrap::Wrap,
+                        column_gap: px(8),
+                        row_gap: px(8),
+                        ..default()
+                    })
+                    .with_children(|grid| {
+                        for (i, image) in crosshairs.images.iter().enumerate() {
+                            let chosen = i == settings.crosshair;
+                            let kind = if chosen { Kind::Selected } else { Kind::Secondary };
+                            let look = kind.look();
+                            grid.spawn((
+                                Button,
+                                Hovered::default(),
+                                Action::PickCrosshair(i),
+                                look,
+                                Node {
+                                    width: px(56),
+                                    height: px(56),
+                                    border: UiRect::all(px(look.width)),
+                                    align_items: AlignItems::Center,
+                                    justify_content: JustifyContent::Center,
+                                    ..default()
+                                },
+                                BackgroundColor(look.fill),
+                                BorderColor::all(look.edge),
+                            ))
+                            .with_children(|b| {
+                                b.spawn((
+                                    ImageNode::new(image.clone()),
+                                    Node {
+                                        width: px(36),
+                                        height: px(36),
+                                        ..default()
+                                    },
+                                ));
+                            });
+                        }
+                    });
+                    body(
+                        card,
+                        &format!("{} RETICLE", CROSSHAIRS[settings.crosshair].0),
+                        12.,
+                        theme::TEXT_MUTED,
+                    );
+                });
+            });
+        }
+        Screen::Settings => {
+            screen_header(root, ui, "OPERATIONS", "SETTINGS", true, |right| {
+                cell(right, px(150), |p| {
+                    flat_button(p, "CONTROLS", Action::Controls, Kind::Secondary, 48., 14.)
+                });
+                cell(right, px(220), |p| {
+                    flat_button(
+                        p,
+                        "RESET TO DEFAULTS",
+                        Action::ResetSettings,
+                        Kind::Danger,
+                        48.,
+                        14.,
+                    )
+                });
+            });
+            root.spawn(Node {
+                flex_grow: 1.,
+                flex_direction: FlexDirection::Row,
+                column_gap: px(48),
+                padding: UiRect::top(px(20)),
+                ..default()
+            })
+            .with_children(|cols| {
+                cols.spawn(Node {
+                    flex_grow: 1.,
+                    flex_basis: px(0),
+                    flex_direction: FlexDirection::Column,
+                    row_gap: px(10),
+                    ..default()
+                })
+                .with_children(|c| {
+                    kicker(c, "INPUT + AUDIO", theme::TEXT_MUTED);
+                    for kind in SliderKind::ALL {
+                        setting_slider(c, kind, settings);
+                    }
+                    setting_row(c, "INVERT Y (PAD)", |p| {
+                        toggle(p, settings.pad_invert, Action::PadInvert)
+                    });
+                    setting_row(c, "FPS COUNTER", |p| {
+                        toggle(p, settings.show_fps, Action::Fps)
+                    });
+                    setting_row(c, "HEADSHOT DING", |p| {
+                        toggle(p, settings.headshot_ding, Action::HeadshotDing)
+                    });
+                });
+                cols.spawn(Node {
+                    flex_grow: 1.,
+                    flex_basis: px(0),
+                    flex_direction: FlexDirection::Column,
+                    row_gap: px(10),
+                    ..default()
+                })
+                .with_children(|c| {
+                    kicker(c, "GRAPHICS + HUD", theme::TEXT_MUTED);
+                    let pick = |c: &mut ChildSpawnerCommands, title: &str, value: &str, p: Pick| {
+                        setting_row(c, title, |row| {
+                            selector(row, value, Action::Cycle(p, false), Action::Cycle(p, true))
+                        });
                     };
-                    let kd = |k: u32, d: u32| format!("{:.2}", k as f32 / d.max(1) as f32);
-                    text(p, "LAST MATCH", 13., SKY);
-                    badges(
-                        p,
-                        [
-                            (session.kills.to_string(), "KILLS"),
-                            (session.deaths.to_string(), "DEATHS"),
-                            (kd(session.kills, session.deaths), "K/D"),
-                        ],
+                    pick(c, "QUALITY", settings.quality.name(), Pick::Quality);
+                    pick(
+                        c,
+                        "RENDER SCALE",
+                        &format!("{}%", settings.render_scale),
+                        Pick::RenderScale,
                     );
-                    text(p, "CAREER", 13., SKY);
-                    badges(
-                        p,
-                        [
-                            (career.kills.to_string(), "KILLS"),
-                            (career.deaths.to_string(), "DEATHS"),
-                            (kd(career.kills, career.deaths), "K/D"),
-                        ],
+                    pick(
+                        c,
+                        "FPS LIMIT",
+                        &crate::graphics::fps_cap_name(settings.fps_cap),
+                        Pick::FpsCap,
                     );
-                    text(
+                    pick(
+                        c,
+                        "RESOLUTION",
+                        &format!("{} X {}", window_size.x, window_size.y),
+                        Pick::Resolution,
+                    );
+                    pick(
+                        c,
+                        "CROSSHAIR",
+                        CROSSHAIRS[settings.crosshair].0,
+                        Pick::Crosshair,
+                    );
+                    pick(
+                        c,
+                        "TEAM COLOURS",
+                        settings.colour_mode.name(),
+                        Pick::TeamColours,
+                    );
+                    setting_row(c, "SHADOWS", |p| {
+                        toggle(
+                            p,
+                            settings.quality.shadows(settings.shadows),
+                            Action::Shadows,
+                        )
+                    });
+                    setting_row(c, "FULLSCREEN", |p| {
+                        toggle(p, settings.fullscreen, Action::Fullscreen)
+                    });
+                    setting_row(c, "MINIMAP", |p| {
+                        toggle(p, settings.minimap, Action::Minimap)
+                    });
+                });
+            });
+            body(
+                root,
+                if from_match {
+                    "Saved automatically  /  back returns to the match menu"
+                } else {
+                    "Saved automatically  /  first start picks Quality, Render scale and FPS limit from your graphics card"
+                },
+                13.,
+                theme::TEXT_MUTED,
+            );
+            return;
+        }
+        Screen::Controls => {
+            screen_header(root, ui, "OPERATIONS", "CONTROLS", true, |right| {
+                cell(right, px(220), |p| {
+                    flat_button(
                         p,
+                        "RESET TO DEFAULTS",
+                        Action::ResetControls,
+                        Kind::Danger,
+                        48.,
+                        14.,
+                    )
+                });
+            });
+            root.spawn(Node {
+                flex_grow: 1.,
+                flex_direction: FlexDirection::Row,
+                column_gap: px(48),
+                padding: UiRect::top(px(20)),
+                ..default()
+            })
+            .with_children(|cols| {
+                cols.spawn(Node {
+                    flex_grow: 1.,
+                    flex_basis: px(0),
+                    flex_direction: FlexDirection::Column,
+                    row_gap: px(8),
+                    ..default()
+                })
+                .with_children(|c| {
+                    kicker(
+                        c,
+                        "KEYBOARD  /  CLICK AN ACTION, THEN PRESS A KEY  /  ESC CANCELS",
+                        theme::TEXT_MUTED,
+                    );
+                    if cfg!(target_arch = "wasm32") {
+                        body(
+                            c,
+                            "In the browser Ctrl can't be used (Ctrl+W closes the tab).",
+                            12.,
+                            theme::TEXT_MUTED,
+                        );
+                    }
+                    for bind in Bind::ALL {
+                        let waiting = rebind.0 == Some(bind);
+                        let key = if waiting {
+                            "PRESS A KEY..."
+                        } else {
+                            settings.bindings.name(bind)
+                        };
+                        let kind = if waiting {
+                            Kind::Selected
+                        } else {
+                            Kind::Secondary
+                        };
+                        let look = kind.look();
+                        c.spawn((
+                            Button,
+                            Hovered::default(),
+                            Action::Rebind(bind),
+                            look,
+                            Node {
+                                min_height: px(48),
+                                padding: UiRect::horizontal(px(20)),
+                                border: UiRect::all(px(look.width)),
+                                flex_direction: FlexDirection::Row,
+                                align_items: AlignItems::Center,
+                                justify_content: JustifyContent::SpaceBetween,
+                                ..default()
+                            },
+                            BackgroundColor(look.fill),
+                            BorderColor::all(look.edge),
+                        ))
+                        .with_children(|r| {
+                            text(r, bind.label(), 14., theme::TEXT);
+                            text(
+                                r,
+                                key,
+                                14.,
+                                if waiting {
+                                    theme::BRAND_TEXT
+                                } else {
+                                    theme::TEXT
+                                },
+                            );
+                        });
+                    }
+                });
+                cols.spawn((
+                    Node {
+                        flex_grow: 1.,
+                        flex_basis: px(0),
+                        align_self: AlignSelf::Start,
+                        padding: UiRect::all(px(24)),
+                        border: UiRect::all(px(1)),
+                        flex_direction: FlexDirection::Column,
+                        row_gap: px(10),
+                        ..default()
+                    },
+                    BackgroundColor(theme::SURFACE),
+                    BorderColor::all(theme::BORDER),
+                ))
+                .with_children(|c| {
+                    kicker(
+                        c,
+                        &format!("CONTROLLER  /  {:?} LAYOUT", pad.style).to_uppercase(),
+                        theme::ONLINE_TEXT,
+                    );
+                    for line in pad.style.help().replace('\n', "   /   ").split("   /   ") {
+                        text(c, line, 14., theme::TEXT);
+                    }
+                    body(
+                        c,
+                        "Menus: d-pad or stick to move, confirm / back with the face buttons",
+                        12.,
+                        theme::TEXT_MUTED,
+                    );
+                });
+            });
+            return;
+        }
+        Screen::Profile => {
+            screen_header(root, ui, "PROFILE", "SERVICE RECORD", true, |_| {});
+            let kd = |k: u32, d: u32| format!("{:.2}", k as f32 / d.max(1) as f32);
+            root.spawn(Node {
+                flex_grow: 1.,
+                flex_direction: FlexDirection::Row,
+                column_gap: px(24),
+                padding: UiRect::top(px(24)),
+                align_items: AlignItems::Start,
+                ..default()
+            })
+            .with_children(|row| {
+                row.spawn((
+                    Node {
+                        width: px(340),
+                        padding: UiRect::all(px(20)),
+                        border: UiRect::all(px(1)),
+                        flex_direction: FlexDirection::Column,
+                        row_gap: px(12),
+                        ..default()
+                    },
+                    BackgroundColor(theme::SURFACE),
+                    BorderColor::all(theme::BORDER),
+                ))
+                .with_children(|card| {
+                    kicker(card, "OPERATOR", theme::ONLINE_TEXT);
+                    heading(card, ui, &net.name.to_uppercase(), 30., theme::TEXT);
+                    card.spawn((
+                        ImageNode::new(ui.player_preview.clone()),
+                        Node {
+                            width: percent(100),
+                            aspect_ratio: Some(320. / 366.),
+                            ..default()
+                        },
+                    ));
+                });
+                row.spawn(Node {
+                    flex_grow: 1.,
+                    flex_direction: FlexDirection::Column,
+                    row_gap: px(14),
+                    ..default()
+                })
+                .with_children(|col| {
+                    kicker(col, "CAREER", theme::TEXT_MUTED);
+                    col.spawn(Node {
+                        flex_direction: FlexDirection::Row,
+                        column_gap: px(12),
+                        ..default()
+                    })
+                    .with_children(|tiles| {
+                        stat_badge(tiles, ui, &career.kills.to_string(), "KILLS");
+                        stat_badge(tiles, ui, &career.deaths.to_string(), "DEATHS");
+                        stat_badge(tiles, ui, &kd(career.kills, career.deaths), "K/D");
+                        stat_badge(tiles, ui, &career.wins.to_string(), "WINS");
+                    });
+                    body(
+                        col,
                         &format!(
-                            "{} MATCHES   /   {} WINS   /   {:.0}% WIN RATE",
+                            "{} matches  /  {:.0}% win rate",
                             career.matches,
-                            career.wins,
                             career.wins as f32 * 100. / career.matches.max(1) as f32
                         ),
                         14.,
-                        Color::WHITE,
+                        theme::TEXT_MUTED,
                     );
-                    button(p, ui, "BACK", Action::Back);
+                    kicker(col, "LAST MATCH", theme::TEXT_MUTED);
+                    col.spawn(Node {
+                        flex_direction: FlexDirection::Row,
+                        column_gap: px(12),
+                        ..default()
+                    })
+                    .with_children(|tiles| {
+                        stat_badge(tiles, ui, &session.kills.to_string(), "KILLS");
+                        stat_badge(tiles, ui, &session.deaths.to_string(), "DEATHS");
+                        stat_badge(tiles, ui, &kd(session.kills, session.deaths), "K/D");
+                        stat_badge(tiles, ui, session.map.name(), "MAP");
+                    });
                 });
-            }
-            Screen::Paused => {
-                column_panel(p, &ui.panel_blue, 32., 38., |p| {
-                    primary_button(p, ui, "RESUME", Action::Resume);
-                    button(p, ui, "SETTINGS", Action::Settings);
-                    danger_button(p, ui, "LEAVE MATCH", Action::Back);
+            });
+        }
+        Screen::Paused => {
+            root.spawn(Node {
+                flex_grow: 1.,
+                flex_direction: FlexDirection::Column,
+                justify_content: JustifyContent::Center,
+                row_gap: px(12),
+                width: px(420),
+                ..default()
+            })
+            .with_children(|p| {
+                kicker(
+                    p,
+                    &format!("{}  /  {}", session.map.name(), session.mode.name()),
+                    theme::ONLINE_TEXT,
+                );
+                heading(p, ui, "PAUSED", 44., theme::TEXT);
+                p.spawn(Node {
+                    height: px(8),
+                    ..default()
                 });
-            }
-            Screen::Dead => {
-                column_panel(p, &ui.panel_dark, 18., 26., |p| {
-                    standings_table(p);
-                    primary_button(p, ui, "REDEPLOY", Action::Respawn);
-                    button(p, ui, "MAIN MENU", Action::Back);
+                primary_button(p, ui, "RESUME", Action::Resume);
+                button(p, ui, "SETTINGS", Action::Settings);
+                button(p, ui, "CONTROLS", Action::Controls);
+                danger_button(p, ui, "LEAVE MATCH", Action::Back);
+            });
+        }
+        Screen::Results => {
+            let outcome = board.outcome(session);
+            let colour = match outcome {
+                Outcome::Win => theme::GOLD,
+                Outcome::Draw => theme::TEXT,
+                Outcome::Loss => theme::DANGER_TEXT,
+            };
+            root.spawn(Node {
+                flex_grow: 1.,
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                row_gap: px(14),
+                ..default()
+            })
+            .with_children(|p| {
+                kicker(
+                    p,
+                    &format!("{}  /  {}", session.map.name(), session.mode.name()),
+                    theme::ONLINE_TEXT,
+                );
+                heading(p, ui, &title, 64., colour);
+                let summary = match session.mode {
+                    mode if !mode.teams() => format!(
+                        "You placed {}  /  winner {}",
+                        score::ordinal(board.place(PLAYER)),
+                        score::name(board.leader())
+                    ),
+                    _ => format!("Blue {}  /  Red {}", session.blue, session.red),
+                };
+                body(p, &summary, 16., theme::TEXT_MUTED);
+                p.spawn(Node {
+                    flex_direction: FlexDirection::Row,
+                    column_gap: px(12),
+                    width: px(640),
+                    ..default()
+                })
+                .with_children(|tiles| {
+                    stat_badge(tiles, ui, &session.kills.to_string(), "KILLS");
+                    stat_badge(tiles, ui, &session.deaths.to_string(), "DEATHS");
+                    stat_badge(
+                        tiles,
+                        ui,
+                        &format!("{:.2}", session.kills as f32 / session.deaths.max(1) as f32),
+                        "K/D",
+                    );
                 });
-            }
-            Screen::Results => {
-                column_panel(p, &ui.panel_dark, 18., 26., |p| {
-                    let summary = match session.mode {
-                        mode if !mode.teams() => format!(
-                            "YOU PLACED {}   /   WINNER {}",
-                            score::ordinal(board.place(PLAYER)),
-                            score::name(board.leader())
-                        ),
-                        _ => format!("BLUE {}   /   RED {}", session.blue, session.red),
-                    };
-                    text(p, &summary, 17., Color::WHITE);
-                    standings_table(p);
+                p.spawn((
+                    Node {
+                        padding: UiRect::axes(px(24), px(16)),
+                        border: UiRect::all(px(1)),
+                        flex_direction: FlexDirection::Column,
+                        ..default()
+                    },
+                    BackgroundColor(theme::SURFACE),
+                    BorderColor::all(theme::BORDER),
+                ))
+                .with_children(standings_table);
+                p.spawn(Node {
+                    flex_direction: FlexDirection::Row,
+                    column_gap: px(10),
+                    width: px(640),
+                    ..default()
+                })
+                .with_children(|b| {
                     if net.active() {
-                        text(p, "NEXT MATCH STARTS SHORTLY", 15., SKY);
+                        cell(b, Val::Auto, |p| {
+                            text(p, "NEXT MATCH STARTS SHORTLY", 15., theme::ONLINE_TEXT)
+                        });
                     } else {
-                        primary_button(p, ui, "PLAY AGAIN", Action::Play);
+                        cell(b, Val::Auto, |p| {
+                            primary_button(p, ui, "PLAY AGAIN", Action::Play)
+                        });
                     }
-                    button(p, ui, "MAIN MENU", Action::Back);
+                    cell(b, Val::Auto, |p| button(p, ui, "MAIN MENU", Action::Back));
                 });
-            }
-            Screen::Servers => {
-                sized_panel(p, &ui.panel_blue, 32., 38., 900., |p| {
-                    let entries = browser.entries();
-                    if entries.is_empty() {
-                        text(p, "LOOKING FOR SERVERS...", 14., SKY);
-                    }
-                    for (i, entry) in entries.iter().enumerate() {
-                        let row = crate::browser::describe(entry);
-                        if crate::browser::joinable(entry) {
-                            button(p, ui, &row, Action::JoinServer(i));
-                        } else {
-                            text(p, &row, 13., MUTED);
-                        }
-                    }
-                    text(
+            });
+        }
+        Screen::Servers => {
+            screen_header(root, ui, "MULTIPLAYER", "SERVER BROWSER", true, |right| {
+                cell(right, px(150), |p| {
+                    flat_button(
                         p,
-                        "RECENT SERVERS, THIS GAME'S SERVER AND THE PUBLIC LIST",
-                        11.,
-                        MUTED,
-                    );
-                    button(p, ui, "REFRESH", Action::RefreshServers);
-                    button(p, ui, "BACK", Action::Back);
+                        "REFRESH",
+                        Action::RefreshServers,
+                        Kind::Secondary,
+                        48.,
+                        14.,
+                    )
                 });
-            }
-            Screen::Vote => {
+            });
+            root.spawn(Node {
+                flex_grow: 1.,
+                flex_direction: FlexDirection::Column,
+                row_gap: px(6),
+                padding: UiRect::top(px(20)),
+                ..default()
+            })
+            .with_children(|table| {
+                let columns = |r: &mut ChildSpawnerCommands, cells: [&str; 5], colour: Color, size: f32| {
+                    for (i, (value, width)) in cells
+                        .iter()
+                        .zip([Val::Auto, px(190), px(230), px(150), px(90)])
+                        .enumerate()
+                    {
+                        r.spawn(Node {
+                            width,
+                            flex_grow: if i == 0 { 1. } else { 0. },
+                            justify_content: if i == 4 {
+                                JustifyContent::End
+                            } else {
+                                JustifyContent::Start
+                            },
+                            ..default()
+                        })
+                        .with_children(|c| text(c, value, size, colour));
+                    }
+                };
+                table
+                    .spawn(Node {
+                        padding: UiRect::horizontal(px(20)),
+                        flex_direction: FlexDirection::Row,
+                        ..default()
+                    })
+                    .with_children(|r| {
+                        columns(r, ["SERVER", "MAP", "MODE", "PLAYERS", "PING"], theme::TEXT_MUTED, 11.)
+                    });
+                let entries = browser.entries();
+                if entries.is_empty() {
+                    body(table, "Looking for servers...", 14., theme::TEXT_MUTED);
+                }
+                for (i, entry) in entries.iter().enumerate() {
+                    let joinable = crate::browser::joinable(entry);
+                    let row = crate::browser::columns(entry);
+                    let look = Kind::Secondary.look();
+                    let mut r = table.spawn((
+                        Node {
+                            min_height: px(52),
+                            padding: UiRect::horizontal(px(20)),
+                            border: UiRect::all(px(1)),
+                            flex_direction: FlexDirection::Row,
+                            align_items: AlignItems::Center,
+                            ..default()
+                        },
+                        BackgroundColor(theme::SURFACE),
+                        BorderColor::all(theme::BORDER),
+                    ));
+                    if joinable {
+                        r.insert((Button, Hovered::default(), Action::JoinServer(i), look));
+                    }
+                    r.with_children(|r| {
+                        let colour = if joinable { theme::TEXT } else { theme::DISABLED_TEXT };
+                        columns(
+                            r,
+                            [&row[0], &row[1], &row[2], &row[3], &row[4]],
+                            colour,
+                            14.,
+                        )
+                    });
+                }
+                body(
+                    table,
+                    "Recent servers, this game's server and the public list  /  refreshes every 10 s",
+                    12.,
+                    theme::TEXT_MUTED,
+                );
+            });
+        }
+        Screen::Vote => {
+            screen_header(
+                root,
+                ui,
+                &format!(
+                    "{}  /  VOTE",
+                    if vote.online { "ONLINE" } else { "OFFLINE" }
+                ),
+                "NEXT MATCH",
+                false,
+                |_| {},
+            );
+            root.spawn(Node {
+                flex_grow: 1.,
+                flex_direction: FlexDirection::Column,
+                justify_content: JustifyContent::Center,
+                row_gap: px(18),
+                ..default()
+            })
+            .with_children(|p| {
                 vote_cards(p, ui, vote);
                 p.spawn(Node {
                     width: percent(100),
                     justify_content: JustifyContent::Center,
                     ..default()
                 })
-                .with_children(|p| label(p, "", 16., SKY, 11));
-            }
-            Screen::Playing => {}
+                .with_children(|p| label(p, "", 16., theme::ONLINE_TEXT, 11));
+            });
         }
-    });
-    label(root, &help(settings), 12., MUTED, 10);
+        Screen::Dead | Screen::Playing => {}
+    }
+    if !from_match || screen != Screen::Settings {
+        label(root, &help(settings), 12., theme::HUD_DIM, 10);
+    }
 }
 /// Online chat, bottom left above the controls help.
 #[derive(Component)]
@@ -968,8 +1856,8 @@ pub struct ChatBox;
 fn chat_box(root: &mut ChildSpawnerCommands) {
     root.spawn(Node {
         position_type: PositionType::Absolute,
-        left: px(24),
-        bottom: px(120),
+        left: px(28),
+        bottom: px(66),
         max_width: px(560),
         flex_direction: FlexDirection::Column,
         ..default()
@@ -978,15 +1866,15 @@ fn chat_box(root: &mut ChildSpawnerCommands) {
         p.spawn((
             ChatBox,
             Text::new(""),
-            TextFont {
-                font_size: 15.0.into(),
+            theme::mono(13., 700),
+            TextColor(theme::TEXT),
+            Node {
+                padding: UiRect::axes(px(10), px(4)),
+                border: UiRect::all(px(0)),
                 ..default()
             },
-            TextColor(Color::WHITE),
-            TextShadow {
-                offset: Vec2::splat(1.5),
-                color: Color::srgba(0., 0., 0., 0.85),
-            },
+            BackgroundColor(Color::NONE),
+            BorderColor::all(theme::ONLINE),
         ));
     });
 }
@@ -994,7 +1882,7 @@ fn chat_box(root: &mut ChildSpawnerCommands) {
 pub fn chat(
     net: Res<crate::net::Net>,
     time: Res<Time>,
-    mut boxes: Query<(&mut Text, &mut TextColor), With<ChatBox>>,
+    mut boxes: Query<(&mut Text, &mut TextColor, &mut BackgroundColor, &mut Node), With<ChatBox>>,
 ) {
     let mut lines: Vec<String> = net.chat_log.iter().map(|(l, _)| l.clone()).collect();
     if net.chat_open {
@@ -1004,46 +1892,34 @@ pub fn chat(
             " "
         };
         lines.push(format!(
-            "SAY:  {}{cursor}   (ENTER SEND / ESC CANCEL)",
+            "SAY: {}{cursor}   (ENTER SEND / ESC CANCEL)",
             net.chat_draft
         ));
     }
     let value = lines.join("\n");
-    for (mut text, mut color) in &mut boxes {
+    for (mut text, mut color, mut fill, mut node) in &mut boxes {
         if text.0 != value {
             text.0 = value.clone();
         }
-        let target = if net.chat_open { SKY } else { Color::WHITE };
+        let target = if net.chat_open {
+            theme::ONLINE_TEXT
+        } else {
+            theme::TEXT
+        };
         if color.0 != target {
             color.0 = target;
         }
+        // Lines sit on a 60% plate; typing adds a blue outline.
+        fill.0 = if value.is_empty() {
+            Color::NONE
+        } else {
+            theme::hud_plate().with_alpha(0.6)
+        };
+        let edge = px(if net.chat_open { 1. } else { 0. });
+        if node.border.top != edge {
+            node.border = UiRect::all(edge);
+        }
     }
-}
-/// The kill feed, top right below the FPS counter.
-fn kill_feed(root: &mut ChildSpawnerCommands) {
-    root.spawn(Node {
-        position_type: PositionType::Absolute,
-        right: px(24),
-        top: px(48),
-        flex_direction: FlexDirection::Column,
-        align_items: AlignItems::End,
-        ..default()
-    })
-    .with_children(|p| {
-        p.spawn((
-            KillFeed,
-            Text::new(""),
-            TextFont {
-                font_size: 14.0.into(),
-                ..default()
-            },
-            TextColor(Color::WHITE),
-            TextShadow {
-                offset: Vec2::splat(1.5),
-                color: Color::srgba(0., 0., 0., 0.8),
-            },
-        ));
-    });
 }
 /// Full standings, shown while the scoreboard key is held.
 fn score_overlay(root: &mut ChildSpawnerCommands, ui: &UiAssets) {
@@ -1092,8 +1968,8 @@ fn death_hud(root: &mut ChildSpawnerCommands, ui: &UiAssets, title: &str) {
                     ..default()
                 })
                 .with_children(|p| {
-                    text(p, title, 22., Color::WHITE);
-                    label(p, "", 15., Color::srgb(1., 0.88, 0.84), 7);
+                    heading(p, ui, title, 30., theme::DANGER_TEXT);
+                    label(p, "", 14., theme::TEXT, 7);
                 });
             });
         let plate = Color::srgba(0.4, 0.48, 0.56, 0.94);
@@ -1103,7 +1979,7 @@ fn death_hud(root: &mut ChildSpawnerCommands, ui: &UiAssets, title: &str) {
                     padding: UiRect::axes(px(18), px(7)),
                     ..default()
                 })
-                .with_children(|p| label(p, "", 15., SKY, 4));
+                .with_children(|p| label(p, "", 15., theme::ONLINE_TEXT, 4));
             });
     });
     kill_feed(root);
@@ -1136,60 +2012,215 @@ fn death_hud(root: &mut ChildSpawnerCommands, ui: &UiAssets, title: &str) {
                     .with_children(|cell| button(cell, ui, title, action));
                 }
             });
-            label(p, "", 14., SKY, 9);
+            label(p, "", 14., theme::ONLINE_TEXT, 9);
             primary_button(p, ui, "REDEPLOY", Action::Respawn);
             button(p, ui, "MAIN MENU", Action::Back);
         });
     });
 }
-fn hud(
-    root: &mut ChildSpawnerCommands,
-    ui: &UiAssets,
-    crosshairs: &Crosshairs,
-    settings: &Settings,
-) {
-    let plate = Color::srgba(0.4, 0.48, 0.56, 0.94);
-    root.spawn(Node {
-        width: percent(100),
-        flex_direction: FlexDirection::Row,
-        justify_content: JustifyContent::SpaceBetween,
-        align_items: AlignItems::Start,
-        ..default()
+/// HUD pieces updated every frame by `hud_widgets`.
+#[derive(Component)]
+pub struct HpFill;
+#[derive(Component)]
+pub struct HpText;
+#[derive(Component)]
+pub struct WeaponSlot(usize);
+#[derive(Component)]
+pub struct WeaponSlotName(usize);
+#[derive(Component)]
+pub struct FeedRow(usize);
+#[derive(Component)]
+pub struct FeedHeadshot(usize);
+/// Short mode names for the match bar.
+fn mode_short(mode: Mode) -> &'static str {
+    match mode {
+        Mode::FreeForAll => "FFA",
+        Mode::TeamDeathmatch => "TDM",
+        Mode::CaptureTheFlag => "CTF",
+        Mode::KingOfTheHill => "KOTH",
+        Mode::GunGame => "GUN GAME",
+        Mode::KillConfirmed => "KC",
+    }
+}
+/// A HUD plate (82% black, or 70% for lighter ones).
+fn plate(light: bool) -> BackgroundColor {
+    BackgroundColor(if light {
+        theme::hud_plate_light()
+    } else {
+        theme::hud_plate()
     })
-    .with_children(|row| {
-        row.spawn(panel(&ui.panel_dark, 18., plate, Node::default()))
-            .with_children(|p| {
-                p.spawn(Node {
-                    padding: UiRect::axes(px(18), px(11)),
-                    ..default()
-                })
-                .with_children(|p| label(p, "", 16., Color::WHITE, 1));
-            });
-    });
+}
+/// The kill feed, top right under the FPS counter: one plate per line,
+/// `HS` in gold for headshots.
+fn kill_feed(root: &mut ChildSpawnerCommands) {
     root.spawn(Node {
         position_type: PositionType::Absolute,
-        left: percent(0),
-        top: percent(13.),
-        width: percent(100),
+        right: px(20),
+        top: px(40),
         flex_direction: FlexDirection::Column,
-        align_items: AlignItems::Center,
-        row_gap: px(6),
+        align_items: AlignItems::End,
+        row_gap: px(3),
         ..default()
     })
     .with_children(|p| {
-        p.spawn(panel(&ui.panel_dark, 18., plate, Node::default()))
-            .with_children(|p| {
-                p.spawn(Node {
-                    padding: UiRect::axes(px(18), px(7)),
+        for i in 0..4 {
+            p.spawn((
+                FeedRow(i),
+                Node {
+                    padding: UiRect::axes(px(10), px(4)),
                     ..default()
-                })
-                .with_children(|p| label(p, "", 15., SKY, 4));
+                },
+                plate(true),
+                Visibility::Hidden,
+            ))
+            .with_children(|row| {
+                row.spawn((Text::new(""), theme::mono(13., 700), TextColor(theme::TEXT)))
+                    .with_child((
+                        FeedHeadshot(i),
+                        TextSpan::new(""),
+                        theme::mono(13., 800),
+                        TextColor(theme::GOLD),
+                    ));
             });
-        label(p, "", 17., DANGER, 6);
+        }
+    });
+}
+/// Fills the HP bar, weapon slots and kill feed.
+pub fn hud_widgets(
+    player: Single<&Player>,
+    arsenal: Res<Arsenal>,
+    board: Res<Scoreboard>,
+    mut fills: Query<(&mut Node, &mut BackgroundColor), (With<HpFill>, Without<WeaponSlot>)>,
+    mut hp_texts: Query<(&mut Text, &mut TextColor), (With<HpText>, Without<FeedRow>)>,
+    mut slots: Query<(&WeaponSlot, &mut BackgroundColor), Without<HpFill>>,
+    mut slot_names: Query<
+        (&WeaponSlotName, &mut Node, &mut TextColor),
+        (Without<HpFill>, Without<HpText>),
+    >,
+    mut rows: Query<(&FeedRow, &mut Visibility, &Children)>,
+    mut row_texts: Query<&mut Text, (Without<HpText>, Without<FeedRow>)>,
+    mut spans: Query<(&FeedHeadshot, &mut TextSpan)>,
+) {
+    let hp = player.health.clamp(0., 100.);
+    let low = hp < 30.;
+    for (mut node, mut colour) in &mut fills {
+        node.width = percent(hp);
+        colour.0 = if low { theme::DANGER } else { theme::HEALTH };
+    }
+    for (mut text, mut colour) in &mut hp_texts {
+        let value = format!("{:.0}  / HP", hp.ceil());
+        if text.0 != value {
+            text.0 = value;
+        }
+        colour.0 = if low {
+            Color::WHITE
+        } else {
+            Color::srgb(0.024, 0.125, 0.063)
+        };
+    }
+    for (slot, mut colour) in &mut slots {
+        colour.0 = if slot.0 == arsenal.selected {
+            theme::BRAND
+        } else {
+            theme::hud_plate()
+        };
+    }
+    for (slot, mut node, mut colour) in &mut slot_names {
+        let active = slot.0 == arsenal.selected;
+        node.display = if active { Display::Flex } else { Display::None };
+        colour.0 = if active { Color::WHITE } else { theme::HUD_DIM };
+    }
+    let lines: Vec<&str> = board.feed.iter().rev().map(|(l, _)| l.as_str()).collect();
+    for (row, mut visibility, children) in &mut rows {
+        let line = lines.get(row.0).copied();
+        let want = if line.is_some() {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        };
+        if *visibility != want {
+            *visibility = want;
+        }
+        let line = line.unwrap_or("");
+        let (main, head) = match line.strip_suffix(score::HEADSHOT_MARK) {
+            Some(rest) => (rest, "  HS"),
+            None => (line, ""),
+        };
+        for child in children.iter() {
+            if let Ok(mut text) = row_texts.get_mut(child)
+                && text.0 != main
+            {
+                text.0 = main.to_string();
+            }
+        }
+        for (span, mut value) in &mut spans {
+            if span.0 == row.0 && value.0 != head {
+                value.0 = head.to_string();
+            }
+        }
+    }
+}
+fn hud(
+    root: &mut ChildSpawnerCommands,
+    _ui: &UiAssets,
+    crosshairs: &Crosshairs,
+    settings: &Settings,
+) {
+    // Match bar, top centre: MAP / MODE / time, the score line under it,
+    // then notices and TAKING FIRE.
+    root.spawn(Node {
+        position_type: PositionType::Absolute,
+        left: percent(0),
+        top: px(18),
+        width: percent(100),
+        flex_direction: FlexDirection::Column,
+        align_items: AlignItems::Center,
+        row_gap: px(4),
+        ..default()
+    })
+    .with_children(|p| {
+        p.spawn((
+            Node {
+                padding: UiRect::axes(px(18), px(6)),
+                flex_direction: FlexDirection::Row,
+                align_items: AlignItems::Center,
+                column_gap: px(14),
+                ..default()
+            },
+            plate(false),
+        ))
+        .with_children(|bar| {
+            bar.spawn((
+                Text::new(""),
+                theme::mono(13., 700),
+                TextColor(Color::srgb(0.73, 0.74, 0.79)),
+                Label(20),
+            ));
+            bar.spawn((
+                Text::new(""),
+                theme::mono(22., 800),
+                TextColor(theme::TEXT),
+                Label(21),
+            ));
+        });
+        p.spawn((
+            Node {
+                padding: UiRect::axes(px(14), px(4)),
+                ..default()
+            },
+            plate(true),
+        ))
+        .with_children(|p| label(p, "", 13., theme::TEXT, 4));
+        p.spawn(Node {
+            height: px(10),
+            ..default()
+        });
+        label(p, "", 17., theme::DANGER_TEXT, 6);
     });
     kill_feed(root);
     chat_box(root);
-    score_overlay(root, ui);
+    score_overlay(root, _ui);
+    // Crosshair.
     root.spawn(Node {
         position_type: PositionType::Absolute,
         left: percent(0),
@@ -1212,28 +2243,137 @@ fn hud(
             },
         ));
     });
-    root.spawn(Node {
-        width: percent(100),
-        flex_direction: FlexDirection::Row,
-        justify_content: JustifyContent::SpaceBetween,
-        align_items: AlignItems::End,
-        ..default()
-    })
-    .with_children(|row| {
-        row.spawn(panel(&ui.panel_dark, 18., plate, Node::default()))
-            .with_children(|p| {
-                p.spawn(Node {
-                    padding: UiRect::axes(px(18), px(11)),
-                    ..default()
-                })
-                .with_children(|p| label(p, "", 18., Color::WHITE, 2));
-            });
-        row.spawn(Node {
-            flex_direction: FlexDirection::Column,
-            align_items: AlignItems::End,
+    // HP bar, bottom left.
+    root.spawn((
+        Node {
+            position_type: PositionType::Absolute,
+            left: px(28),
+            bottom: px(28),
+            width: px(300),
+            height: px(26),
+            ..default()
+        },
+        plate(false),
+    ))
+    .with_children(|bar| {
+        bar.spawn((
+            HpFill,
+            Node {
+                position_type: PositionType::Absolute,
+                left: px(0),
+                top: px(0),
+                bottom: px(0),
+                width: percent(100),
+                ..default()
+            },
+            BackgroundColor(theme::HEALTH),
+        ));
+        bar.spawn(Node {
+            position_type: PositionType::Absolute,
+            left: px(10),
+            top: px(0),
+            bottom: px(0),
+            align_items: AlignItems::Center,
             ..default()
         })
-        .with_children(|p| label(p, &help(settings), 11., MUTED, 10));
+        .with_children(|p| {
+            p.spawn((
+                HpText,
+                Text::new(""),
+                theme::mono(13., 800),
+                TextColor(Color::srgb(0.024, 0.125, 0.063)),
+            ));
+        });
+    });
+    // Weapon slots, bottom centre.
+    root.spawn(Node {
+        position_type: PositionType::Absolute,
+        left: percent(0),
+        bottom: px(28),
+        width: percent(100),
+        justify_content: JustifyContent::Center,
+        ..default()
+    })
+    .with_children(|p| {
+        p.spawn(Node {
+            flex_direction: FlexDirection::Row,
+            column_gap: px(4),
+            ..default()
+        })
+        .with_children(|row| {
+            for (i, weapon) in WEAPONS.iter().enumerate() {
+                row.spawn((
+                    WeaponSlot(i),
+                    Node {
+                        height: px(30),
+                        min_width: px(30),
+                        padding: UiRect::horizontal(px(8)),
+                        align_items: AlignItems::Center,
+                        justify_content: JustifyContent::Center,
+                        column_gap: px(8),
+                        ..default()
+                    },
+                    plate(false),
+                ))
+                .with_children(|s| {
+                    text(s, &format!("{}", i + 1), 12., theme::TEXT);
+                    s.spawn((
+                        WeaponSlotName(i),
+                        Text::new(weapon.name),
+                        theme::mono(12., 700),
+                        TextColor(Color::WHITE),
+                        Node {
+                            display: Display::None,
+                            ..default()
+                        },
+                    ));
+                });
+            }
+        });
+    });
+    // Ammo, bottom right: weapon plate, then magazine / reserve.
+    root.spawn(Node {
+        position_type: PositionType::Absolute,
+        right: px(28),
+        bottom: px(28),
+        flex_direction: FlexDirection::Column,
+        align_items: AlignItems::End,
+        row_gap: px(2),
+        ..default()
+    })
+    .with_children(|p| {
+        p.spawn((
+            Node {
+                padding: UiRect::axes(px(8), px(2)),
+                ..default()
+            },
+            plate(true),
+        ))
+        .with_children(|p| label(p, "", 12., Color::srgb(0.73, 0.74, 0.79), 23));
+        p.spawn((
+            Node {
+                padding: UiRect::new(px(8), px(8), px(2), px(4)),
+                flex_direction: FlexDirection::Row,
+                align_items: AlignItems::Baseline,
+                column_gap: px(6),
+                ..default()
+            },
+            plate(false),
+        ))
+        .with_children(|p| {
+            p.spawn((
+                Text::new(""),
+                theme::mono(40., 800),
+                TextColor(theme::TEXT),
+                Label(24),
+            ));
+            p.spawn((
+                Text::new(""),
+                theme::mono(16., 700),
+                TextColor(theme::HUD_DIM),
+                Label(25),
+            ));
+        });
     });
 }
 pub fn setup(mut commands: Commands, assets: Res<AssetServer>) {
@@ -1249,7 +2389,8 @@ pub fn setup(mut commands: Commands, assets: Res<AssetServer>) {
         check_off: assets.load("ui/adventure/check_off.png"),
         bar_track: assets.load("ui/adventure/bar_track.png"),
         bar_fill: assets.load("ui/adventure/bar_fill.png"),
-        banner: assets.load("ui/adventure/banner.png"),
+        banner: assets.load("ui/banner.png"),
+        display_font: assets.load("fonts/Montserrat.ttf"),
         hexagon: assets.load("ui/adventure/hexagon.png"),
         player_preview: assets.load("ui/sentinel-preview.png"),
         map_sector05: assets.load("ui/maps/sector05.png"),
@@ -1291,7 +2432,6 @@ pub fn refresh(
     arsenal: Res<Arsenal>,
     career: Res<Career>,
     progress: Res<BuildProgress>,
-    player: Single<&Player>,
     crosshairs: Res<Crosshairs>,
     ui: Res<UiAssets>,
     mouse: Res<ButtonInput<MouseButton>>,
@@ -1299,7 +2439,10 @@ pub fn refresh(
     roots: Query<Entity, With<UiRoot>>,
     mut labels: Query<(&Label, &mut Text)>,
     mut bars: Query<&mut Node, With<LoadingBar>>,
-    mut reticles: Query<(&mut ImageNode, &mut UiTransform), With<Crosshair>>,
+    (mut reticles, window): (
+        Query<(&mut ImageNode, &mut UiTransform), With<Crosshair>>,
+        Single<&Window, With<bevy::window::PrimaryWindow>>,
+    ),
     (board, rebind, objective, spectate, pad, vote, net, updater, browser): (
         Res<Scoreboard>,
         Res<Rebind>,
@@ -1319,14 +2462,23 @@ pub fn refresh(
     if state.0 == screen && (screen != Screen::Menu || *failed == net.failed) {
         for (tag, mut text) in &mut labels {
             let value = match tag.0 {
-                1 => format!(
-                    "{:03}  HP     /     {}     /     {}     /     {:02} : {:02}",
-                    player.health.max(0.) as u32,
-                    session.map.name(),
-                    session.mode.name(),
+                20 => format!("{}  /  {}  /", session.map.name(), mode_short(session.mode)),
+                21 => format!(
+                    "{:02}:{:02}",
                     session.remaining as u32 / 60,
                     session.remaining as u32 % 60
                 ),
+                23 => format!(
+                    "{}{}",
+                    WEAPONS[arsenal.selected].name,
+                    if arsenal.reload > 0. {
+                        "  /  RELOADING"
+                    } else {
+                        ""
+                    }
+                ),
+                24 => format!("{:02}", arsenal.ammo[arsenal.selected]),
+                25 => format!("/ {:03}", arsenal.reserve[arsenal.selected]),
                 2 => format!(
                     "{}\n{:02} / {:03}{}",
                     WEAPONS[arsenal.selected].name,
@@ -1364,19 +2516,23 @@ pub fn refresh(
                                 )
                             }
                             Mode::TeamDeathmatch => format!(
-                                "BLUE {:02}    /    RED {:02}     /     FIRST TO {}",
+                                "BLUE {:02}   |   TO {}   |   {:02} RED",
                                 session.blue,
-                                session.red,
-                                score::TDM_LIMIT
+                                score::TDM_LIMIT,
+                                session.red
                             ),
                             Mode::FreeForAll => {
-                                let leader = board.leader();
+                                // You against the best other player.
+                                let rival = board
+                                    .standings()
+                                    .into_iter()
+                                    .find(|&id| id != PLAYER)
+                                    .unwrap_or(PLAYER);
                                 format!(
-                                    "YOU {:02}  ({})    /    LEADER {} {:02}     /     FIRST TO {}",
+                                    "YOU {:02}   /   {} {:02}   /   TO {}",
                                     board.kills[PLAYER],
-                                    score::ordinal(board.place(PLAYER)),
-                                    score::name(leader),
-                                    board.kills[leader],
+                                    score::name(rival),
+                                    board.kills[rival],
                                     score::FFA_LIMIT
                                 )
                             }
@@ -1409,6 +2565,39 @@ pub fn refresh(
                     } else {
                         String::new()
                     }
+                }
+                14 => {
+                    // Loading steps, done ones ticked.
+                    let at = if progress.done == progress.total {
+                        4
+                    } else {
+                        match progress.built {
+                            0 => 2,
+                            1 => 3,
+                            _ => 1,
+                        }
+                    };
+                    [
+                        "INITIALIZING ENGINE",
+                        "LOADING ASSETS",
+                        "LOADING MODELS",
+                        "SPAWNING TARGETS",
+                        "READY TO PLAY",
+                    ]
+                    .iter()
+                    .enumerate()
+                    .map(|(i, step)| {
+                        let mark = if i < at {
+                            "[x]"
+                        } else if i == at {
+                            "[>]"
+                        } else {
+                            "[ ]"
+                        };
+                        format!("{mark} {step}")
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n")
                 }
                 7 => spectate.killer_line(),
                 8 => spectate.focus_line(&settings, &pad),
@@ -1461,9 +2650,14 @@ pub fn refresh(
                 position_type: PositionType::Absolute,
                 width: percent(100),
                 height: percent(100),
-                padding: UiRect::all(px(if playing || dead { 24. } else { 56. })),
+                padding: if playing || dead {
+                    UiRect::all(px(24))
+                } else {
+                    UiRect::new(px(64), px(64), px(40), px(28))
+                },
                 flex_direction: FlexDirection::Column,
                 justify_content: JustifyContent::SpaceBetween,
+                row_gap: px(if playing || dead { 0. } else { 16. }),
                 ..default()
             },
             BackgroundColor(if playing {
@@ -1471,8 +2665,10 @@ pub fn refresh(
             } else if dead {
                 // A faint red wash over the kill-cam and spectator view.
                 Color::srgba(0.35, 0.02, 0.02, 0.12)
+            } else if screen == Screen::Paused {
+                theme::BG.with_alpha(0.86)
             } else {
-                Color::srgba(0.012, 0.02, 0.035, 0.9)
+                theme::BG
             }),
         ))
         .with_children(|root| {
@@ -1496,6 +2692,7 @@ pub fn refresh(
                     &net,
                     &updater,
                     &browser,
+                    window.physical_size(),
                 );
             }
         });
@@ -1537,11 +2734,70 @@ pub fn interact(
         match action {
             // Online, the server starts every match.
             Action::Play if net.active() => {}
+            // Singleplayer starts the mode and map picked on the main menu.
             Action::Play => {
-                let seed = (crate::platform::unix_nanos() as u64).max(7);
-                vote.begin(seed);
-                session.screen = Screen::Vote;
+                vote.start_direct(session.map, session.mode);
             }
+            Action::Cycle(pick, forward) => {
+                match pick {
+                    Pick::Mode => session.mode = step(&Mode::ALL, session.mode, forward),
+                    Pick::Map => session.map = step(&Map::ALL, session.map, forward),
+                    Pick::Quality => {
+                        settings.quality =
+                            step(&crate::graphics::Quality::ALL, settings.quality, forward)
+                    }
+                    Pick::RenderScale => {
+                        settings.render_scale = step(
+                            &crate::graphics::RENDER_SCALES,
+                            settings.render_scale,
+                            forward,
+                        )
+                    }
+                    Pick::FpsCap => {
+                        settings.fps_cap =
+                            step(&crate::graphics::FPS_CAPS, settings.fps_cap, forward)
+                    }
+                    Pick::Crosshair => {
+                        let all: Vec<usize> = (0..CROSSHAIRS.len()).collect();
+                        settings.crosshair = step(&all, settings.crosshair, forward);
+                    }
+                    Pick::TeamColours => {
+                        settings.colour_mode = step(
+                            &crate::colours::ColourMode::ALL,
+                            settings.colour_mode,
+                            forward,
+                        )
+                    }
+                    Pick::Resolution => {
+                        let now = (
+                            window.resolution.physical_width(),
+                            window.resolution.physical_height(),
+                        );
+                        let (w, h) = step(&RESOLUTIONS, now, forward);
+                        window.resolution.set_physical_resolution(w, h);
+                    }
+                }
+                state.0 = Screen::Loading;
+            }
+            Action::PickMap(map) => {
+                session.map = map;
+                state.0 = Screen::Loading;
+            }
+            Action::PickCrosshair(i) => {
+                settings.crosshair = i.min(CROSSHAIRS.len() - 1);
+                state.0 = Screen::Loading;
+            }
+            Action::ResetSettings => {
+                let bindings = settings.bindings;
+                *settings = Settings::default();
+                settings.bindings = bindings;
+                state.0 = Screen::Loading;
+            }
+            Action::Github => crate::update::open_page(if cfg!(target_arch = "wasm32") {
+                "https://github.com/draftiermovie/fiveplay/releases/latest"
+            } else {
+                "https://github.com/draftiermovie/fiveplay"
+            }),
             Action::Vote(option) => {
                 if vote.online && vote.phase == crate::vote::Phase::Voting {
                     net.queue(fiveplay_net::ClientMsg::Vote {
@@ -1656,14 +2912,6 @@ pub fn interact(
                 }
                 state.0 = Screen::Loading;
             }
-            Action::Quality => {
-                settings.quality = settings.quality.next();
-                state.0 = Screen::Loading;
-            }
-            Action::TeamColours => {
-                settings.colour_mode = settings.colour_mode.next();
-                state.0 = Screen::Loading;
-            }
             Action::Minimap => {
                 settings.minimap = !settings.minimap;
                 state.0 = Screen::Loading;
@@ -1671,29 +2919,6 @@ pub fn interact(
             Action::HeadshotDing => {
                 settings.headshot_ding = !settings.headshot_ding;
                 state.0 = Screen::Loading;
-            }
-            Action::RenderScale => {
-                settings.render_scale = crate::graphics::next_render_scale(settings.render_scale);
-                state.0 = Screen::Loading;
-            }
-            Action::FpsCap => {
-                settings.fps_cap = crate::graphics::next_fps_cap(settings.fps_cap);
-                state.0 = Screen::Loading;
-            }
-            Action::Crosshair => {
-                settings.crosshair = (settings.crosshair + 1) % CROSSHAIRS.len();
-                state.0 = Screen::Loading;
-            }
-            Action::Resolution => {
-                let w = window.resolution.physical_width();
-                let (w, h) = if w < 2500 {
-                    (2560, 1440)
-                } else if w < 3800 {
-                    (3840, 2160)
-                } else {
-                    (1920, 1080)
-                };
-                window.resolution.set_physical_resolution(w, h);
             }
             Action::PadInvert => {
                 settings.pad_invert = !settings.pad_invert;
@@ -1784,11 +3009,10 @@ fn spawn_fps(commands: &mut Commands) {
                 position_type: PositionType::Absolute,
                 top: px(8),
                 right: px(10),
-                padding: UiRect::axes(px(10), px(4)),
-                border_radius: BorderRadius::all(px(6)),
+                padding: UiRect::axes(px(8), px(2)),
                 ..default()
             },
-            BackgroundColor(Color::srgba(0.01, 0.02, 0.04, 0.6)),
+            BackgroundColor(theme::hud_plate_light()),
             // Above menus, the HUD and nameplates.
             GlobalZIndex(50),
             Visibility::Hidden,
@@ -1797,11 +3021,8 @@ fn spawn_fps(commands: &mut Commands) {
             p.spawn((
                 FpsText,
                 Text::new("-- FPS"),
-                TextFont {
-                    font_size: 14.0.into(),
-                    ..default()
-                },
-                TextColor(Color::WHITE),
+                theme::mono(12., 700),
+                TextColor(theme::FPS_GOOD),
             ));
         });
 }
@@ -1836,21 +3057,19 @@ pub fn fps(
         .get(&Frames::FRAME_TIME)
         .and_then(|d| d.smoothed())
         .unwrap_or(1000. / fps.max(1.));
-    text.0.0 = format!("{fps:.0} FPS  /  {ms:.1} MS");
+    text.0.0 = format!("{fps:.0} FPS / {ms:.1} MS");
     text.1.0 = if fps >= 60. {
-        Color::srgb(0.45, 1., 0.55)
+        theme::FPS_GOOD
     } else if fps >= 30. {
-        Color::srgb(1., 0.82, 0.3)
+        theme::GOLD
     } else {
-        DANGER
+        theme::DANGER_TEXT
     };
 }
 
 /// The HUD's TAB standings overlay.
 #[derive(Component)]
 pub struct ScorePanel;
-#[derive(Component)]
-pub struct KillFeed;
 /// One cell of a standings table: `row` 0 is the header, 1.. are places.
 #[derive(Component)]
 pub struct ScoreCell {
@@ -1866,7 +3085,7 @@ fn standings_table(p: &mut ChildSpawnerCommands) {
             ..default()
         })
         .with_children(|r| {
-            for (col, width) in [(0, 190.), (1, 70.), (2, 70.), (3, 80.)] {
+            for (col, width) in [(0, 230.), (1, 80.), (2, 80.), (3, 70.), (4, 80.)] {
                 r.spawn(Node {
                     width: px(width),
                     justify_content: if col == 0 {
@@ -1880,11 +3099,8 @@ fn standings_table(p: &mut ChildSpawnerCommands) {
                     c.spawn((
                         ScoreCell { row, col },
                         Text::new(""),
-                        TextFont {
-                            font_size: if row == 0 { 12. } else { 15. }.into(),
-                            ..default()
-                        },
-                        TextColor(MUTED),
+                        theme::mono(if row == 0 { 11. } else { 15. }, 700),
+                        TextColor(theme::TEXT_MUTED),
                     ));
                 });
             }
@@ -1898,28 +3114,31 @@ pub fn standings(
     pad: Res<crate::gamepad::Pad>,
     board: Res<Scoreboard>,
     keys: Res<ButtonInput<KeyCode>>,
-    mut cells: Query<(&ScoreCell, &mut Text, &mut TextColor), Without<KillFeed>>,
+    mut cells: Query<(&ScoreCell, &mut Text, &mut TextColor)>,
     mut panels: Query<&mut Visibility, With<ScorePanel>>,
-    mut feed: Query<&mut Text, With<KillFeed>>,
 ) {
     let order = board.standings();
     for (cell, mut text, mut color) in &mut cells {
         let value = if cell.row == 0 {
-            color.0 = MUTED;
-            ["PLAYER", "KILLS", "DEATHS", "PING"][cell.col].to_string()
+            color.0 = theme::TEXT_MUTED;
+            ["#  PLAYER", "KILLS", "DEATHS", "K/D", "PING"][cell.col].to_string()
         } else {
             let id = order[cell.row - 1];
             color.0 = if id == PLAYER {
-                SKY
+                theme::BRAND_TEXT
             } else if session.mode.teams() {
                 settings.colour_mode.text(score::team(id) == score::BLUE)
             } else {
                 Color::WHITE
             };
             match cell.col {
-                0 => format!("{}  {}", score::ordinal(board.place(id)), score::name(id)),
+                0 => format!("{}  {}", board.place(id), score::name(id)),
                 1 => board.kills[id].to_string(),
                 2 => board.deaths[id].to_string(),
+                3 => format!(
+                    "{:.2}",
+                    board.kills[id] as f32 / board.deaths[id].max(1) as f32
+                ),
                 _ => score::tag(id),
             }
         };
@@ -1940,13 +3159,6 @@ pub fn standings(
         };
         if *visibility != target {
             *visibility = target;
-        }
-    }
-    let lines: Vec<&str> = board.feed.iter().map(|(line, _)| line.as_str()).collect();
-    let value = lines.join("\n");
-    for mut text in &mut feed {
-        if text.0 != value {
-            text.0 = value.clone();
         }
     }
 }
@@ -2046,13 +3258,20 @@ impl SliderKind {
             SliderKind::PadSensitivity => s.pad_sensitivity = v,
         }
     }
-    fn caption(self, s: &Settings) -> String {
+    fn title(self) -> &'static str {
+        match self {
+            SliderKind::Sensitivity => "SENSITIVITY",
+            SliderKind::Fov => "FIELD OF VIEW",
+            SliderKind::Volume => "AUDIO",
+            SliderKind::PadSensitivity => "CONTROLLER LOOK",
+        }
+    }
+    fn value_text(self, s: &Settings) -> String {
         let v = self.get(s);
         match self {
-            SliderKind::Sensitivity => format!("SENSITIVITY   {v:.1}"),
-            SliderKind::Fov => format!("FIELD OF VIEW   {v:.0} DEG"),
-            SliderKind::Volume => format!("AUDIO   {v:.0}%"),
-            SliderKind::PadSensitivity => format!("CONTROLLER LOOK   {v:.1}"),
+            SliderKind::Sensitivity | SliderKind::PadSensitivity => format!("{v:.1}"),
+            SliderKind::Fov => format!("{v:.0}"),
+            SliderKind::Volume => format!("{v:.0}%"),
         }
     }
 }
@@ -2065,22 +3284,7 @@ const KNOB: f32 = 18.;
 /// or use the arrow keys once it has focus).
 fn setting_slider(p: &mut ChildSpawnerCommands, kind: SliderKind, settings: &Settings) {
     let (min, max, step, places) = kind.range();
-    p.spawn(Node {
-        flex_direction: FlexDirection::Column,
-        row_gap: px(6),
-        padding: UiRect::vertical(px(4)),
-        ..default()
-    })
-    .with_children(|p| {
-        p.spawn((
-            SliderCaption(kind),
-            Text::new(kind.caption(settings)),
-            TextFont {
-                font_size: 15.0.into(),
-                ..default()
-            },
-            TextColor(Color::WHITE),
-        ));
+    setting_row(p, kind.title(), |p| {
         p.spawn((
             kind,
             Slider {
@@ -2106,10 +3310,9 @@ fn setting_slider(p: &mut ChildSpawnerCommands, kind: SliderKind, settings: &Set
             p.spawn((
                 Node {
                     height: px(6),
-                    border_radius: BorderRadius::all(px(3)),
                     ..default()
                 },
-                BackgroundColor(Color::srgba(0.02, 0.05, 0.1, 0.6)),
+                BackgroundColor(theme::BORDER),
             ));
             // Travel area, short by the knob width so the knob never overhangs.
             p.spawn(Node {
@@ -2128,13 +3331,25 @@ fn setting_slider(p: &mut ChildSpawnerCommands, kind: SliderKind, settings: &Set
                         position_type: PositionType::Absolute,
                         width: px(KNOB),
                         height: px(KNOB),
-                        border_radius: BorderRadius::MAX,
                         left: percent(0),
                         ..default()
                     },
-                    BackgroundColor(SKY),
+                    BackgroundColor(theme::TEXT),
                 ));
             });
+        });
+        p.spawn(Node {
+            width: px(84),
+            justify_content: JustifyContent::End,
+            ..default()
+        })
+        .with_children(|p| {
+            p.spawn((
+                SliderCaption(kind),
+                Text::new(kind.value_text(settings)),
+                theme::mono(14., 700),
+                TextColor(theme::TEXT),
+            ));
         });
     });
 }
@@ -2170,19 +3385,18 @@ pub fn sliders(
             for knob in grandchildren.iter() {
                 if let Ok((mut node, mut color)) = knobs.get_mut(knob) {
                     node.left = percent(range.thumb_position(value.0) * 100.);
-                    color.0 = if lit { Color::WHITE } else { SKY };
+                    color.0 = if lit { theme::BRAND_TEXT } else { theme::TEXT };
                 }
             }
         }
     }
     if settings.is_changed() {
         for (caption, mut text) in &mut captions {
-            text.0 = caption.0.caption(&settings);
+            text.0 = caption.0.value_text(&settings);
         }
     }
 }
 
-const GOLD: Color = Color::srgb(1., 0.8, 0.25);
 /// The three vote cards: map image, name and mode on top, and (once
 /// revealed) a voter icon for everyone who picked it in the bottom left.
 fn vote_cards(p: &mut ChildSpawnerCommands, ui: &UiAssets, vote: &crate::vote::Vote) {
@@ -2213,9 +3427,9 @@ fn vote_cards(p: &mut ChildSpawnerCommands, ui: &UiAssets, vote: &crate::vote::V
             let mut frame = ImageNode::new(image);
             frame.color = base;
             let outline = if winner {
-                GOLD
+                theme::GOLD
             } else if chosen {
-                SKY
+                theme::BRAND
             } else {
                 Color::srgba(1., 1., 1., 0.15)
             };
@@ -2262,9 +3476,14 @@ fn vote_cards(p: &mut ChildSpawnerCommands, ui: &UiAssets, vote: &crate::vote::V
                         band,
                         map.name(),
                         24.,
-                        if winner { GOLD } else { Color::WHITE },
+                        if winner { theme::GOLD } else { Color::WHITE },
                     );
-                    text(band, &format!("{}   /   {}", mode.name(), i + 1), 13., SKY);
+                    text(
+                        band,
+                        &format!("{}   /   {}", mode.name(), i + 1),
+                        13.,
+                        theme::ONLINE_TEXT,
+                    );
                 });
                 // Voter icons, bottom left, once everyone has voted.
                 card.spawn(Node {
@@ -2293,7 +3512,7 @@ fn vote_cards(p: &mut ChildSpawnerCommands, ui: &UiAssets, vote: &crate::vote::V
 /// first letters of the player's name) in its colour.
 fn vote_chip(p: &mut ChildSpawnerCommands, voter: usize, online: bool) {
     let (name, fill) = if voter == PLAYER {
-        ("YOU".to_string(), SKY)
+        ("YOU".to_string(), theme::ONLINE_TEXT)
     } else if online {
         let name: String = score::name(voter).chars().take(3).collect();
         (name, crate::soldier::colour(voter - 1))
@@ -2319,6 +3538,6 @@ fn vote_chip(p: &mut ChildSpawnerCommands, voter: usize, online: bool) {
         } else {
             13.
         };
-        text(chip, &name, size, INK);
+        text(chip, &name, size, theme::ONLINE_INK);
     });
 }

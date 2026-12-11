@@ -86,6 +86,7 @@ pub fn browser_reserved(key: KeyCode) -> bool {
 impl Bindings {
     /// Moves any action off keys the browser reserves (saves from before
     /// the browser version knew about them).
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     pub fn make_browser_safe(&mut self) {
         for i in 0..self.0.len() {
             if browser_reserved(self.0[i]) {

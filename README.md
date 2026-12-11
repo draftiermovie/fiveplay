@@ -90,6 +90,10 @@ On the first start the game sets graphics quality, render scale and FPS limit fr
 
 The Sentinel is adapted from Kenney’s [Blocky Characters](https://kenney.nl/assets/blocky-characters) with a FivePlay aiming pose. Sector 05 and Skyreach use Kenney’s [Space Kit](https://kenney.nl/assets/space-kit), [Prototype Kit](https://kenney.nl/assets/prototype-kit), [Platformer Kit](https://kenney.nl/assets/platformer-kit) and [Nature Kit](https://kenney.nl/assets/nature-kit). These models are CC0 and are bundled with the game. The GLB conversions came from the [TGE Assets mirror](https://github.com/Hidencod/tge-assets).
 
+## Interface
+
+The interface (v0.13) is flat and dark with the logo's purple as the accent: a main menu with Singleplayer (mode and map picked right there), a Multiplayer panel (name, server address, server browser, Play Online) and a large preview of the chosen map; settings as rows of sliders, ‹ › selectors and ON / OFF toggles; and a HUD with the match bar at the top centre, an HP bar that turns red below 30, weapon slots and ammo at the bottom. Text uses [JetBrains Mono](https://www.jetbrains.com/lp/mono/) and headings [Montserrat](https://github.com/JulietaUla/Montserrat), both under the SIL Open Font License (`assets/fonts/`, licences included).
+
 ## Controls
 
 Defaults below. Everything except mouse, weapon keys and Escape can be rebound under **Settings → Controls**: click an action, then press a key (Escape cancels; a key already in use swaps with the other action).

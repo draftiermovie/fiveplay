@@ -198,32 +198,40 @@ fn ask(addresses: &[String], progress: impl Fn(Vec<Entry>)) -> Vec<Entry> {
     entries
 }
 
-/// One row of the browser.
-pub fn describe(entry: &Entry) -> String {
+/// One row of the browser as table cells: server, map, mode, players
+/// (with bots) and ping.
+pub fn columns(entry: &Entry) -> [String; 5] {
+    let address = entry.address.to_uppercase();
+    let note = |text: &str| {
+        [
+            address.clone(),
+            text.to_string(),
+            String::new(),
+            String::new(),
+            String::new(),
+        ]
+    };
     match &entry.status {
-        Status::Asking => format!("{}  /  ASKING...", entry.address.to_uppercase()),
-        Status::NoAnswer => format!("{}  /  NO ANSWER", entry.address.to_uppercase()),
-        Status::Outdated(v) => format!(
-            "{}  /  {}",
-            entry.address.to_uppercase(),
-            if *v < proto::VERSION {
-                "OLDER SERVER: ITS OWNER NEEDS TO UPDATE IT"
-            } else {
-                "NEWER SERVER: UPDATE YOUR GAME"
-            }
-        ),
+        Status::Asking => note("ASKING..."),
+        Status::NoAnswer => note("NO ANSWER"),
+        Status::Outdated(v) => note(if *v < proto::VERSION {
+            "OLDER SERVER"
+        } else {
+            "NEWER SERVER"
+        }),
         Status::Up { info, ping_ms } => {
-            let map = crate::net::map_of(info.map).name();
-            let mode = crate::net::mode_of(info.mode).name();
             let bots = if info.bots > 0 {
-                format!(" +{} BOTS", info.bots)
+                format!(" +{}", info.bots)
             } else {
                 String::new()
             };
-            format!(
-                "{}  /  {map}  /  {mode}  /  {}{bots} OF {}  /  {ping_ms} MS",
-                info.name, info.players, info.max_players
-            )
+            [
+                info.name.clone(),
+                crate::net::map_of(info.map).name().to_string(),
+                crate::net::mode_of(info.mode).name().to_string(),
+                format!("{}{bots} / {}", info.players, info.max_players),
+                format!("{ping_ms} MS"),
+            ]
         }
     }
 }
@@ -279,12 +287,10 @@ mod tests {
         };
         assert_eq!(info.name, "TEST ARENA");
         assert_eq!(entries[1].status, Status::NoAnswer);
-        let row = describe(&entries[0]);
-        assert!(
-            row.contains("TIMBERLINE") && row.contains("CAPTURE THE FLAG"),
-            "{row}"
-        );
-        assert!(row.contains("2 +2 BOTS OF 6"), "{row}");
+        let row = columns(&entries[0]);
+        assert_eq!(row[1], "TIMBERLINE");
+        assert_eq!(row[2], "CAPTURE THE FLAG");
+        assert_eq!(row[3], "2 +2 / 6");
         assert!(joinable(&entries[0]) && !joinable(&entries[1]));
     }
 }

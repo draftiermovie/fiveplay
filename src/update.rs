@@ -357,10 +357,19 @@ fn swap(exe: &Path, new: &Path) -> Result<(), String> {
 }
 
 /// Opens the release page in the default browser.
-fn open_page(url: &str) {
+pub fn open_page(url: &str) {
     if !url.starts_with("https://") {
         return;
     }
+    // The browser version opens a new tab.
+    #[cfg(target_arch = "wasm32")]
+    {
+        if let Some(window) = web_sys::window() {
+            let _ = window.open_with_url_and_target(url, "_blank");
+        }
+        return;
+    }
+    #[allow(unreachable_code)]
     let result = if cfg!(windows) {
         Command::new("explorer").arg(url).spawn()
     } else if cfg!(target_os = "macos") {
