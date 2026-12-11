@@ -6,7 +6,7 @@
 # CI builds fiveplay-<version>-1-x86_64.pkg.tar.zst for each release with
 # this file; it can also be published on the AUR as fiveplay-bin.
 pkgname=fiveplay-bin
-pkgver=0.13.0
+pkgver=0.13.1
 pkgrel=1
 pkgdesc="Fast arena shooter against bots or other players online"
 arch=('x86_64' 'aarch64')
