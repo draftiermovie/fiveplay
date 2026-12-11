@@ -452,7 +452,11 @@ pub fn setup(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
-    palette: Res<Palette>,
+    (palette, teams, settings): (
+        Res<Palette>,
+        Res<crate::colours::TeamMaterials>,
+        Res<crate::game::Settings>,
+    ),
 ) {
     let glass = |materials: &mut Assets<StandardMaterial>, r: f32, g: f32, b: f32, a: f32| {
         materials.add(StandardMaterial {
@@ -465,22 +469,14 @@ pub fn setup(
             ..default()
         })
     };
-    let team_color = |t: usize| {
-        if t == BLUE {
-            (0.1, 0.55, 1.)
-        } else {
-            (1., 0.3, 0.15)
-        }
-    };
+    // Glass pads and hill colours follow the team colours (colour-blind
+    // modes) chosen when the game starts.
+    let team_color = |t: usize| settings.colour_mode.team(t);
     let pole = meshes.add(Cylinder::new(0.04, 2.3));
     let cloth = meshes.add(Cuboid::new(0.75, 0.48, 0.05));
     let pad = meshes.add(Cylinder::new(1.7, 0.06));
     for t in [RED, BLUE] {
-        let material = if t == BLUE {
-            palette.blue.clone()
-        } else {
-            palette.orange.clone()
-        };
+        let material = teams.team[t].clone();
         commands
             .spawn((
                 FlagModel(t),
@@ -550,7 +546,7 @@ pub fn visuals(
     session: Res<Session>,
     obj: Res<Objective>,
     hill_materials: Res<HillMaterials>,
-    palette: Res<Palette>,
+    teams: Res<crate::colours::TeamMaterials>,
     mut flags: Query<
         (&FlagModel, &mut Transform, &mut Visibility),
         (Without<HillZone>, Without<TagModel>, Without<BasePad>),
@@ -626,11 +622,7 @@ pub fn visuals(
         tr.rotation = Quat::from_rotation_y(t * 2. + phase);
         // Shrink away during the last seconds.
         tr.scale = Vec3::splat((tag.time / 3.).clamp(0.2, 1.));
-        let want = if tag.team == BLUE {
-            &palette.blue
-        } else {
-            &palette.orange
-        };
+        let want = &teams.team[tag.team];
         if material.0 != *want {
             material.0 = want.clone();
         }

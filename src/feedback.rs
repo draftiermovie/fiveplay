@@ -62,9 +62,14 @@ fn spawn_number(commands: &mut Commands, at: Vec3, damage: f32, head: bool) {
     ));
 }
 
-/// Hit tick (and the kill chime when the shot killed).
-pub fn hit_sound(commands: &mut Commands, settings: &Settings, killed: bool) {
-    crate::audio::play(commands, settings, 0.7, |bank| bank.hit.clone());
+/// Hit marker sound, or the headshot ding (Settings > Headshot ding), and
+/// the kill chime when the shot killed.
+pub fn hit_sound(commands: &mut Commands, settings: &Settings, killed: bool, head: bool) {
+    if head && settings.headshot_ding {
+        crate::audio::play(commands, settings, 0.6, |bank| bank.headshot.clone());
+    } else {
+        crate::audio::play(commands, settings, 0.7, |bank| bank.hit.clone());
+    }
     if killed {
         kill_sound(commands, settings);
     }

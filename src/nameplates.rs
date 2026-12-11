@@ -10,8 +10,8 @@ const FADE_START: f32 = 30.;
 const WIDTH: f32 = 112.;
 /// Height of the head anchor above the bot's feet (head sphere sits at 1.7).
 const ANCHOR: f32 = 2.15;
+/// Until the first update tints it with the team colour.
 const HOSTILE: Color = Color::srgb(1., 0.42, 0.3);
-const ALLY: Color = Color::srgb(0.45, 0.82, 1.);
 
 /// Root node of a plate; points at the bot it follows.
 #[derive(Component)]
@@ -82,7 +82,7 @@ pub fn spawn(mut commands: Commands, bots: Query<(Entity, &Bot), Added<Bot>>) {
 /// off-screen, too far away or behind cover.
 pub fn update(
     mut commands: Commands,
-    session: Res<Session>,
+    (session, settings): (Res<Session>, Res<Settings>),
     camera: Single<(&Camera, &Transform), With<ArenaCamera>>,
     upscale: Res<crate::graphics::Upscale>,
     bots: Query<(&Bot, &Transform), Without<ArenaCamera>>,
@@ -133,7 +133,7 @@ pub fn update(
 
         let ally = !crate::score::enemies(session.mode, crate::score::PLAYER, bot.id());
         let alpha = 1. - ((distance - FADE_START) / (MAX_DISTANCE - FADE_START)).clamp(0., 1.);
-        let tint = if ally { ALLY } else { HOSTILE }.with_alpha(alpha);
+        let tint = settings.colour_mode.text(ally).with_alpha(alpha);
         for child in children.iter() {
             if let Ok((mut color, mut text)) = names.get_mut(child) {
                 color.0 = tint;

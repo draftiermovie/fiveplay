@@ -23,7 +23,7 @@ use crate::{
     spectate::Spectate,
     ui::{Action, Actions, UiState},
     weapons::Arsenal,
-    world::{ArenaCamera, LoadedMap, Palette},
+    world::{ArenaCamera, LoadedMap},
 };
 use avian3d::prelude::*;
 use bevy::{
@@ -953,11 +953,11 @@ fn objective_text(net: &Net, event: u8, team: u8, player: u8) -> (String, Option
 }
 type Extras<'w> = (
     ResMut<'w, Objective>,
-    Res<'w, Palette>,
     ResMut<'w, Assets<Mesh>>,
     ResMut<'w, crate::supply::Supplies>,
     ResMut<'w, crate::vote::Vote>,
     ResMut<'w, UiState>,
+    Res<'w, crate::colours::TeamMaterials>,
 );
 
 /// Receives server traffic, applies it, and sends this frame's state.
@@ -970,7 +970,7 @@ pub fn update(
     loaded: Res<LoadedMap>,
     (mut bots, mut player, spatial): World3d,
     (mut board, mut career, mut spectate, mut arsenal, mut actions): Match,
-    (mut objective, palette, mut meshes, mut supplies, mut vote, mut state): Extras,
+    (mut objective, mut meshes, mut supplies, mut vote, mut state, teams): Extras,
 ) {
     let dt = time.delta_secs();
     net.clock += dt;
@@ -1040,11 +1040,9 @@ pub fn update(
                     let enemy = score::enemies(session.mode, PLAYER, id);
                     commands.spawn((
                         Mesh3d(meshes.add(Cuboid::new(0.02, 0.02, length))),
-                        MeshMaterial3d(if enemy {
-                            palette.orange.clone()
-                        } else {
-                            palette.blue.clone()
-                        }),
+                        MeshMaterial3d(
+                            teams.team[if enemy { score::RED } else { score::BLUE }].clone(),
+                        ),
                         Transform::from_translation((from + to) * 0.5).looking_at(to, Vec3::Y),
                         Effect(0.05),
                     ));

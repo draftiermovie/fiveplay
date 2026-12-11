@@ -48,6 +48,9 @@ pub struct SettingsData {
     pub quality: crate::graphics::Quality,
     pub fps_cap: u32,
     pub render_scale: u32,
+    pub colour_mode: crate::colours::ColourMode,
+    pub minimap: bool,
+    pub headshot_ding: bool,
 }
 impl From<&Settings> for SettingsData {
     fn from(s: &Settings) -> Self {
@@ -65,6 +68,9 @@ impl From<&Settings> for SettingsData {
             quality: s.quality,
             fps_cap: s.fps_cap,
             render_scale: s.render_scale,
+            colour_mode: s.colour_mode,
+            minimap: s.minimap,
+            headshot_ding: s.headshot_ding,
         }
     }
 }
@@ -83,6 +89,9 @@ impl SettingsData {
         s.quality = self.quality;
         s.fps_cap = self.fps_cap;
         s.render_scale = self.render_scale;
+        s.colour_mode = self.colour_mode;
+        s.minimap = self.minimap;
+        s.headshot_ding = self.headshot_ding;
     }
 }
 impl Default for SaveData {
@@ -128,6 +137,12 @@ impl SaveData {
             s.quality.key(),
             s.fps_cap,
             s.render_scale
+        ));
+        out.push_str(&format!(
+            "colours={}\nminimap={}\nheadshot_ding={}\n",
+            s.colour_mode.key(),
+            s.minimap,
+            s.headshot_ding
         ));
         out.push_str(&format!(
             "server={}
@@ -190,6 +205,21 @@ name={}
                 "quality" => {
                     if let Some(q) = crate::graphics::Quality::from_key(value) {
                         data.settings.quality = q;
+                    }
+                }
+                "colours" => {
+                    if let Some(m) = crate::colours::ColourMode::from_key(value) {
+                        data.settings.colour_mode = m;
+                    }
+                }
+                "minimap" => {
+                    if let Ok(v) = value.parse() {
+                        data.settings.minimap = v;
+                    }
+                }
+                "headshot_ding" => {
+                    if let Ok(v) = value.parse() {
+                        data.settings.headshot_ding = v;
                     }
                 }
                 "render_scale" => {
@@ -287,8 +317,12 @@ const STORAGE_KEY: &str = "fiveplay-save";
 
 pub fn load() -> SaveData {
     #[cfg(target_arch = "wasm32")]
-    return crate::platform::storage::get(STORAGE_KEY)
-        .map_or_else(SaveData::default, |text| SaveData::parse(&text));
+    {
+        let mut data = crate::platform::storage::get(STORAGE_KEY)
+            .map_or_else(SaveData::default, |text| SaveData::parse(&text));
+        data.settings.bindings.make_browser_safe();
+        return data;
+    }
     #[allow(unreachable_code)]
     let path = path();
     match std::fs::read_to_string(&path) {
@@ -406,6 +440,9 @@ mod tests {
                 quality: crate::graphics::Quality::Medium,
                 fps_cap: 60,
                 render_scale: 70,
+                colour_mode: crate::colours::ColourMode::RedGreen,
+                minimap: false,
+                headshot_ding: false,
                 bindings: {
                     let mut b = Bindings::default();
                     b.set(Bind::Jump, KeyCode::KeyF);

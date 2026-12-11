@@ -89,6 +89,9 @@ pub enum Action {
     Quality,
     FpsCap,
     RenderScale,
+    TeamColours,
+    Minimap,
+    HeadshotDing,
     /// Open the server browser, ask the servers again, or join row `n`.
     Browser,
     RefreshServers,
@@ -694,6 +697,25 @@ fn menu_screen(
                         for kind in SliderKind::ALL {
                             setting_slider(p, kind, settings);
                         }
+                        let on = |v: bool| if v { "ON" } else { "OFF" };
+                        button(
+                            p,
+                            ui,
+                            &format!("TEAM COLOURS / {}", settings.colour_mode.name()),
+                            Action::TeamColours,
+                        );
+                        button(
+                            p,
+                            ui,
+                            &format!("MINIMAP / {}", on(settings.minimap)),
+                            Action::Minimap,
+                        );
+                        button(
+                            p,
+                            ui,
+                            &format!("HEADSHOT DING / {}", on(settings.headshot_ding)),
+                            Action::HeadshotDing,
+                        );
                     });
                     column_panel(p, &ui.panel_blue, 32., 38., |p| {
                         let on = |v: bool| if v { "ON" } else { "OFF" };
@@ -777,6 +799,14 @@ fn menu_screen(
                             12.,
                             SKY,
                         );
+                        if cfg!(target_arch = "wasm32") {
+                            text(
+                                p,
+                                "IN THE BROWSER CTRL CAN'T BE USED (CTRL+W CLOSES THE TAB)",
+                                11.,
+                                MUTED,
+                            );
+                        }
                         for bind in Bind::ALL {
                             let key = if rebind.0 == Some(bind) {
                                 "PRESS A KEY..."
@@ -1243,6 +1273,7 @@ pub fn setup(mut commands: Commands, assets: Res<AssetServer>) {
         enemy_hurt: assets.load("audio/enemy_hurt.ogg"),
         hit: assets.load("audio/hit.wav"),
         kill: assets.load("audio/kill.wav"),
+        headshot: assets.load("audio/headshot.wav"),
         jumps: [
             assets.load("audio/jump_a.ogg"),
             assets.load("audio/jump_b.ogg"),
@@ -1629,6 +1660,18 @@ pub fn interact(
                 settings.quality = settings.quality.next();
                 state.0 = Screen::Loading;
             }
+            Action::TeamColours => {
+                settings.colour_mode = settings.colour_mode.next();
+                state.0 = Screen::Loading;
+            }
+            Action::Minimap => {
+                settings.minimap = !settings.minimap;
+                state.0 = Screen::Loading;
+            }
+            Action::HeadshotDing => {
+                settings.headshot_ding = !settings.headshot_ding;
+                state.0 = Screen::Loading;
+            }
             Action::RenderScale => {
                 settings.render_scale = crate::graphics::next_render_scale(settings.render_scale);
                 state.0 = Screen::Loading;
@@ -1869,11 +1912,7 @@ pub fn standings(
             color.0 = if id == PLAYER {
                 SKY
             } else if session.mode.teams() {
-                if score::team(id) == score::BLUE {
-                    Color::srgb(0.45, 0.82, 1.)
-                } else {
-                    Color::srgb(1., 0.5, 0.4)
-                }
+                settings.colour_mode.text(score::team(id) == score::BLUE)
             } else {
                 Color::WHITE
             };
@@ -1954,6 +1993,9 @@ pub fn capture_key(
     keys.clear_just_pressed(key);
     if key == KeyCode::Escape {
         rebind.0 = None;
+    } else if cfg!(target_arch = "wasm32") && crate::controls::browser_reserved(key) {
+        // Ctrl+W would close the browser tab: keep waiting.
+        return;
     } else if crate::controls::key_label(key).is_some() {
         settings.bindings.set(bind, key);
         rebind.0 = None;

@@ -7,7 +7,7 @@ use crate::{
     player::Player,
     save::Career,
     score::{self, PLAYER, Scoreboard},
-    world::{LoadedMap, Palette, covered_spawn},
+    world::{LoadedMap, covered_spawn},
 };
 use avian3d::prelude::*;
 use bevy::prelude::*;
@@ -371,7 +371,7 @@ pub fn bots(
     mut player: Single<(&mut Player, &Transform)>,
     mut bots: Query<(&mut Bot, &mut Transform, &mut Visibility), Without<Player>>,
     spatial: SpatialQuery,
-    (palette, mut meshes): (Res<Palette>, ResMut<Assets<Mesh>>),
+    (mut meshes, teams): (ResMut<Assets<Mesh>>, Res<crate::colours::TeamMaterials>),
     mut seed: Local<u64>,
     (objective, mut spectate, pad, mut rumble, net): (
         Res<crate::objective::Objective>,
@@ -701,11 +701,7 @@ pub fn bots(
         if length > 0.1 {
             commands.spawn((
                 Mesh3d(meshes.add(Cuboid::new(0.02, 0.02, length))),
-                MeshMaterial3d(if bot.team == score::BLUE {
-                    palette.blue.clone()
-                } else {
-                    palette.orange.clone()
-                }),
+                MeshMaterial3d(teams.team[bot.team].clone()),
                 Transform::from_translation((start + end) * 0.5).looking_at(end, Vec3::Y),
                 Effect(0.05),
             ));

@@ -40,6 +40,8 @@ The build workflow runs the same checks (formatting and the game, server and pro
 
 **Settings for slower PCs:** Settings has **QUALITY** (Low: no shadows and no anti-aliasing; Medium: shadows and 2x anti-aliasing; High: sharper 4096 px shadows and 4x anti-aliasing) **RENDER SCALE** (50–100%: the 3D view is drawn at that fraction of the window's resolution and stretched to fill it, while menus and text stay sharp; 70% is about half the work, the biggest gain on slow graphics) and **FPS LIMIT** (Off, 30, 60, 120, 144), which saves power and heat and keeps frame times even. All are saved. On the first start the game sets them from the graphics it finds: software rendering gets Low, 50% and 60 FPS; OpenGL or a virtual GPU (a Chromebook's Linux, a virtual machine) Low, 70% and 60 FPS; integrated graphics Medium, 100% and 60 FPS; other graphics cards High, 100% and no limit.
 
+**Accessibility and HUD:** **TEAM COLOURS** switches team colours for colour-blind players: Standard (blue and red), Red-green safe (blue and orange, for protanopia and deuteranopia) and Blue-yellow safe (teal and crimson, for tritanopia). It recolours soldiers, name tags, the scoreboard, the minimap, flags, dog tags and tracers. **MINIMAP** shows a north-up plan of the arena in the top-right corner: walls and cover, you as an arrow, your teammates, and enemies only while you can see them. **HEADSHOT DING** plays a bright bell on headshots (off: the normal hit sound). All are saved.
+
 ### Single-file exe for players
 
 ```powershell
@@ -69,7 +71,7 @@ The script installs the system libraries Bevy needs (apt, dnf, pacman or zypper;
 
 ### Browser version
 
-**Play in the browser:** https://draftiermovie.github.io/fiveplay/ (Chrome, Edge, Firefox or Safari with WebGL 2; also on school Chromebooks where Linux apps are blocked). It is the same game against bots, on every map and mode; settings, loadout and stats are kept in the browser's storage. Online play needs the downloaded game for now (a browser cannot send the game's UDP packets). Click into the game to aim with the mouse; Esc releases the mouse and pauses. The first load downloads about 14 MB.
+**Play in the browser:** https://draftiermovie.github.io/fiveplay/ (Chrome, Edge, Firefox or Safari with WebGL 2; also on school Chromebooks where Linux apps are blocked). It is the same game against bots, on every map and mode; settings, loadout and stats are kept in the browser's storage. Online play needs the downloaded game for now (a browser cannot send the game's UDP packets). Click into the game to aim with the mouse; Esc releases the mouse and pauses. Crouch is on **C** here, not Ctrl, because Ctrl+W closes the browser tab and no page can stop that; keys are rebound in Settings > Controls as in the downloaded game. The first load downloads about 14 MB.
 
 Each release publishes it to GitHub Pages (the repository's **Settings > Pages > Source** must be **GitHub Actions**). To build it yourself: `rustup target add wasm32-unknown-unknown`, `cargo install wasm-bindgen-cli --version <the wasm-bindgen version in Cargo.lock> --locked`, then `bash tools/build-web.sh` and serve `dist/web` with any web server, e.g. `python3 -m http.server -d dist/web 8000`.
 

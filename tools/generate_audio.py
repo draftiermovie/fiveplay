@@ -76,12 +76,44 @@ def chime(duration, notes):
         yield sample * min(1, (duration - t) / 0.01)
 
 
+def hit_marker(duration=0.09):
+    """Hit marker: a crisp click with a short low thump under it."""
+    rng = random.Random(77)
+    previous = 0.0
+    for frame in range(round(RATE * duration)):
+        t = frame / RATE
+        white = rng.uniform(-1, 1)
+        # High-passed noise for the click's edge.
+        edge = white - previous
+        previous = white
+        click = 0.35 * edge * math.exp(-t * 260)
+        tick = 0.42 * math.sin(math.tau * 2600 * t) * math.exp(-t * 120)
+        thump = 0.55 * math.sin(math.tau * 170 * (t - 2.5 * t * t)) * math.exp(-t * 55)
+        attack = min(1, t / 0.0008)
+        yield 0.75 * attack * (click + tick + thump) * min(1, (duration - t) / 0.006)
+
+
+def bell(duration, base, partials, decay):
+    """A struck metal bell: inharmonic partials (ratio, gain) that ring out,
+    the higher ones fading faster."""
+    for frame in range(round(RATE * duration)):
+        t = frame / RATE
+        attack = min(1, t / 0.0015)
+        sample = sum(
+            gain * math.sin(math.tau * base * ratio * t) * math.exp(-t * decay * (0.6 + ratio * 0.4))
+            for ratio, gain in partials
+        )
+        yield attack * sample * min(1, (duration - t) / 0.02)
+
+
 for index, profile in enumerate(SHOTS):
     save(f"shot{index}.wav", report(index, profile))
 save("reload_start.wav", reload_cue(0.16, [(0, 610, 0.45), (0.055, 380, 0.4)]))
 save("reload_ready.wav", reload_cue(0.14, [(0, 720, 0.45), (0.028, 1320, 0.38)]))
-# Hit marker: a dry, bright tick. Kill: a rising two-note chime.
-save("hit.wav", reload_cue(0.07, [(0, 2100, 0.5), (0.004, 3150, 0.25)]))
+# Hit marker: click and thump. Kill: a rising two-note chime.
+save("hit.wav", hit_marker())
+# Headshot: a bright "ding" (Settings > Headshot ding).
+save("headshot.wav", bell(0.5, 1567.98, [(1, 0.5), (2.0, 0.18), (2.76, 0.16), (5.4, 0.06)], 7.5))
 save("kill.wav", chime(0.42, [(0, 880, 0.42), (0.09, 1318.5, 0.5)]))
 save("menu.wav", [
     sum(math.sin(math.tau * f * i / RATE) * 0.045 for f in [55, 82.5, 110, 164.999])

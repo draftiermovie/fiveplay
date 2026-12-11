@@ -66,6 +66,10 @@ pub fn colour(index: usize) -> Color {
 }
 
 impl SoldierKit {
+    /// The team stripe material of team `team` (`score::RED` / `score::BLUE`).
+    pub fn team_colour(&self, team: usize) -> Handle<StandardMaterial> {
+        self.colours[team].clone()
+    }
     pub fn handles(&self) -> impl Iterator<Item = UntypedAssetId> {
         [self.source.id().untyped()].into_iter()
     }

@@ -348,6 +348,7 @@ pub fn update(
     };
     let mut hurt = false;
     let mut killed = false;
+    let mut headshot = false;
     let mut dealt = crate::feedback::Dealt::default();
     for _ in 0..weapon.pellets {
         let direction =
@@ -383,6 +384,7 @@ pub fn update(
         }
         if let Some((id, mult, head)) = victim {
             dealt.add(id, weapon.damage * mult, head, origin + direction * nearest);
+            headshot |= head;
         }
         if let Some((id, mult, head)) = victim
             && net.active()
@@ -443,7 +445,7 @@ pub fn update(
     }
     if hurt {
         // Online the kill chime waits for the server's word (see `net`).
-        crate::feedback::hit_sound(&mut commands, &settings, killed);
+        crate::feedback::hit_sound(&mut commands, &settings, killed, headshot);
     }
     dealt.show(&mut commands);
     for mut gun in &mut guns {

@@ -4,6 +4,7 @@ mod ai;
 mod audio;
 mod background;
 mod browser;
+mod colours;
 mod combat;
 mod controls;
 mod crash;
@@ -12,6 +13,7 @@ mod feedback;
 mod game;
 mod gamepad;
 mod graphics;
+mod minimap;
 mod models;
 mod nameplates;
 mod net;
@@ -147,8 +149,10 @@ fn main() {
         Startup,
         (
             world::setup,
+            colours::setup,
             graphics::setup_screen,
             ui::setup,
+            minimap::setup,
             objective::setup,
             supply::setup,
             soldier::setup,
@@ -198,6 +202,7 @@ fn main() {
                 ui::standings,
                 ui::chat,
                 feedback::update,
+                minimap::update,
                 ui::sliders,
                 objective::visuals,
                 supply::visuals,
@@ -217,6 +222,7 @@ fn main() {
             (
                 graphics::pick_for_adapter,
                 graphics::apply,
+                colours::apply,
                 graphics::fit_ui,
                 graphics::upscale,
             )

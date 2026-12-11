@@ -65,14 +65,38 @@ impl Default for Bindings {
             KeyCode::KeyA,
             KeyCode::KeyD,
             KeyCode::ShiftLeft,
-            KeyCode::ControlLeft,
+            // In a browser Ctrl+W (crouch while moving) closes the tab, and
+            // no page can stop that: the browser version crouches on C.
+            if cfg!(target_arch = "wasm32") {
+                KeyCode::KeyC
+            } else {
+                KeyCode::ControlLeft
+            },
             KeyCode::Space,
             KeyCode::KeyR,
             KeyCode::Tab,
         ])
     }
 }
+/// Keys a browser keeps for itself in combinations the game would make
+/// (Ctrl+W closes the tab): never bound in the browser version.
+pub fn browser_reserved(key: KeyCode) -> bool {
+    matches!(key, KeyCode::ControlLeft | KeyCode::ControlRight)
+}
 impl Bindings {
+    /// Moves any action off keys the browser reserves (saves from before
+    /// the browser version knew about them).
+    pub fn make_browser_safe(&mut self) {
+        for i in 0..self.0.len() {
+            if browser_reserved(self.0[i]) {
+                let spare = [KeyCode::KeyC, KeyCode::KeyX, KeyCode::KeyZ, KeyCode::KeyV]
+                    .into_iter()
+                    .find(|k| !self.0.contains(k))
+                    .unwrap_or(KeyCode::KeyC);
+                self.0[i] = spare;
+            }
+        }
+    }
     pub fn get(&self, bind: Bind) -> KeyCode {
         self.0[bind as usize]
     }
@@ -197,6 +221,14 @@ pub fn key_from_id(id: &str) -> Option<KeyCode> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn browser_saves_move_crouch_off_ctrl() {
+        let mut b = Bindings::default();
+        b.set(Bind::Crouch, KeyCode::ControlLeft);
+        b.make_browser_safe();
+        assert_eq!(b.get(Bind::Crouch), KeyCode::KeyC);
+        assert!(!b.0.iter().any(|&k| browser_reserved(k)));
+    }
     #[test]
     fn rebinding_to_a_used_key_swaps() {
         let mut b = Bindings::default();

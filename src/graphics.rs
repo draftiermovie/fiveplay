@@ -205,7 +205,7 @@ pub fn setup_screen(mut commands: Commands) {
 
 /// Window height (logical pixels) the menus are laid out for; shorter
 /// windows (a laptop screen, a browser tab) scale the interface down.
-const UI_HEIGHT: f32 = 800.;
+const UI_HEIGHT: f32 = 840.;
 /// Fits the interface to the window's height.
 pub fn fit_ui(window: Single<&Window, With<PrimaryWindow>>, mut scale: ResMut<UiScale>) {
     let fit = (window.height() / UI_HEIGHT).clamp(0.55, 1.);
