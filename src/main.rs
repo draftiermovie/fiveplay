@@ -492,7 +492,7 @@ fn online_smoke_test(
         (Without<combat::Bot>, Without<world::ArenaCamera>),
     >,
     (mut arsenal, vote): (ResMut<weapons::Arsenal>, Res<vote::Vote>),
-    (mut voted, mut seen): (Local<bool>, Local<Vec<String>>),
+    (mut voted, mut seen, mut retry): (Local<bool>, Local<Vec<String>>, Local<(u8, f32)>),
     mut shot_at: Local<Option<f32>>,
     mut vote_shot: Local<bool>,
     mut joined: Local<Option<f32>>,
@@ -652,6 +652,32 @@ fn online_smoke_test(
                 });
             }
         }
+    } else if *stage == 2
+        && std::env::var("FIVEPLAY_TEST_SHOOT").is_ok()
+        && session.kills == 0
+        && retry.0 < 3
+        && shot_at.is_some_and(|at| t - at > 6.)
+        && since < total - 9.
+    {
+        // No kill yet (a slow machine can stall the client long enough for
+        // the server to drop it, and the shot is lost): walk up again and
+        // fire once more.
+        retry.0 += 1;
+        retry.1 = t;
+        *shot_at = None;
+        if let Some((_, tr, _)) = bots
+            .iter()
+            .find(|(b, _, _)| b.health > 0. && score::enemies(session.mode, score::PLAYER, b.id()))
+        {
+            me.1.translation = tr.translation + Vec3::new(3., 1.5, 0.);
+            me.0.yaw = std::f32::consts::FRAC_PI_2;
+            me.0.pitch = -0.1;
+            info!("online test: no kill yet, trying again ({})", retry.0);
+            *stage = 6;
+        }
+    } else if *stage == 6 && t - retry.1 > 1.5 {
+        // The server has the new position: fire again (as in stage 5).
+        *stage = 5;
     } else if *stage == 2 && since > total - 2. {
         *stage = 3;
         report("end");

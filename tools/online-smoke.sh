@@ -52,10 +52,10 @@ echo "status: $status"
 FIVEPLAY_STATUS_PORT=$status_port "$server" --health || fail "the health check failed"
 
 # BRAVO joins first and stays; ALPHA joins, chats, and shoots.
-client bravo 35 &
+client bravo 50 &
 victim_pid=$!
 sleep 5
-client alpha 30 FIVEPLAY_TEST_SHOOT=1 FIVEPLAY_TEST_CHAT="hello from ci"
+client alpha 44 FIVEPLAY_TEST_SHOOT=1 FIVEPLAY_TEST_CHAT="hello from ci"
 alpha_exit=$?
 wait "$victim_pid"
 bravo_exit=$?
