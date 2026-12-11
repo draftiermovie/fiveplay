@@ -27,6 +27,7 @@ mod soldier;
 mod spectate;
 mod supply;
 mod theme;
+mod touch;
 mod ui;
 mod update;
 mod vote;
@@ -129,6 +130,7 @@ fn main() {
     .insert_resource(graphics::AutoQuality(!save::quality_saved()))
     .init_resource::<graphics::Upscale>()
     .init_resource::<grenades::Grenades>()
+    .init_resource::<touch::Touch>()
     .insert_resource(saved.career)
     .init_resource::<ui::Actions>()
     .add_observer(ui::activate)
@@ -157,6 +159,7 @@ fn main() {
             theme::setup,
             ui::setup,
             minimap::setup,
+            touch::setup,
             objective::setup,
             supply::setup,
             soldier::setup,
@@ -170,7 +173,7 @@ fn main() {
         // Two chained groups (a single tuple is capped at 20 systems), run in order.
         (
             (
-                gamepad::read,
+                (gamepad::read, touch::read).chain(),
                 models::resolve,
                 world::switch_map,
                 ai::build_nav,
@@ -205,7 +208,7 @@ fn main() {
                 vote::fade,
                 ui::standings,
                 ui::chat,
-                (feedback::update, minimap::update),
+                (feedback::update, minimap::update, touch::draw),
                 ui::sliders,
                 objective::visuals,
                 supply::visuals,

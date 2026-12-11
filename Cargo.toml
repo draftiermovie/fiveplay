@@ -39,8 +39,9 @@ tokio = { version = "1.54.1", default-features = false, features = ["rt", "net",
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 tokio = { version = "1.54.1", default-features = false, features = ["sync"] }
 bevy = { version = "0.20.1", features = ["wav", "webgl2"] }
-web-sys = { version = "0.3", features = ["Window", "Storage", "Document", "Element"] }
+web-sys = { version = "0.3", features = ["Window", "Storage", "Document", "Element", "EventTarget", "Event", "MouseEvent", "PointerEvent", "AddEventListenerOptions"] }
 js-sys = "0.3"
+wasm-bindgen = "0.2"
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(fiveplay_dist)'] }

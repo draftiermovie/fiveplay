@@ -60,3 +60,62 @@ pub mod storage {
         }
     }
 }
+
+/// Touch input in the browser, read straight from the page's pointer events
+/// (the engine reports web touches at 0, 0). Each event is (kind, finger,
+/// x, y) in CSS pixels: kind 0 down, 1 move, 2 up or cancelled.
+#[cfg(target_arch = "wasm32")]
+pub mod web_touch {
+    use std::cell::RefCell;
+    use wasm_bindgen::{JsCast, closure::Closure};
+    thread_local! {
+        static EVENTS: RefCell<Vec<(u8, u64, f32, f32)>> = const { RefCell::new(Vec::new()) };
+        static INSTALLED: RefCell<bool> = const { RefCell::new(false) };
+    }
+    /// Starts listening on the game's canvas (once).
+    pub fn install() {
+        if INSTALLED.with(|i| i.replace(true)) {
+            return;
+        }
+        let Some(canvas) = web_sys::window()
+            .and_then(|w| w.document())
+            .and_then(|d| d.get_element_by_id("fiveplay"))
+        else {
+            INSTALLED.with(|i| *i.borrow_mut() = false);
+            return;
+        };
+        for (name, kind) in [
+            ("pointerdown", 0u8),
+            ("pointermove", 1),
+            ("pointerup", 2),
+            ("pointercancel", 2),
+        ] {
+            let listener = Closure::<dyn FnMut(web_sys::PointerEvent)>::new(
+                move |e: web_sys::PointerEvent| {
+                    if e.pointer_type() != "touch" {
+                        return;
+                    }
+                    let event = (
+                        kind,
+                        e.pointer_id() as u64,
+                        e.client_x() as f32,
+                        e.client_y() as f32,
+                    );
+                    EVENTS.with(|q| q.borrow_mut().push(event));
+                },
+            );
+            // Capture phase: before the engine's own handlers see it.
+            let _ = canvas.add_event_listener_with_callback_and_bool(
+                name,
+                listener.as_ref().unchecked_ref(),
+                true,
+            );
+            // Lives as long as the page.
+            listener.forget();
+        }
+    }
+    /// The events since the last call.
+    pub fn drain() -> Vec<(u8, u64, f32, f32)> {
+        EVENTS.with(|q| std::mem::take(&mut *q.borrow_mut()))
+    }
+}

@@ -2903,6 +2903,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "tokio",
+ "wasm-bindgen",
  "web-sys",
  "wgpu-types",
  "winit",

@@ -209,7 +209,7 @@ pub fn input(
     pad: Res<crate::gamepad::Pad>,
     net: Res<crate::net::Net>,
     mut was_locked: Local<bool>,
-    mouse: Res<ButtonInput<MouseButton>>,
+    (mouse, touch): (Res<ButtonInput<MouseButton>>, Res<crate::touch::Touch>),
 ) {
     board.tick(time.delta_secs());
     // In the browser, Esc releases the mouse before the game sees the key:
@@ -218,7 +218,7 @@ pub fn input(
     // into the game while it is not locked asks again.
     let mut lock_lost = false;
     let mut relock = false;
-    if let Some(locked) = crate::platform::pointer_locked() {
+    if let Some(locked) = crate::platform::pointer_locked().filter(|_| !touch.active) {
         lock_lost = *was_locked && !locked && session.screen == Screen::Playing;
         *was_locked = locked;
         relock =
@@ -247,7 +247,9 @@ pub fn input(
         };
     }
     let locked = session.screen == Screen::Playing;
-    let capture = locked && !options.smoke_test;
+    // Touch controls need the pointer free: a locked pointer reports no
+    // positions, for fingers too.
+    let capture = locked && !options.smoke_test && !touch.active;
     if cursor.visible == capture {
         cursor.visible = !capture;
     }

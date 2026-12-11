@@ -111,14 +111,19 @@ Defaults below. Everything except mouse, weapon keys and Escape can be rebound u
 | Crouch / sprint slide | Left Ctrl | B | Circle |
 | Fire / aim | Left / right mouse | RT / LT | R2 / L2 |
 | Reload | R | X | Square |
-| Select weapon | 1–5 / wheel | LB / RB / Y / D-pad | L1 / R1 / Triangle / D-pad |
+| Select weapon | 1–5 / wheel | LB / RB / Y / D-pad left/right | L1 / R1 / Triangle / D-pad left/right |
 | Scoreboard (hold) | Tab | View | Share |
+| Frag / smoke grenade | G / H | D-pad up / down | D-pad up / down |
 | Pause / back | Escape | Menu / B | Options / Circle |
 
 ### Controllers
 
 Xbox, PlayStation (DualShock 4, DualSense), Nintendo Switch Pro and most generic controllers work through Bevy's gilrs backend (Windows.Gaming.Input on Windows, evdev on Linux); just plug in or pair. The game detects the controller type and shows matching button names (Nintendo pads use their own A/B/X/Y lettering), announces connects and disconnects, and switches on-screen prompts to whichever input you used last. Menus are fully navigable: D-pad or left stick to move, A/Cross to select, B/Circle to go back, left/right to adjust sliders. Looking uses a dead zone and a quadratic response curve, halves while aiming, and has light aim assist (slower turning over an enemy). Firing and taking hits rumble the controller. Settings has a **Controller look** speed slider and **Invert Y (controller)**; the Controls screen lists the full controller layout. If a controller is not detected on Windows, Steam's controller support or DS4Windows can present it as an Xbox controller.
 
+
+**Grenades:** every life starts with 2 frags and 1 smoke (shown next to the ammo). Frags bounce off floors, cover and walls and go off after 2.2 s: full damage within 1.5 m, nothing beyond 6 m, only to those in sight of the blast; teammates are safe and your own frag hurts you at half strength. A smoke grenade becomes a cloud for 14 s that hides players from bots, name tags and the minimap. Bots throw frags too. Online the server flies every grenade, so everyone sees the same throw.
+
+**Touch:** on a tablet or touch screen (including the browser version), touch the screen during a match and touch controls appear: a stick wherever your left thumb lands (push it all the way to sprint), drag on the right to look, and buttons for fire, aim, jump, slide, reload, weapon, frag, smoke and pause. Pressing any key hides them again. Menus work by tapping.
 ## Match vote
 
 PLAY (and PLAY AGAIN) opens a vote between three map + mode options, each shown as a card with a screenshot of the map and its name and mode on top. You have 5 seconds: click a card, press 1-3, or use a controller. The six bots vote at random moments. Votes stay hidden until everyone has voted (or time runs out); then each card shows who picked it with small icons in its bottom-left corner (YOU, and each bot's number in its colour), the winner is outlined in gold, and ties are settled at random. The screen fades to black showing the winning map and mode, loads it, and fades into the match. Each of the three maps is one option, each with a different mode. The card images live in `assets/ui/maps/`.
