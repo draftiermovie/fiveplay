@@ -247,6 +247,7 @@ jobs:
         with:
           path: target-alpine
           key: alpine2-${{ matrix.arch }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: alpine2-${{ matrix.arch }}-
       - name: Build and package
         run: |
           mkdir -p dist
