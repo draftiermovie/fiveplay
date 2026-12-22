@@ -1,6 +1,7 @@
 // Distribution builds (tools/build-exe.ps1) run without a console window.
 #![cfg_attr(fiveplay_dist, windows_subsystem = "windows")]
 mod ai;
+mod attachments;
 mod audio;
 mod background;
 mod browser;
@@ -14,6 +15,7 @@ mod game;
 mod gamepad;
 mod graphics;
 mod grenades;
+mod lang;
 mod minimap;
 mod models;
 mod nameplates;
@@ -25,6 +27,7 @@ mod save;
 mod score;
 mod soldier;
 mod spectate;
+mod streaks;
 mod supply;
 mod theme;
 mod touch;
@@ -68,8 +71,12 @@ fn main() {
     let mut session = Session::default();
     session.mode = saved.mode;
     session.map = saved.map;
-    let mut arsenal = weapons::Arsenal::default();
-    arsenal.selected = saved.weapon;
+    let mut arsenal = weapons::Arsenal {
+        selected: saved.weapon,
+        attachments: saved.attachments,
+        ..Default::default()
+    };
+    arsenal.deploy();
     // Server: `--connect host[:port]`, else the saved one, else the one baked
     // in at build time (FIVEPLAY_DEFAULT_SERVER), else FIVEPLAY_SERVER.
     let args: Vec<String> = std::env::args().collect();
@@ -130,6 +137,7 @@ fn main() {
     .insert_resource(graphics::AutoQuality(!save::quality_saved()))
     .init_resource::<graphics::Upscale>()
     .init_resource::<grenades::Grenades>()
+    .init_resource::<streaks::Streaks>()
     .init_resource::<touch::Touch>()
     .insert_resource(saved.career)
     .init_resource::<ui::Actions>()
@@ -165,6 +173,7 @@ fn main() {
             soldier::setup,
             gamepad::setup,
             vote::setup,
+            grenades::setup,
         )
             .chain(),
     )
@@ -173,7 +182,7 @@ fn main() {
         // Two chained groups (a single tuple is capped at 20 systems), run in order.
         (
             (
-                (gamepad::read, touch::read).chain(),
+                (lang::follow, gamepad::read, touch::read).chain(),
                 models::resolve,
                 world::switch_map,
                 ai::build_nav,
@@ -189,7 +198,7 @@ fn main() {
                 player::movement,
                 (weapons::update, grenades::update),
                 ai::bots,
-                net::update,
+                (net::update, streaks::update),
                 objective::update,
                 supply::update,
                 spectate::camera,
@@ -208,7 +217,12 @@ fn main() {
                 vote::fade,
                 ui::standings,
                 ui::chat,
-                (feedback::update, minimap::update, touch::draw),
+                (
+                    feedback::update,
+                    minimap::update,
+                    touch::draw,
+                    grenades::white_out,
+                ),
                 ui::sliders,
                 objective::visuals,
                 supply::visuals,

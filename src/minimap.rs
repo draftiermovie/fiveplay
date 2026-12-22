@@ -139,7 +139,12 @@ fn build(commands: &mut Commands, root: Entity, map: Map) {
 #[allow(clippy::too_many_arguments)]
 pub fn update(
     mut commands: Commands,
-    (settings, session, loaded): (Res<Settings>, Res<Session>, Res<LoadedMap>),
+    (settings, session, loaded, streaks): (
+        Res<Settings>,
+        Res<Session>,
+        Res<LoadedMap>,
+        Res<crate::streaks::Streaks>,
+    ),
     mut built: Local<Option<Map>>,
     mut root: Single<(Entity, &mut Visibility), (With<Minimap>, Without<Blip>)>,
     blocks: Query<Entity, With<MapBlock>>,
@@ -193,8 +198,10 @@ pub fn update(
             continue;
         };
         let ally = !score::enemies(session.mode, score::PLAYER, bot.id());
-        // Enemies only while in sight.
-        if !ally && !in_sight(&spatial, eye, tr.translation + Vec3::Y * 1.2) {
+        // Enemies only while in sight, just after an unsilenced shot, or
+        // during a radar scan.
+        let given_away = streaks.radar > 0. || streaks.heard[bot.id()] > 0.;
+        if !ally && !given_away && !in_sight(&spatial, eye, tr.translation + Vec3::Y * 1.2) {
             *visibility = Visibility::Hidden;
             continue;
         }

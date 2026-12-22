@@ -858,6 +858,7 @@ type Match<'w> = (
     ResMut<'w, Spectate>,
     ResMut<'w, Arsenal>,
     ResMut<'w, Actions>,
+    ResMut<'w, crate::streaks::Streaks>,
 );
 
 pub(crate) fn map_of(id: u8) -> Map {
@@ -971,7 +972,7 @@ pub fn update(
     settings: Res<Settings>,
     loaded: Res<LoadedMap>,
     (mut bots, mut player, spatial): World3d,
-    (mut board, mut career, mut spectate, mut arsenal, mut actions): Match,
+    (mut board, mut career, mut spectate, mut arsenal, mut actions, mut streaks): Match,
     (mut objective, mut meshes, mut supplies, mut vote, mut state, teams): Extras,
 ) {
     let dt = time.delta_secs();
@@ -1027,7 +1028,12 @@ pub fn update(
                     net.latest = Some(snap);
                 }
             }
-            ServerMsg::Shot { shooter, from, to } => {
+            ServerMsg::Shot {
+                shooter,
+                from,
+                to,
+                silent,
+            } => {
                 let Some(id) = net.local_id(shooter).filter(|&id| id != PLAYER) else {
                     continue;
                 };
@@ -1035,6 +1041,7 @@ pub fn update(
                 for (mut bot, _, _) in &mut bots {
                     if bot.id() == id {
                         bot.kick = 0.15;
+                        bot.silent = silent;
                     }
                 }
                 let length = from.distance(to);
@@ -1049,10 +1056,19 @@ pub fn update(
                         Effect(0.05),
                     ));
                 }
-                let gain = (1. - from.distance(player.1.translation) / 45.).max(0.15) * 0.9;
-                crate::audio::play(&mut commands, &settings, gain, |bank| {
-                    bank.enemy_attack.clone()
-                });
+                let distance = from.distance(player.1.translation);
+                if silent {
+                    // Only heard from close by.
+                    let gain = (1. - distance / 14.) * 0.6;
+                    if gain > 0. {
+                        crate::audio::play(&mut commands, &settings, gain, |b| b.silenced.clone());
+                    }
+                } else {
+                    let gain = (1. - distance / 45.).max(0.15) * 0.9;
+                    crate::audio::play(&mut commands, &settings, gain, |bank| {
+                        bank.enemy_attack.clone()
+                    });
+                }
             }
             ServerMsg::Kill {
                 killer,
@@ -1083,9 +1099,23 @@ pub fn update(
                 net.grenade_events
                     .push(crate::grenades::Event::Throw { kind, pos, vel });
             }
-            ServerMsg::Blast { kind, pos } => {
+            ServerMsg::Blast {
+                player: who,
+                kind,
+                pos,
+            } => {
+                // A thrower who already left counts as an enemy.
+                let owner = net.local_id(who);
                 net.grenade_events
-                    .push(crate::grenades::Event::Blast { kind, pos });
+                    .push(crate::grenades::Event::Blast { owner, kind, pos });
+            }
+            ServerMsg::Streak {
+                player: who,
+                reward,
+            } => {
+                if let Some(id) = net.local_id(who) {
+                    streaks.earned.push((id, reward));
+                }
             }
             ServerMsg::Pickup { player: who, index } => {
                 let index = index as usize;
@@ -1407,9 +1437,7 @@ fn apply(
         p.redeploy();
         p.yaw = me.yaw;
         p.pitch = 0.;
-        let selected = arsenal.selected;
-        *arsenal = Arsenal::default();
-        arsenal.selected = selected;
+        arsenal.deploy();
         *spectate = default();
         session.damage = 0.;
         match session.screen {

@@ -1,4 +1,4 @@
-//! Rebindable keyboard controls. Mouse fire/aim, weapon keys 1-5 and Escape
+//! Rebindable keyboard controls. Mouse fire/aim, weapon keys 1-7 and Escape
 //! stay fixed; everything else can be assigned any key in [`KEYS`].
 use bevy::prelude::*;
 
@@ -15,9 +15,11 @@ pub enum Bind {
     Scoreboard,
     Grenade,
     Smoke,
+    Flash,
+    Melee,
 }
 impl Bind {
-    pub const ALL: [Bind; 11] = [
+    pub const ALL: [Bind; 13] = [
         Bind::Forward,
         Bind::Back,
         Bind::Left,
@@ -29,6 +31,8 @@ impl Bind {
         Bind::Scoreboard,
         Bind::Grenade,
         Bind::Smoke,
+        Bind::Flash,
+        Bind::Melee,
     ];
     pub fn label(self) -> &'static str {
         match self {
@@ -43,6 +47,8 @@ impl Bind {
             Bind::Scoreboard => "SCOREBOARD",
             Bind::Grenade => "FRAG GRENADE",
             Bind::Smoke => "SMOKE GRENADE",
+            Bind::Flash => "FLASHBANG",
+            Bind::Melee => "KNIFE",
         }
     }
     /// Key used in the save file.
@@ -59,12 +65,14 @@ impl Bind {
             Bind::Scoreboard => "key_scoreboard",
             Bind::Grenade => "key_grenade",
             Bind::Smoke => "key_smoke",
+            Bind::Flash => "key_flash",
+            Bind::Melee => "key_melee",
         }
     }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Bindings([KeyCode; 11]);
+pub struct Bindings([KeyCode; 13]);
 impl Default for Bindings {
     fn default() -> Self {
         Self([
@@ -85,6 +93,8 @@ impl Default for Bindings {
             KeyCode::Tab,
             KeyCode::KeyG,
             KeyCode::KeyH,
+            KeyCode::KeyF,
+            KeyCode::KeyV,
         ])
     }
 }
@@ -159,8 +169,6 @@ pub const KEYS: &[(KeyCode, &str, &str)] = &[
     (KeyCode::KeyX, "KeyX", "X"),
     (KeyCode::KeyY, "KeyY", "Y"),
     (KeyCode::KeyZ, "KeyZ", "Z"),
-    (KeyCode::Digit6, "Digit6", "6"),
-    (KeyCode::Digit7, "Digit7", "7"),
     (KeyCode::Digit8, "Digit8", "8"),
     (KeyCode::Digit9, "Digit9", "9"),
     (KeyCode::Digit0, "Digit0", "0"),

@@ -20,10 +20,12 @@ pub enum TouchButton {
     Weapon,
     Frag,
     Smoke,
+    Flash,
+    Melee,
     Pause,
 }
 impl TouchButton {
-    const ALL: [TouchButton; 9] = [
+    const ALL: [TouchButton; 11] = [
         TouchButton::Fire,
         TouchButton::Aim,
         TouchButton::Jump,
@@ -32,6 +34,8 @@ impl TouchButton {
         TouchButton::Weapon,
         TouchButton::Frag,
         TouchButton::Smoke,
+        TouchButton::Flash,
+        TouchButton::Melee,
         TouchButton::Pause,
     ];
     fn label(self) -> &'static str {
@@ -44,6 +48,8 @@ impl TouchButton {
             TouchButton::Weapon => "GUN",
             TouchButton::Frag => "FRAG",
             TouchButton::Smoke => "SMOKE",
+            TouchButton::Flash => "FLASH",
+            TouchButton::Melee => "KNIFE",
             TouchButton::Pause => "II",
         }
     }
@@ -59,6 +65,8 @@ impl TouchButton {
             TouchButton::Weapon => (Vec2::new(360., 280.), 32.),
             TouchButton::Frag => (Vec2::new(360., 365.), 30.),
             TouchButton::Smoke => (Vec2::new(360., 440.), 30.),
+            TouchButton::Flash => (Vec2::new(360., 515.), 30.),
+            TouchButton::Melee => (Vec2::new(290., 440.), 32.),
             TouchButton::Pause => (Vec2::new(60., 240.), 28.),
         }
     }
@@ -93,6 +101,9 @@ pub struct Touch {
 
 #[derive(Component)]
 pub struct TouchRoot;
+/// A button's caption, in the chosen language.
+#[derive(Component)]
+pub struct TouchLabel(TouchButton);
 #[derive(Component)]
 pub struct StickBase;
 #[derive(Component)]
@@ -133,6 +144,7 @@ pub fn setup(mut commands: Commands) {
                 ))
                 .with_children(|b| {
                     b.spawn((
+                        TouchLabel(button),
                         Text::new(button.label()),
                         crate::theme::mono(if r > 50. { 16. } else { 12. }, 800),
                         TextColor(Color::srgba(1., 1., 1., 0.85)),
@@ -264,6 +276,8 @@ pub fn read(
                 TouchButton::Weapon => pad.next_weapon = true,
                 TouchButton::Frag => pad.grenade = true,
                 TouchButton::Smoke => pad.smoke = true,
+                TouchButton::Flash => pad.flash = true,
+                TouchButton::Melee => pad.melee = true,
                 TouchButton::Pause => pad.pause = true,
                 TouchButton::Aim => {}
             }
@@ -287,6 +301,7 @@ pub fn read(
         match button {
             TouchButton::Fire => pad.fire = true,
             TouchButton::Aim => pad.aim = true,
+            TouchButton::Jump => pad.jump_held = true,
             TouchButton::Crouch => pad.crouch = true,
             _ => {}
         }
@@ -338,6 +353,7 @@ pub fn draw(
         (&mut Node, &mut Visibility),
         (With<StickKnob>, Without<TouchButton>, Without<StickBase>),
     >,
+    mut labels: Query<(&TouchLabel, &mut Text)>,
 ) {
     let shown = touch.active && session.screen == Screen::Playing;
     let want = if shown {
@@ -350,6 +366,12 @@ pub fn draw(
     }
     if !shown {
         return;
+    }
+    for (label, mut text) in &mut labels {
+        let value = crate::lang::tr(label.0.label());
+        if text.0 != value {
+            text.0 = value;
+        }
     }
     let size = Vec2::new(window.width(), window.height()) / ui_scale.0.max(0.01);
     for (button, mut node, mut fill) in &mut buttons {

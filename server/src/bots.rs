@@ -36,8 +36,16 @@ pub struct Brain {
     strafe_time: f32,
     /// Preferred fighting distance; differs per bot.
     range: f32,
+    /// Seconds left blinded by a flashbang.
+    blind: f32,
 }
 impl Brain {
+    /// A flashbang: loses its target and sees nothing for `seconds`.
+    pub fn dazzle(&mut self, seconds: f32) {
+        self.blind = self.blind.max(seconds);
+        self.target = None;
+        self.think = 0.;
+    }
     pub fn new(index: usize) -> Self {
         Self {
             index,
@@ -50,6 +58,7 @@ impl Brain {
             strafe: if index % 2 == 0 { 1. } else { -1. },
             strafe_time: 0.,
             range: 8. + (index as f32 * 3.7) % 10.,
+            blind: 0.,
         }
     }
     pub fn name(&self) -> String {
@@ -226,6 +235,7 @@ impl Game {
                     shooter: shooter as u8,
                     from,
                     to,
+                    silent: false,
                 },
                 None,
             );
@@ -249,7 +259,17 @@ impl Game {
         let enemies = |b: &&Body| b.id != id && (!team_mode(mode) || b.team != me.team);
         // Smoke hides players from bots as it does from people.
         let clouds = self.smoke_centres();
+        let blind = self.players[id]
+            .as_mut()
+            .and_then(|p| p.bot.as_mut())
+            .is_some_and(|b| {
+                b.blind = (b.blind - dt).max(0.);
+                b.blind > 0.
+            });
         let visible = |b: &Body| {
+            if blind {
+                return false;
+            }
             let d = ((b.chest[0] - eye[0]).powi(2) + (b.chest[2] - eye[2]).powi(2)).sqrt();
             d < SIGHT && !nav.blocked(eye, b.chest) && !grenade::smoke_blocks(eye, b.chest, &clouds)
         };

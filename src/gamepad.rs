@@ -81,7 +81,7 @@ impl PadStyle {
         use GamepadButton as B;
         let l = |b| self.label(b);
         format!(
-            "LEFT STICK MOVE   /   RIGHT STICK LOOK   /   {} SPRINT   /   {} JUMP   /   {} CROUCH-SLIDE\n{} FIRE   /   {} AIM   /   {} RELOAD   /   {} {} {} WEAPON   /   {} SCORES   /   {} PAUSE",
+            "LEFT STICK MOVE   /   RIGHT STICK LOOK   /   {} SPRINT   /   {} JUMP   /   {} CROUCH-SLIDE\n{} FIRE   /   {} AIM   /   {} RELOAD   /   {} {} {} WEAPON   /   {} SCORES   /   {} PAUSE\n{} KNIFE   /   D-PAD UP FRAG   /   D-PAD DOWN SMOKE   /   D-PAD LEFT FLASHBANG",
             l(B::LeftThumb),
             l(B::South),
             l(B::East),
@@ -93,6 +93,7 @@ impl PadStyle {
             l(B::North),
             l(B::Select),
             l(B::Start),
+            l(B::RightThumb),
         )
     }
 }
@@ -112,14 +113,19 @@ pub struct Pad {
     pub fire_just: bool,
     pub aim: bool,
     pub jump: bool,
+    pub jump_held: bool,
     pub crouch: bool,
     pub crouch_just: bool,
     /// Sprint latches on with a stick click and ends when you stop moving.
     pub sprint: bool,
     pub reload: bool,
-    /// Throw a frag (D-pad up) or a smoke (D-pad down).
+    /// Throw a frag (D-pad up), a smoke (D-pad down) or a flashbang
+    /// (D-pad left).
     pub grenade: bool,
     pub smoke: bool,
+    pub flash: bool,
+    /// Knife (right stick click).
+    pub melee: bool,
     pub next_weapon: bool,
     pub prev_weapon: bool,
     pub pause: bool,
@@ -220,15 +226,18 @@ pub fn read(
     pad.fire_just = pad.fire && !was_firing;
     pad.aim = trigger(B::LeftTrigger2) > 0.35;
     pad.jump = gp.just_pressed(B::South);
+    pad.jump_held = gp.pressed(B::South);
     pad.crouch = gp.pressed(B::East);
     pad.crouch_just = gp.just_pressed(B::East);
     pad.reload = gp.just_pressed(B::West);
     pad.grenade = gp.just_pressed(B::DPadUp);
     pad.smoke = gp.just_pressed(B::DPadDown);
+    pad.flash = gp.just_pressed(B::DPadLeft);
+    pad.melee = gp.just_pressed(B::RightThumb);
     pad.next_weapon = gp.just_pressed(B::RightTrigger)
         || gp.just_pressed(B::North)
         || gp.just_pressed(B::DPadRight);
-    pad.prev_weapon = gp.just_pressed(B::LeftTrigger) || gp.just_pressed(B::DPadLeft);
+    pad.prev_weapon = gp.just_pressed(B::LeftTrigger);
     pad.pause = gp.just_pressed(B::Start);
     pad.scoreboard = gp.pressed(B::Select);
     pad.sprint = (sprint || gp.just_pressed(B::LeftThumb)) && pad.moving.length() > 0.3;
@@ -405,6 +414,7 @@ pub fn setup(mut commands: Commands) {
 }
 pub fn toast(pad: Res<Pad>, mut text: Single<&mut Text, With<PadToast>>) {
     let value = pad.toast.as_ref().map(|t| t.0.clone()).unwrap_or_default();
+    let value = crate::lang::tr(&value);
     if text.0 != value {
         text.0 = value;
     }

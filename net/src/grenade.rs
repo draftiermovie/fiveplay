@@ -1,7 +1,7 @@
 //! Grenades, shared by the game and the server so a throw flies the same
 //! path everywhere: frag grenades (a timed blast that hurts everyone in
-//! range and in sight, thrower included) and smoke grenades (a cloud that
-//! blocks sight for a while).
+//! range and in sight, thrower included), smoke grenades (a cloud that blocks
+//! sight for a while) and flashbangs (blind whoever sees them go off).
 //!
 //! The flight is a small deterministic simulation: gravity, bounces off the
 //! ground, the map's cover boxes (`arena::spawn_cover`) and the arena walls,
@@ -11,10 +11,13 @@ use crate::V3;
 
 pub const KIND_FRAG: u8 = 0;
 pub const KIND_SMOKE: u8 = 1;
-/// Grenades each life starts with: frags, smokes.
-pub const CARRY: [u8; 2] = [2, 1];
-/// Seconds from the throw to the blast (frag) or the cloud (smoke).
-pub const FUSE: [f32; 2] = [2.2, 1.2];
+pub const KIND_FLASH: u8 = 2;
+pub const KINDS: usize = 3;
+/// Grenades each life starts with: frags, smokes, flashbangs.
+pub const CARRY: [u8; KINDS] = [2, 1, 1];
+/// Seconds from the throw to the blast (frag), the cloud (smoke) or the
+/// flash (flashbang).
+pub const FUSE: [f32; KINDS] = [2.2, 1.2, 1.5];
 /// Frag: full damage within `INNER`, falling to nothing at `RADIUS` (m).
 pub const FRAG_DAMAGE: f32 = 120.;
 pub const FRAG_INNER: f32 = 1.5;
@@ -22,11 +25,14 @@ pub const FRAG_RADIUS: f32 = 6.;
 /// Smoke cloud radius (m) and how long it lasts (s).
 pub const SMOKE_RADIUS: f32 = 4.5;
 pub const SMOKE_TIME: f32 = 14.;
+/// Flashbang: how far it blinds (m) and for how long at most (s).
+pub const FLASH_RADIUS: f32 = 20.;
+pub const FLASH_TIME: f32 = 3.5;
 /// Throw speed (m/s) and seconds between throws.
 pub const THROW_SPEED: f32 = 15.;
 pub const THROW_COOLDOWN: f32 = 0.9;
-/// The kill-feed weapon index of a frag grenade (after the five guns).
-pub const WEAPON_FRAG: u8 = 5;
+/// The kill-feed weapon index of a frag grenade (after the guns).
+pub const WEAPON_FRAG: u8 = crate::GUNS as u8;
 /// Simulation step (s).
 pub const STEP: f32 = 1. / 120.;
 
@@ -78,7 +84,7 @@ impl Grenade {
         let steps = (dt / STEP).round().max(1.) as u32;
         for _ in 0..steps {
             self.step(boxes);
-            if self.age >= FUSE[(self.kind as usize).min(1)] {
+            if self.age >= FUSE[(self.kind as usize).min(KINDS - 1)] {
                 return true;
             }
         }
@@ -157,6 +163,24 @@ pub fn frag_damage(distance: f32) -> f32 {
     }
 }
 
+/// Seconds a flashbang `distance` metres away blinds someone. `facing` is
+/// the cosine between their view and the direction to the flash: turning
+/// away in time saves most of your sight.
+pub fn flash_seconds(distance: f32, facing: f32) -> f32 {
+    if distance >= FLASH_RADIUS {
+        return 0.;
+    }
+    let near = 1. - distance / FLASH_RADIUS;
+    let turned = if facing > 0.5 {
+        1.
+    } else if facing > -0.2 {
+        0.6
+    } else {
+        0.25
+    };
+    FLASH_TIME * (0.3 + 0.7 * near) * turned
+}
+
 /// Does the line from `from` to `to` pass through a smoke cloud (centres)?
 pub fn smoke_blocks(from: V3, to: V3, clouds: &[V3]) -> bool {
     clouds.iter().any(|c| {
@@ -219,6 +243,12 @@ mod tests {
         far.age = 0.;
         far.advance(0.5, &[]);
         assert!(far.pos[0] <= WALL);
+    }
+    #[test]
+    fn flashbangs_blind_most_up_close_and_when_looked_at() {
+        assert!(flash_seconds(1., 1.) > flash_seconds(12., 1.));
+        assert!(flash_seconds(5., 1.) > 3. * flash_seconds(5., -1.));
+        assert_eq!(flash_seconds(FLASH_RADIUS, 1.), 0.);
     }
     #[test]
     fn frag_damage_falls_off_and_smoke_blocks_sight() {

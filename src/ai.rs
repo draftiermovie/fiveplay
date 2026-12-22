@@ -449,6 +449,12 @@ pub fn bots(
         };
 
         // Think a few times a second: choose a target and a plan.
+        bot.blind = (bot.blind - dt).max(0.);
+        if bot.blind > 0. {
+            // Flashed: loses sight of everyone.
+            bot.target = None;
+            bot.think = bot.think.max(0.05);
+        }
         bot.think -= dt;
         if bot.think <= 0. {
             bot.think = 0.25 + rand(&mut seed) * 0.1;
@@ -676,10 +682,10 @@ pub fn bots(
             continue;
         }
         bot.cooldown = 0.55 + rand(&mut seed) * 0.35;
-        bot.kick = 0.15;
         if !visible(&spatial, eye, t.chest) {
             continue;
         }
+        bot.kick = 0.15;
         // Hit chance falls with distance and with how fast either side moves.
         let chance = (0.8 - distance * 0.012 - t.speed * 0.045 - bot.velocity.length() * 0.02)
             .clamp(0.12, 0.85);
@@ -721,7 +727,8 @@ pub fn bots(
             if player.0.health <= 0. || session.screen != Screen::Playing {
                 continue;
             }
-            player.0.health -= DAMAGE;
+            let factor = player.0.hit_factor();
+            player.0.health -= DAMAGE * factor;
             player.0.hurt_time = 0.;
             crate::gamepad::rumble(&pad, &mut rumble, 0.6, 0.4, 0.15);
             session.damage = 0.45;

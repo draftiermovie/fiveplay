@@ -173,6 +173,7 @@ pub struct Settings {
     pub render_scale: u32,
     /// Team colours (colour-blind modes), the minimap and the headshot ding.
     pub colour_mode: crate::colours::ColourMode,
+    pub language: crate::lang::Language,
     pub minimap: bool,
     pub headshot_ding: bool,
 }
@@ -193,6 +194,7 @@ impl Default for Settings {
             fps_cap: 0,
             render_scale: 100,
             colour_mode: default(),
+            language: default(),
             minimap: true,
             headshot_ding: true,
         }

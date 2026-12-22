@@ -1,5 +1,5 @@
-//! Grenades in the game: throwing (G frag, H smoke; D-pad up / down on a
-//! controller), drawing them in flight, blasts and smoke clouds.
+//! Grenades in the game: throwing (G frag, H smoke, F flashbang; D-pad up,
+//! down, left on a controller), drawing them in flight, blasts and smoke clouds.
 //!
 //! The flight, fuse and damage rules are shared with the server
 //! (`fiveplay_net::grenade`). Offline this module runs them itself and
@@ -25,8 +25,17 @@ use std::sync::Mutex;
 
 /// What the server reported, for `update` to draw.
 pub enum Event {
-    Throw { kind: u8, pos: V3, vel: V3 },
-    Blast { kind: u8, pos: V3 },
+    Throw {
+        kind: u8,
+        pos: V3,
+        vel: V3,
+    },
+    /// `owner`: the thrower's combatant id, if still in the match.
+    Blast {
+        owner: Option<usize>,
+        kind: u8,
+        pos: V3,
+    },
 }
 
 /// Smoke cloud centres, for sight checks anywhere (bots, name tags, the
@@ -70,11 +79,56 @@ pub struct Grenades {
     looks: Option<Looks>,
     /// The test throw (FIVEPLAY_TEST_GRENADE) has happened.
     tested: bool,
+    /// Seconds the player is still blinded by a flashbang.
+    pub blind: f32,
+}
+/// The white-out over the screen while blinded.
+#[derive(Component)]
+pub struct WhiteOut;
+pub fn setup(mut commands: Commands) {
+    commands.spawn((
+        WhiteOut,
+        Node {
+            position_type: PositionType::Absolute,
+            width: percent(100),
+            height: percent(100),
+            ..default()
+        },
+        BackgroundColor(Color::NONE),
+        Visibility::Hidden,
+        GlobalZIndex(3),
+        bevy::picking::Pickable::IGNORE,
+    ));
+}
+/// Fades the white-out as sight comes back.
+pub fn white_out(
+    time: Res<Time>,
+    session: Res<Session>,
+    mut state: ResMut<Grenades>,
+    mut overlay: Single<(&mut BackgroundColor, &mut Visibility), With<WhiteOut>>,
+) {
+    if session.screen != Screen::Paused {
+        state.blind = (state.blind - time.delta_secs()).max(0.);
+    }
+    if !matches!(session.screen, Screen::Playing | Screen::Paused) {
+        state.blind = 0.;
+    }
+    let want = if state.blind > 0. && session.screen == Screen::Playing {
+        Visibility::Inherited
+    } else {
+        Visibility::Hidden
+    };
+    if *overlay.1 != want {
+        *overlay.1 = want;
+    }
+    // Solid at first, thinning out over the last second and a half.
+    overlay.0.0 = Color::srgba(0.95, 0.96, 0.98, (state.blind / 1.5).min(1.) * 0.97);
 }
 struct Looks {
     ball: Handle<Mesh>,
     frag: Handle<StandardMaterial>,
     smoke_ball: Handle<StandardMaterial>,
+    flash_ball: Handle<StandardMaterial>,
     puff: Handle<Mesh>,
     puff_material: Handle<StandardMaterial>,
     flash: Handle<StandardMaterial>,
@@ -154,6 +208,11 @@ pub fn update(
                 perceptual_roughness: 0.6,
                 ..default()
             }),
+            flash_ball: materials.add(StandardMaterial {
+                base_color: Color::srgb(0.75, 0.7, 0.35),
+                perceptual_roughness: 0.4,
+                ..default()
+            }),
             puff: meshes.add(Sphere::new(1.).mesh().uv(16, 10)),
             puff_material: materials.add(StandardMaterial {
                 base_color: Color::srgba(0.72, 0.74, 0.78, 0.9),
@@ -176,7 +235,7 @@ pub fn update(
 
     // Throwing.
     let (p, _) = &mut *player;
-    // FIVEPLAY_TEST_GRENADE=frag|smoke: throw one 1.5 s into the first match
+    // FIVEPLAY_TEST_GRENADE=frag|smoke|flash: throw one 1.5 s into the first match
     // (screenshot tests).
     let test = std::env::var("FIVEPLAY_TEST_GRENADE").ok().filter(|_| {
         playing && !state.tested && session.remaining < 298.5 && session.remaining > 290.
@@ -191,6 +250,9 @@ pub fn update(
         settings.bindings.just_pressed(&keys, Bind::Smoke)
             || pad.smoke
             || test.as_deref() == Some("smoke"),
+        settings.bindings.just_pressed(&keys, Bind::Flash)
+            || pad.flash
+            || test.as_deref() == Some("flash"),
     ];
     for (kind, want) in wants.into_iter().enumerate() {
         if !want || !playing || net.chat_open || p.health <= 0. || state.cooldown > 0. {
@@ -297,7 +359,7 @@ pub fn update(
             Event::Throw { kind, pos, vel } => {
                 spawn_flying(&mut commands, &mut state, kind, 0, pos, vel, false)
             }
-            Event::Blast { kind, pos } => {
+            Event::Blast { owner, kind, pos } => {
                 // Drop the drawn grenade nearest to where it went off.
                 let at = Vec3::from(pos);
                 if let Some(i) = state
@@ -323,6 +385,14 @@ pub fn update(
                     at,
                     camera.translation,
                 );
+                if kind == grenade::KIND_FLASH && playing {
+                    let ally = owner
+                        .is_some_and(|o| o != PLAYER && !score::enemies(session.mode, o, PLAYER));
+                    if !ally {
+                        let seconds = dazzle(&boxes, pos, camera.translation, *camera.forward());
+                        state.blind = state.blind.max(seconds);
+                    }
+                }
             }
         }
     }
@@ -338,7 +408,7 @@ pub fn update(
         }
         // Online the server says when it goes off; keep drawing until then
         // (or a little past the fuse, if the message was lost).
-        if done && (f.local || f.g.age > grenade::FUSE[1].max(grenade::FUSE[0]) + 1.) {
+        if done && (f.local || f.g.age > grenade::FUSE[grenade::KIND_FRAG as usize] + 1.) {
             let f = state.flying.remove(i);
             commands.entity(f.entity).despawn();
             if f.local {
@@ -358,6 +428,22 @@ pub fn update(
             at,
             camera.translation,
         );
+        if g.kind == grenade::KIND_FLASH && playing {
+            let owner = g.owner as usize;
+            // The thrower and their enemies; teammates are spared.
+            let hits = |id: usize| id == owner || score::enemies(session.mode, owner, id);
+            if hits(PLAYER) {
+                let seconds = dazzle(&boxes, g.pos, camera.translation, *camera.forward());
+                state.blind = state.blind.max(seconds);
+            }
+            for (mut bot, tr) in &mut bots {
+                if bot.health > 0. && hits(bot.id()) {
+                    let view = Quat::from_rotation_y(bot.yaw) * Vec3::NEG_Z;
+                    let eye = tr.translation + Vec3::Y * 1.52;
+                    bot.blind = bot.blind.max(dazzle(&boxes, g.pos, eye, view));
+                }
+            }
+        }
         if g.kind == grenade::KIND_FRAG && playing {
             frag_damage(
                 g,
@@ -415,10 +501,10 @@ fn spawn_flying(
     let entity = commands
         .spawn((
             Mesh3d(looks.ball.clone()),
-            MeshMaterial3d(if kind == grenade::KIND_FRAG {
-                looks.frag.clone()
-            } else {
-                looks.smoke_ball.clone()
+            MeshMaterial3d(match kind {
+                grenade::KIND_FRAG => looks.frag.clone(),
+                grenade::KIND_SMOKE => looks.smoke_ball.clone(),
+                _ => looks.flash_ball.clone(),
             }),
             Transform::from_translation(Vec3::from(pos)),
         ))
@@ -436,7 +522,19 @@ fn spawn_flying(
     });
 }
 
-/// A frag's flash and bang, or a smoke cloud.
+/// Seconds a flashbang at `pos` blinds someone whose eye is at `eye`,
+/// looking along `view`: nothing behind cover or smoke.
+fn dazzle(boxes: &[(V3, V3)], pos: V3, eye: Vec3, view: Vec3) -> f32 {
+    let at = Vec3::from(pos) + Vec3::Y * 0.3;
+    if !clear(boxes, at.to_array(), eye.to_array()) || smoke_hides(at, eye) {
+        return 0.;
+    }
+    let to = at - eye;
+    let d = to.length();
+    grenade::flash_seconds(d, view.dot(to / d.max(0.01)))
+}
+
+/// A frag's flash and bang, a flashbang, or a smoke cloud.
 fn burst(
     commands: &mut Commands,
     state: &mut Grenades,
@@ -479,6 +577,21 @@ fn burst(
             entity,
         });
         crate::audio::play(commands, settings, 0.35, |bank| bank.reload_start.clone());
+        return;
+    }
+    if kind == grenade::KIND_FLASH {
+        commands.spawn((
+            PointLight {
+                color: Color::WHITE,
+                intensity: 12_000_000.,
+                range: 22.,
+                ..default()
+            },
+            Transform::from_translation(at + Vec3::Y * 0.6),
+            Effect(0.15),
+        ));
+        let gain = (1. - at.distance(listener) / 50.).max(0.15);
+        crate::audio::play(commands, settings, gain, |bank| bank.flash.clone());
         return;
     }
     let looks = state.looks.as_ref().unwrap();
@@ -542,7 +655,7 @@ fn frag_damage(
         let damage = hurt(PLAYER, tr.translation + Vec3::Y * 0.2);
         if damage > 0. {
             let floor = if owner == PLAYER { 1. } else { 0. };
-            p.health = (p.health - damage).max(floor);
+            p.health = (p.health - damage * p.hit_factor()).max(floor);
             p.hurt_time = 0.;
             session.damage = 0.45;
             let from = Vec3::from(centre) - tr.translation;

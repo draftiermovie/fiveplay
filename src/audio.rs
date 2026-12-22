@@ -11,8 +11,13 @@ pub struct AudioBank {
     pub hit: Handle<AudioSource>,
     pub kill: Handle<AudioSource>,
     pub headshot: Handle<AudioSource>,
-    /// Frag grenade blast.
+    /// Frag grenade blast, flashbang and the ringing it leaves.
     pub explosion: Handle<AudioSource>,
+    pub flash: Handle<AudioSource>,
+    /// Silenced shot, knife swing and killstreak reward.
+    pub silenced: Handle<AudioSource>,
+    pub knife: Handle<AudioSource>,
+    pub streak: Handle<AudioSource>,
     pub jumps: [Handle<AudioSource>; 3],
     pub land: Handle<AudioSource>,
     pub walking: Handle<AudioSource>,
@@ -30,6 +35,10 @@ impl AudioBank {
             &self.kill,
             &self.headshot,
             &self.explosion,
+            &self.flash,
+            &self.silenced,
+            &self.knife,
+            &self.streak,
             &self.land,
             &self.walking,
             &self.music,
@@ -91,9 +100,14 @@ pub fn play(
     });
 }
 /// Plays the selected weapon's single-shot report.
-pub fn shot(commands: &mut Commands, settings: &Settings, index: usize) {
-    play(commands, settings, 1., move |bank| {
-        bank.shots[index].clone()
+pub fn shot(commands: &mut Commands, settings: &Settings, index: usize, silent: bool) {
+    let gain = if silent { 0.6 } else { 1. };
+    play(commands, settings, gain, move |bank| {
+        if silent {
+            bank.silenced.clone()
+        } else {
+            bank.shots[index].clone()
+        }
     });
 }
 

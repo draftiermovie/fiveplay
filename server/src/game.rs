@@ -1,6 +1,6 @@
 //! Match simulation for the dedicated server, independent of sockets so it
 //! can be tested directly: feed it messages and ticks, read what it sends.
-use fiveplay_net::*;
+use fiveplay_net::{combat::*, *};
 use std::net::SocketAddr;
 
 /// Map + mode pairs played in order, one per match.
@@ -101,7 +101,7 @@ pub struct Player {
     pub hurt_time: f32,
     pub died_at: f32,
     /// Hit allowance per weapon (token bucket), refilled at the fire rate.
-    pub ammo: [f32; 5],
+    pub ammo: [f32; GUNS],
     /// Chat allowance (token bucket), so nobody can flood the chat.
     pub chat: f32,
     /// Option chosen in the map vote, or `NONE`.
@@ -119,10 +119,15 @@ pub struct Player {
     /// Where this player was on each recent tick (newest last), so hits can
     /// be checked against what the shooter saw.
     pub history: std::collections::VecDeque<(u32, V3)>,
-    /// Grenades left this life (frag, smoke) and seconds until the next
-    /// throw is allowed.
-    pub grenades: [u8; 2],
+    /// Grenades left this life (frag, smoke, flash) and seconds until the
+    /// next throw is allowed.
+    pub grenades: [u8; grenade::KINDS],
     pub throw_cooldown: f32,
+    /// Seconds until the next knife swing counts.
+    pub melee_cooldown: f32,
+    /// Kills this life, and seconds of killstreak armour left.
+    pub streak: u16,
+    pub armour: f32,
 }
 
 /// How far back hits are checked (ticks: half a second).
@@ -277,16 +282,17 @@ impl Game {
                     p.vel = vel;
                     p.yaw = yaw;
                     p.pitch = pitch.clamp(-1.6, 1.6);
-                    p.weapon = weapon.min(4);
+                    p.weapon = weapon.min(GUNS as u8 - 1);
                 }
             }
-            ClientMsg::Shot { from, to } => {
+            ClientMsg::Shot { from, to, silent } => {
                 if self.players[id].as_ref().is_some_and(|p| p.alive) {
                     self.broadcast(
                         ServerMsg::Shot {
                             shooter: id as u8,
                             from,
                             to,
+                            silent,
                         },
                         Some(id),
                     );
@@ -524,7 +530,7 @@ impl Game {
             last_seen: self.now,
             hurt_time: 99.,
             died_at: -99.,
-            ammo: [0.; 5],
+            ammo: [0.; GUNS],
             chat: CHAT_BURST,
             vote: NONE,
             bot,
@@ -532,8 +538,11 @@ impl Game {
             token: 0,
             held_since: None,
             history: Default::default(),
-            grenades: [0; 2],
+            grenades: [0; grenade::KINDS],
             throw_cooldown: 0.,
+            melee_cooldown: 0.,
+            streak: 0,
+            armour: 0.,
         });
     }
     pub(crate) fn smallest_team(&self) -> u8 {
@@ -591,6 +600,9 @@ impl Game {
         p.history.clear();
         p.grenades = grenade::CARRY;
         p.throw_cooldown = 0.;
+        p.melee_cooldown = 0.;
+        p.streak = 0;
+        p.armour = 0.;
         p.life = p.life.wrapping_add(1);
         p.attacker = NONE;
         p.hurt_time = 99.;
@@ -634,19 +646,27 @@ impl Game {
     /// shooter saw (lag compensation): in range, in sight past the map's
     /// cover, within the weapon's fire rate.
     fn hit(&mut self, attacker: usize, victim: usize, weapon: u8, zone: u8, tick: u32) {
-        if self.phase != PHASE_PLAYING || victim >= MAX_PLAYERS || weapon as usize >= 5 {
+        let melee = weapon == WEAPON_MELEE;
+        if self.phase != PHASE_PLAYING
+            || victim >= MAX_PLAYERS
+            || (weapon as usize >= GUNS && !melee)
+        {
             return;
         }
         if !self.enemies(attacker, victim) {
             return;
         }
-        let rule = WEAPON_RULES[weapon as usize];
+        let range = if melee {
+            MELEE_RANGE
+        } else {
+            WEAPON_RULES[weapon as usize].range
+        };
         let seen = self.position_at(victim, tick).unwrap_or_default();
         let (a, v) = (
             self.players[attacker].as_ref().unwrap(),
             self.players[victim].as_ref().unwrap(),
         );
-        if !a.alive || !v.alive || distance(a.pos, seen) > rule.range + HIT_SLACK {
+        if !a.alive || !v.alive || distance(a.pos, seen) > range + HIT_SLACK {
             return;
         }
         // Some part of the victim (legs, chest or head) must be in sight of
@@ -663,6 +683,21 @@ impl Game {
         if !visible {
             return;
         }
+        if melee {
+            let facing = self.players[victim].as_ref().unwrap().yaw;
+            let a = self.players[attacker].as_mut().unwrap();
+            if a.melee_cooldown > 0. {
+                return;
+            }
+            // A little under the game's own pause, for network jitter.
+            a.melee_cooldown = MELEE_COOLDOWN * 0.8;
+            let damage = melee_damage(a.yaw, facing);
+            self.kill_weapon = weapon;
+            self.damage(victim, attacker, damage, false);
+            self.kill_weapon = NONE;
+            return;
+        }
+        let rule = WEAPON_RULES[weapon as usize];
         let a = self.players[attacker].as_ref().unwrap();
         // Gun Game: only the weapon the attacker's kill count allows.
         if self.mode() == MODE_GUN && weapon != gun_weapon(a.kills) {
@@ -683,7 +718,11 @@ impl Game {
         let Some(v) = self.players[victim].as_mut().filter(|v| v.alive) else {
             return;
         };
-        v.health -= amount;
+        v.health -= if v.armour > 0. {
+            amount * ARMOUR_FACTOR
+        } else {
+            amount
+        };
         v.attacker = attacker as u8;
         v.hurt_time = 0.;
         if v.health <= 0. {
@@ -710,6 +749,7 @@ impl Game {
                 self.team_score[team] += 1;
             }
             self.objective_kill(victim);
+            self.streak(k);
         }
         self.log.push(line);
         // The weapon: a validated hit's or a grenade's, else what the
@@ -729,6 +769,61 @@ impl Game {
         );
     }
 
+    /// Counts a kill towards the killer's streak and gives any reward it
+    /// earns (people only; bots don't collect them).
+    fn streak(&mut self, id: usize) {
+        let Some(p) = self.players[id].as_mut() else {
+            return;
+        };
+        if !p.alive || p.bot.is_some() {
+            return;
+        }
+        p.streak += 1;
+        let Some(reward) = streak_reward(p.streak) else {
+            return;
+        };
+        match reward {
+            STREAK_RESUPPLY => {
+                p.health = 100.;
+                p.grenades = grenade::CARRY;
+            }
+            STREAK_ARMOUR => p.armour = ARMOUR_TIME,
+            _ => {}
+        }
+        self.broadcast(
+            ServerMsg::Streak {
+                player: id as u8,
+                reward,
+            },
+            None,
+        );
+    }
+    /// Blinds bots who saw a flashbang go off (people's own games do it for
+    /// them). Teammates are spared, the thrower is not.
+    fn flash_bots(&mut self, owner: usize, centre: V3) {
+        for id in 0..MAX_PLAYERS {
+            let Some(p) = self.players[id].as_ref().filter(|p| p.alive) else {
+                continue;
+            };
+            if p.bot.is_none()
+                || (id != owner && self.players[owner].is_some() && !self.enemies(owner, id))
+            {
+                continue;
+            }
+            let eye = [p.pos[0], p.pos[1] + 0.65, p.pos[2]];
+            let d = distance(eye, centre).max(0.01);
+            let facing =
+                (-p.yaw.sin() * (centre[0] - eye[0]) - p.yaw.cos() * (centre[2] - eye[2])) / d;
+            let seconds = grenade::flash_seconds(d, facing);
+            if seconds > 0.
+                && self.clear_sight(centre, eye)
+                && let Some(brain) = self.players[id].as_mut().and_then(|p| p.bot.as_mut())
+            {
+                brain.dazzle(seconds);
+            }
+        }
+    }
+
     /// The current map's cover boxes (what grenades bounce off).
     fn cover_boxes(&mut self) -> Vec<(V3, V3)> {
         let map = self.current().0;
@@ -745,7 +840,7 @@ impl Game {
     /// left, not too soon after the last).
     pub(crate) fn throw(&mut self, id: usize, kind: u8, yaw: f32, pitch: f32) {
         if self.phase != PHASE_PLAYING
-            || kind > grenade::KIND_SMOKE
+            || kind as usize >= grenade::KINDS
             || !yaw.is_finite()
             || !pitch.is_finite()
         {
@@ -760,15 +855,7 @@ impl Game {
         }
         p.grenades[k] -= 1;
         p.throw_cooldown = grenade::THROW_COOLDOWN;
-        let line = format!(
-            "{} threw a {}",
-            p.name,
-            if kind == grenade::KIND_FRAG {
-                "frag"
-            } else {
-                "smoke"
-            }
-        );
+        let line = format!("{} threw a {}", p.name, ["frag", "smoke", "flashbang"][k]);
         self.log.push(line);
         let p = self.players[id].as_mut().unwrap();
         let eye = [p.pos[0], p.pos[1] + 0.65, p.pos[2]];
@@ -799,6 +886,8 @@ impl Game {
         self.smokes.retain(|s| s.1 > 0.);
         for p in self.players.iter_mut().flatten() {
             p.throw_cooldown = (p.throw_cooldown - dt).max(0.);
+            p.melee_cooldown = (p.melee_cooldown - dt).max(0.);
+            p.armour = (p.armour - dt).max(0.);
         }
         if self.grenades.is_empty() {
             return;
@@ -816,6 +905,7 @@ impl Game {
         for g in blasts {
             self.broadcast(
                 ServerMsg::Blast {
+                    player: g.owner,
                     kind: g.kind,
                     pos: g.pos,
                 },
@@ -830,6 +920,10 @@ impl Game {
             }
             let owner = g.owner as usize;
             let centre = [g.pos[0], g.pos[1] + 0.3, g.pos[2]];
+            if g.kind == grenade::KIND_FLASH {
+                self.flash_bots(owner, centre);
+                continue;
+            }
             for victim in 0..MAX_PLAYERS {
                 let Some(v) = self.players[victim].as_ref().filter(|v| v.alive) else {
                     continue;
@@ -1199,7 +1293,7 @@ mod tests {
         throw(&mut g);
         throw(&mut g); // too soon after the first
         assert_eq!(g.grenades.len(), 1);
-        assert_eq!(g.players[a].as_ref().unwrap().grenades, [1, 1]);
+        assert_eq!(g.players[a].as_ref().unwrap().grenades, [1, 1, 1]);
         // Hold both still while it flies (no client updates in this test).
         for _ in 0..30 {
             stand(&mut g, a, [-12., 0., 24.]);
@@ -1219,10 +1313,77 @@ mod tests {
         assert!(hurt > 0., "b was hurt (blast at {blast:?})");
         // Grenades run out.
         let p = g.players[a].as_mut().unwrap();
-        p.grenades = [0, 1];
+        p.grenades = [0, 1, 0];
         p.throw_cooldown = 0.;
         throw(&mut g);
         assert!(g.grenades.is_empty(), "none left");
+    }
+
+    #[test]
+    fn the_knife_needs_reach_and_time_and_streaks_pay_out() {
+        let mut g = game(MODE_FFA);
+        let a = hello(&mut g, 1, "a");
+        let b = hello(&mut g, 2, "b");
+        run(&mut g, &[1, 2], 0.3);
+        let swing = |g: &mut Game| {
+            let tick = g.tick;
+            g.handle(
+                addr(1),
+                ClientMsg::Hit {
+                    victim: b as u8,
+                    weapon: WEAPON_MELEE,
+                    zone: 1,
+                    tick,
+                },
+            )
+        };
+        let health = |g: &Game| g.players[b].as_ref().unwrap().health;
+        // Too far away.
+        stand(&mut g, a, [-12., 0., 24.]);
+        stand(&mut g, b, [-20., 0., 24.]);
+        g.step(0.1);
+        swing(&mut g);
+        assert_eq!(health(&g), 100.);
+        // Face to face: one swing counts, a second at once does not.
+        stand(&mut g, b, [-13.5, 0., 24.]);
+        g.players[a].as_mut().unwrap().yaw = 0.;
+        g.players[b].as_mut().unwrap().yaw = std::f32::consts::PI;
+        g.step(0.1);
+        swing(&mut g);
+        swing(&mut g);
+        assert_eq!(health(&g), 100. - MELEE_DAMAGE);
+        // Armour halves it.
+        let p = g.players[b].as_mut().unwrap();
+        p.health = 100.;
+        p.armour = 5.;
+        g.players[a].as_mut().unwrap().melee_cooldown = 0.;
+        swing(&mut g);
+        assert_eq!(health(&g), 100. - MELEE_DAMAGE * ARMOUR_FACTOR);
+        // From behind it kills; the third kill in one life earns the radar,
+        // the fifth refills grenades.
+        g.players[a].as_mut().unwrap().grenades = [0; grenade::KINDS];
+        for n in 1..=5 {
+            g.spawn(b);
+            stand(&mut g, b, [-13.5, 0., 24.]);
+            g.players[b].as_mut().unwrap().yaw = 0.;
+            g.players[a].as_mut().unwrap().melee_cooldown = 0.;
+            swing(&mut g);
+            assert!(!g.players[b].as_ref().unwrap().alive, "kill {n}");
+        }
+        let rewards: Vec<u8> = g
+            .outbox
+            .iter()
+            .filter(|(to, _)| *to == addr(1))
+            .filter_map(|(_, m)| match m {
+                ServerMsg::Streak { reward, .. } => Some(*reward),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(rewards, [STREAK_RADAR, STREAK_RESUPPLY]);
+        assert_eq!(g.players[a].as_ref().unwrap().grenades, grenade::CARRY);
+        // Dying ends the streak.
+        g.spawn(a);
+        assert_eq!(g.players[a].as_ref().unwrap().streak, 0);
     }
 
     #[test]

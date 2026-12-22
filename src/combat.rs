@@ -43,6 +43,10 @@ pub struct Bot {
     pub aim_pitch: f32,
     /// Seconds of recoil left from the last shot.
     pub kick: f32,
+    /// Seconds left blinded by a flashbang (offline bots).
+    pub blind: f32,
+    /// Its last shot was silenced (online players).
+    pub silent: bool,
 }
 impl Bot {
     pub fn new(index: usize) -> Self {
@@ -70,6 +74,8 @@ impl Bot {
             yaw: 0.,
             aim_pitch: 0.,
             kick: 0.,
+            blind: 0.,
+            silent: false,
         };
         bot.revive();
         bot
@@ -96,6 +102,8 @@ impl Bot {
         // A bot killed mid-shot must not come back still in its recoil and
         // aim pose.
         self.kick = 0.;
+        self.blind = 0.;
+        self.silent = false;
         self.aim_pitch = 0.;
         self.cooldown = 1. + self.index as f32 * 0.15;
     }

@@ -111,9 +111,11 @@ Defaults below. Everything except mouse, weapon keys and Escape can be rebound u
 | Crouch / sprint slide | Left Ctrl | B | Circle |
 | Fire / aim | Left / right mouse | RT / LT | R2 / L2 |
 | Reload | R | X | Square |
-| Select weapon | 1–5 / wheel | LB / RB / Y / D-pad left/right | L1 / R1 / Triangle / D-pad left/right |
+| Select weapon | 1–7 / wheel | LB / RB / Y / D-pad right | L1 / R1 / Triangle / D-pad right |
+| Knife | V | RS click | R3 |
 | Scoreboard (hold) | Tab | View | Share |
-| Frag / smoke grenade | G / H | D-pad up / down | D-pad up / down |
+| Frag / smoke / flashbang | G / H / F | D-pad up / down / left | D-pad up / down / left |
+| Climb a ledge | Hold forward + Space | Hold forward + A | Hold forward + Cross |
 | Pause / back | Escape | Menu / B | Options / Circle |
 
 ### Controllers
@@ -121,9 +123,19 @@ Defaults below. Everything except mouse, weapon keys and Escape can be rebound u
 Xbox, PlayStation (DualShock 4, DualSense), Nintendo Switch Pro and most generic controllers work through Bevy's gilrs backend (Windows.Gaming.Input on Windows, evdev on Linux); just plug in or pair. The game detects the controller type and shows matching button names (Nintendo pads use their own A/B/X/Y lettering), announces connects and disconnects, and switches on-screen prompts to whichever input you used last. Menus are fully navigable: D-pad or left stick to move, A/Cross to select, B/Circle to go back, left/right to adjust sliders. Looking uses a dead zone and a quadratic response curve, halves while aiming, and has light aim assist (slower turning over an enemy). Firing and taking hits rumble the controller. Settings has a **Controller look** speed slider and **Invert Y (controller)**; the Controls screen lists the full controller layout. If a controller is not detected on Windows, Steam's controller support or DS4Windows can present it as an Xbox controller.
 
 
-**Grenades:** every life starts with 2 frags and 1 smoke (shown next to the ammo). Frags bounce off floors, cover and walls and go off after 2.2 s: full damage within 1.5 m, nothing beyond 6 m, only to those in sight of the blast; teammates are safe and your own frag hurts you at half strength. A smoke grenade becomes a cloud for 14 s that hides players from bots, name tags and the minimap. Bots throw frags too. Online the server flies every grenade, so everyone sees the same throw.
+**Weapons:** seven guns: assault rifle, SMG, sniper, shotgun, sidearm, the TITAN machine gun (80 rounds, slow to reload, slows you down) and the TRIDENT burst rifle (three rounds per click). Every gun kicks the same way every time, so its recoil pattern can be learned; the **Loadout** draws it. Each gun takes one attachment there: a **scope** (stronger zoom, tighter aimed shots, slower to raise), a **silencer** (quiet, less recoil, off enemy minimaps, 25% less range) or an **extended magazine** (half as many rounds again, slower reload). An enemy who fires without a silencer within 22 m shows on your minimap for a second.
 
-**Touch:** on a tablet or touch screen (including the browser version), touch the screen during a match and touch controls appear: a stick wherever your left thumb lands (push it all the way to sprint), drag on the right to look, and buttons for fire, aim, jump, slide, reload, weapon, frag, smoke and pause. Pressing any key hides them again. Menus work by tapping.
+**Knife:** V swings it, even during a reload: two hits from the front, one from behind. In Gun Game knife kills count too.
+
+**Climbing:** jump at a wall while moving forward and hold jump to pull yourself up onto anything up to 2.3 m above your feet that has room to stand.
+
+**Killstreaks:** kills in one life earn rewards that start by themselves: 3 for a **radar scan** (every enemy on the minimap for 10 s, shared with your team), 5 for a **resupply** (full health, grenades and reserve ammo) and 7 for **armour** (half damage for 15 s). Bots don't get them.
+
+**Languages:** English, Dutch, German, French and Spanish under **Settings → Language**. The texts are in `assets/lang/strings.txt`, one line each; a missing one shows in English.
+
+**Grenades:** every life starts with 2 frags, 1 smoke and 1 flashbang (shown next to the ammo). Frags bounce off floors, cover and walls and go off after 2.2 s: full damage within 1.5 m, nothing beyond 6 m, only to those in sight of the blast; teammates are safe and your own frag hurts you at half strength. A smoke grenade becomes a cloud for 14 s that hides players from bots, name tags and the minimap. A flashbang goes off after 1.5 s and blinds everyone within 20 m who can see it, bots included, for up to 3.5 s; turning away saves most of your sight, and teammates are spared. Bots throw frags too. Online the server flies every grenade, so everyone sees the same throw.
+
+**Touch:** on a tablet or touch screen (including the browser version), touch the screen during a match and touch controls appear: a stick wherever your left thumb lands (push it all the way to sprint), drag on the right to look, and buttons for fire, aim, jump, slide, reload, weapon, frag, smoke, flashbang, knife and pause. Pressing any key hides them again. Menus work by tapping.
 ## Match vote
 
 PLAY (and PLAY AGAIN) opens a vote between three map + mode options, each shown as a card with a screenshot of the map and its name and mode on top. You have 5 seconds: click a card, press 1-3, or use a controller. The six bots vote at random moments. Votes stay hidden until everyone has voted (or time runs out); then each card shows who picked it with small icons in its bottom-left corner (YOU, and each bot's number in its colour), the winner is outlined in gold, and ties are settled at random. The screen fades to black showing the winning map and mode, loads it, and fades into the match. Each of the three maps is one option, each with a different mode. The card images live in `assets/ui/maps/`.
@@ -179,7 +191,7 @@ Without Dokploy: `docker compose up -d --build`, or run the binary directly with
 - **Team Deathmatch**: Blue (you and three bots) against Red (three bots). First team to 30 kills wins.
 - **Capture the Flag**: Blue's base is on the east side, Red's on the west, each marked by a glowing pad with the team flag. Walk over the enemy flag to take it and carry it to your own pad while your own flag is home. A carrier who dies drops the flag; a teammate touching it returns it, otherwise it returns on its own after 15 s. First to 3 captures wins.
 - **King of the Hill**: hold the glowing zone in the arena centre (the raised hill on Skyreach, the furnace deck on Foundry). A team scores a point per second while only its players are inside; the zone turns blue, red, or yellow when contested. First to 100 wins.
-- **Gun Game**: everyone against everyone, but you can't choose your weapon. You start with the assault rifle and move to the next weapon every 2 kills: assault rifle, SMG, shotgun, sniper, sidearm. The 10th kill (the second with the sidearm) wins. Each new weapon comes with a full magazine, and you never run out of reserve ammo. Also played online; the server only accepts hits from the weapon your kill count allows.
+- **Gun Game**: everyone against everyone, but you can't choose your weapon. You start with the assault rifle and move to the next weapon every 2 kills: assault rifle, SMG, burst rifle, shotgun, machine gun, sniper, sidearm. The 14th kill (the second with the sidearm) wins. Each new weapon comes with a full magazine, and you never run out of reserve ammo. Also played online; the server only accepts hits from the weapon your kill count allows.
 - **Kill Confirmed**: Blue against Red. A kill doesn't score by itself: the victim drops a glowing tag in their team's colour. Run over an enemy tag to confirm the kill (a point for your team), or over a teammate's tag to deny it. Tags vanish after 30 s. First to 25 wins. Bots go for any tag within about 18 m.
 
 The vote picks the mode and map for each match. In the team modes you deploy on Blue's side and bots respawn on their own side. Objective bots play the objective: one defender per team guards its base, the others go for the enemy flag, escort their carrier, chase whoever has their own flag and return it when dropped; flag carriers and hill holders don't retreat to cover. In King of the Hill every bot pushes into the zone.
@@ -227,6 +239,7 @@ Settings has sliders for mouse sensitivity, field of view and audio volume (drag
 - `player.rs`: acceleration, gravity, capsule sweeps, sprint, slide and aiming camera.
 - `weapons.rs`: weapon definitions, ammo, reload, recoil, spread, wall-occluded hitscan and effects.
 - `ai.rs`: navigation grid, A* pathfinding and bot behaviour (targeting, strafing, cover, high ground, shooting).
+- `attachments.rs`, `streaks.rs`, `lang.rs`: weapon attachments, killstreaks and translations.
 - `score.rs`: per-combatant standings, team scores, win conditions and the kill feed.
 - `objective.rs`: Capture the Flag, King of the Hill and Kill Confirmed rules, bot objective goals and the flag/hill/tag visuals.
 - `combat.rs`: bot state, soldier hit areas and effect cleanup.

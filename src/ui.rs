@@ -1,4 +1,5 @@
 use crate::{
+    attachments::Attachment,
     audio::AudioBank,
     controls::Bind,
     game::*,
@@ -75,6 +76,8 @@ pub enum Action {
     ResetControls,
     Fps,
     Weapon(usize),
+    /// Fit an attachment to the selected weapon.
+    Attach(Attachment),
     /// Connect to the server address shown on the main menu.
     Online,
     /// Start or finish typing the server address.
@@ -112,6 +115,7 @@ pub enum Pick {
     Resolution,
     Crosshair,
     TeamColours,
+    Language,
 }
 /// The choice after (or before) `current` in `list`, wrapping around.
 pub fn step<T: PartialEq + Copy>(list: &[T], current: T, forward: bool) -> T {
@@ -128,7 +132,7 @@ pub struct UiState(pub Screen);
 fn help(settings: &Settings) -> String {
     let b = &settings.bindings;
     format!(
-        "{}{}{}{} MOVE    {} SPRINT    {} SLIDE    {} JUMP    LMB FIRE    RMB AIM    {} RELOAD    1-5 WEAPONS    {} FRAG    {} SMOKE    {} SCORES    T CHAT    ESC PAUSE",
+        "{}{}{}{} MOVE    {} SPRINT    {} SLIDE    {} JUMP    LMB FIRE    RMB AIM    {} RELOAD    1-7 WEAPONS    {} KNIFE    {} FRAG    {} SMOKE    {} FLASH    {} SCORES    T CHAT    ESC PAUSE",
         b.name(Bind::Forward),
         b.name(Bind::Left),
         b.name(Bind::Back),
@@ -137,8 +141,10 @@ fn help(settings: &Settings) -> String {
         b.name(Bind::Crouch),
         b.name(Bind::Jump),
         b.name(Bind::Reload),
+        b.name(Bind::Melee),
         b.name(Bind::Grenade),
         b.name(Bind::Smoke),
+        b.name(Bind::Flash),
         b.name(Bind::Scoreboard),
     )
 }
@@ -273,16 +279,24 @@ fn sized_panel(
         .with_children(children);
 }
 fn text(parent: &mut ChildSpawnerCommands, value: &str, size: f32, color: Color) {
-    parent.spawn((Text::new(value), theme::mono(size, 700), TextColor(color)));
+    parent.spawn((
+        Text::new(crate::lang::tr(value)),
+        theme::mono(size, 700),
+        TextColor(color),
+    ));
 }
 /// Body copy (JetBrains Mono medium).
 fn body(parent: &mut ChildSpawnerCommands, value: &str, size: f32, color: Color) {
-    parent.spawn((Text::new(value), theme::mono(size, 500), TextColor(color)));
+    parent.spawn((
+        Text::new(crate::lang::tr(value)),
+        theme::mono(size, 500),
+        TextColor(color),
+    ));
 }
 /// Small spaced capitals above a field or a section.
 fn kicker(parent: &mut ChildSpawnerCommands, value: &str, color: Color) {
     parent.spawn((
-        Text::new(value),
+        Text::new(crate::lang::tr(value)),
         theme::mono(12., 700),
         TextColor(color),
         bevy::text::LetterSpacing::Px(1.4),
@@ -291,7 +305,7 @@ fn kicker(parent: &mut ChildSpawnerCommands, value: &str, color: Color) {
 /// A Montserrat ExtraBold heading.
 fn heading(parent: &mut ChildSpawnerCommands, ui: &UiAssets, value: &str, size: f32, color: Color) {
     parent.spawn((
-        Text::new(value),
+        Text::new(crate::lang::tr(value)),
         theme::display(&ui.display_font, size),
         TextColor(color),
     ));
@@ -672,7 +686,7 @@ fn text_field(
             ))
             .with_children(|p| {
                 let (shown, colour) = if value.is_empty() && !typing {
-                    (placeholder.to_string(), theme::DISABLED_TEXT)
+                    (crate::lang::tr(placeholder), theme::DISABLED_TEXT)
                 } else {
                     (
                         format!("{value}{}", if typing { "_" } else { "" }),
@@ -1170,13 +1184,14 @@ fn menu_screen(
             })
             .with_children(|row| {
                 row.spawn(Node {
-                    width: px(640),
+                    width: px(720),
                     flex_direction: FlexDirection::Column,
-                    row_gap: px(10),
+                    row_gap: px(7),
                     ..default()
                 })
                 .with_children(|list| {
-                    for (i, weapon) in WEAPONS.iter().enumerate() {
+                    for i in 0..WEAPONS.len() {
+                        let weapon = arsenal.gun(i);
                         let selected = i == arsenal.selected;
                         let kind = if selected { Kind::Selected } else { Kind::Secondary };
                         let look = kind.look();
@@ -1186,7 +1201,7 @@ fn menu_screen(
                             Action::Weapon(i),
                             look,
                             Node {
-                                padding: UiRect::axes(px(20), px(12)),
+                                padding: UiRect::axes(px(20), px(7)),
                                 border: UiRect::all(px(look.width)),
                                 flex_direction: FlexDirection::Row,
                                 align_items: AlignItems::Center,
@@ -1206,7 +1221,7 @@ fn menu_screen(
                             item.spawn(Node {
                                 flex_grow: 1.,
                                 flex_direction: FlexDirection::Column,
-                                row_gap: px(4),
+                                row_gap: px(2),
                                 ..default()
                             })
                             .with_children(|c| {
@@ -1233,9 +1248,40 @@ fn menu_screen(
                             });
                             if selected {
                                 kicker(item, "EQUIPPED", theme::BRAND_TEXT);
+                            } else if arsenal.attachments[i] != Attachment::None {
+                                kicker(item, arsenal.attachments[i].label(), theme::TEXT_MUTED);
                             }
                         });
                     }
+                    list.spawn(Node {
+                        margin: UiRect::top(px(6)),
+                        ..default()
+                    })
+                    .with_children(|p| {
+                        kicker(
+                            p,
+                            &format!("ATTACHMENT  /  {}", weapon_short(arsenal.selected)),
+                            theme::TEXT_MUTED,
+                        )
+                    });
+                    list.spawn(Node {
+                        flex_direction: FlexDirection::Row,
+                        column_gap: px(8),
+                        ..default()
+                    })
+                    .with_children(|row| {
+                        for a in Attachment::ALL {
+                            let kind = if a == arsenal.attachment() {
+                                Kind::Selected
+                            } else {
+                                Kind::Secondary
+                            };
+                            cell(row, px(174), |p| {
+                                flat_button(p, a.label(), Action::Attach(a), kind, 44., 12.)
+                            });
+                        }
+                    });
+                    body(list, arsenal.attachment().about(), 12., theme::TEXT_MUTED);
                 });
                 row.spawn((
                     Node {
@@ -1251,15 +1297,24 @@ fn menu_screen(
                 ))
                 .with_children(|card| {
                     kicker(card, "SENTINEL  /  PLAYER MODEL", theme::ONLINE_TEXT);
-                    card.spawn((
-                        ImageNode::new(ui.player_preview.clone()),
-                        Node {
-                            height: px(300),
-                            aspect_ratio: Some(320. / 366.),
-                            align_self: AlignSelf::Center,
-                            ..default()
-                        },
-                    ));
+                    card.spawn(Node {
+                        flex_direction: FlexDirection::Row,
+                        column_gap: px(24),
+                        align_items: AlignItems::Center,
+                        justify_content: JustifyContent::SpaceEvenly,
+                        ..default()
+                    })
+                    .with_children(|row| {
+                        row.spawn((
+                            ImageNode::new(ui.player_preview.clone()),
+                            Node {
+                                height: px(270),
+                                aspect_ratio: Some(320. / 366.),
+                                ..default()
+                            },
+                        ));
+                        recoil_card(row, arsenal);
+                    });
                     kicker(card, "RETICLE", theme::TEXT_MUTED);
                     card.spawn(Node {
                         flex_direction: FlexDirection::Row,
@@ -1354,6 +1409,14 @@ fn menu_screen(
                     });
                     setting_row(c, "HEADSHOT DING", |p| {
                         toggle(p, settings.headshot_ding, Action::HeadshotDing)
+                    });
+                    setting_row(c, "LANGUAGE", |p| {
+                        selector(
+                            p,
+                            settings.language.label(),
+                            Action::Cycle(Pick::Language, false),
+                            Action::Cycle(Pick::Language, true),
+                        )
                     });
                 });
                 cols.spawn(Node {
@@ -2085,10 +2148,81 @@ fn mode_short(mode: Mode) -> &'static str {
 /// grenade's kill-feed index is `FRAG`).
 fn weapon_short(index: usize) -> &'static str {
     let Some(weapon) = WEAPONS.get(index) else {
-        return "FRAG";
+        return if index == fiveplay_net::combat::WEAPON_MELEE as usize {
+            "KNIFE"
+        } else {
+            "FRAG"
+        };
     };
     let name = weapon.name;
     name.split(" / ").next().unwrap_or(name)
+}
+/// The selected gun's recoil pattern, drawn as the path the crosshair
+/// climbs over one magazine (at most `SHOTS` rounds).
+fn recoil_card(parent: &mut ChildSpawnerCommands, arsenal: &Arsenal) {
+    const SHOTS: usize = 30;
+    const SIZE: f32 = 220.;
+    let i = arsenal.selected;
+    let gun = arsenal.gun(i);
+    let (mut x, mut y) = (0f32, 0f32);
+    let mut points = vec![(x, y)];
+    for shot in 1..SHOTS.min(gun.magazine as usize) {
+        let (up, right) = crate::weapons::recoil_step(i, shot - 1);
+        x += right;
+        y += up;
+        points.push((x, y));
+    }
+    // One scale for both directions, so the shape is true.
+    let (left, right) = points
+        .iter()
+        .fold((0f32, 0f32), |(l, r), p| (l.min(p.0), r.max(p.0)));
+    let scale = ((SIZE - 40.) / (right - left).max(y).max(4.)).min(14.);
+    let middle = (left + right) * 0.5;
+    parent
+        .spawn(Node {
+            flex_direction: FlexDirection::Column,
+            row_gap: px(8),
+            ..default()
+        })
+        .with_children(|col| {
+            kicker(
+                col,
+                &format!("RECOIL  /  {}", weapon_short(i)),
+                theme::TEXT_MUTED,
+            );
+            col.spawn((
+                Node {
+                    width: px(SIZE),
+                    height: px(SIZE),
+                    border: UiRect::all(px(1)),
+                    ..default()
+                },
+                BackgroundColor(theme::BG),
+                BorderColor::all(theme::BORDER),
+            ))
+            .with_children(|area| {
+                for (n, (x, y)) in points.iter().enumerate() {
+                    let size = if n == 0 { 9. } else { 6. };
+                    area.spawn((
+                        Node {
+                            position_type: PositionType::Absolute,
+                            left: px(SIZE * 0.5 + (x - middle) * scale - size * 0.5),
+                            bottom: px(18. + y * scale - size * 0.5),
+                            width: px(size),
+                            height: px(size),
+                            border_radius: BorderRadius::MAX,
+                            ..default()
+                        },
+                        BackgroundColor(if n == 0 {
+                            theme::TEXT
+                        } else {
+                            theme::BRAND_TEXT
+                        }),
+                    ));
+                }
+            });
+            body(col, "Pull against it.", 12., theme::TEXT_MUTED);
+        });
 }
 /// The score limit of team modes.
 fn team_limit(mode: Mode) -> u32 {
@@ -2128,7 +2262,7 @@ fn hud_label(p: &mut ChildSpawnerCommands, size: f32, weight: u16, color: Color,
 }
 fn hud_text(p: &mut ChildSpawnerCommands, value: &str, size: f32, weight: u16, color: Color) {
     p.spawn((
-        Text::new(value),
+        Text::new(crate::lang::tr(value)),
         theme::mono(size, weight),
         TextColor(color),
     ));
@@ -2436,7 +2570,7 @@ pub fn hud_widgets(
             None => (String::new(), HUD_TEXT),
             Some(score::FeedLine::Note(note)) => {
                 if span.part == 0 {
-                    (note.clone(), HUD_TEXT)
+                    (crate::lang::tr(note), HUD_TEXT)
                 } else {
                     (String::new(), HUD_TEXT)
                 }
@@ -2642,6 +2776,20 @@ fn hud(
             },
         ));
     });
+    // Killstreak, above the HP bar: what is running, or the next reward.
+    root.spawn((
+        StatusPlate,
+        Node {
+            position_type: PositionType::Absolute,
+            left: px(28),
+            bottom: px(28. + HP_H + 6.),
+            padding: UiRect::axes(px(8), px(2)),
+            ..default()
+        },
+        plate(true),
+        Visibility::Hidden,
+    ))
+    .with_children(|p| hud_label(p, 12., 700, HUD_LABEL, 31));
     // HP bar, bottom left: 300 x 26, slanted right end; `72 / HP` inside.
     root.spawn(Node {
         position_type: PositionType::Absolute,
@@ -2843,6 +2991,10 @@ pub fn setup(mut commands: Commands, assets: Res<AssetServer>, mut images: ResMu
         kill: assets.load("audio/kill.wav"),
         headshot: assets.load("audio/headshot.wav"),
         explosion: assets.load("audio/explosion.wav"),
+        flash: assets.load("audio/flash.wav"),
+        silenced: assets.load("audio/silenced.wav"),
+        knife: assets.load("audio/knife.wav"),
+        streak: assets.load("audio/streak.wav"),
         jumps: [
             assets.load("audio/jump_a.ogg"),
             assets.load("audio/jump_b.ogg"),
@@ -2872,7 +3024,7 @@ pub fn refresh(
         Query<(&mut ImageNode, &mut UiTransform), With<Crosshair>>,
         Single<&Window, With<bevy::window::PrimaryWindow>>,
     ),
-    (board, rebind, objective, spectate, pad, vote, net, updater, browser): (
+    (board, rebind, objective, spectate, pad, vote, net, updater, browser, streaks): (
         Res<Scoreboard>,
         Res<Rebind>,
         Res<crate::objective::Objective>,
@@ -2882,6 +3034,7 @@ pub fn refresh(
         Res<crate::net::Net>,
         Res<crate::update::Updater>,
         Res<crate::browser::Browser>,
+        Res<crate::streaks::Streaks>,
     ),
 ) {
     let screen = session.screen;
@@ -2908,12 +3061,15 @@ pub fn refresh(
                 ),
                 24 => format!("{:02}", arsenal.ammo[arsenal.selected]),
                 30 => format!(
-                    "{}  FRAG {}   {}  SMOKE {}",
+                    "{}  FRAG {}   {}  SMOKE {}   {}  FLASH {}",
                     settings.bindings.name(Bind::Grenade),
                     player.grenades[0],
                     settings.bindings.name(Bind::Smoke),
-                    player.grenades[1]
+                    player.grenades[1],
+                    settings.bindings.name(Bind::Flash),
+                    player.grenades[2]
                 ),
+                31 => streaks.status(player.armour),
                 25 => format!("/ {:03}", arsenal.reserve[arsenal.selected]),
                 2 => format!(
                     "{}\n{:02} / {:03}{}",
@@ -3049,6 +3205,7 @@ pub fn refresh(
                 }
                 _ => continue,
             };
+            let value = crate::lang::tr(&value);
             if **text != value {
                 **text = value;
             }
@@ -3196,6 +3353,11 @@ pub fn interact(
                         let all: Vec<usize> = (0..CROSSHAIRS.len()).collect();
                         settings.crosshair = step(&all, settings.crosshair, forward);
                     }
+                    Pick::Language => {
+                        settings.language =
+                            step(&crate::lang::Language::ALL, settings.language, forward);
+                        crate::lang::set(settings.language);
+                    }
                     Pick::TeamColours => {
                         settings.colour_mode = step(
                             &crate::colours::ColourMode::ALL,
@@ -3264,9 +3426,7 @@ pub fn interact(
                 player.0.yaw = 0.;
                 player.0.pitch = 0.;
                 player.1.translation = crate::world::player_spawn(session.map, session.mode);
-                let selected = arsenal.selected;
-                *arsenal = Arsenal::default();
-                arsenal.selected = selected;
+                arsenal.deploy();
                 for (mut bot, mut transform, mut visibility) in &mut bots {
                     bot.revive();
                     transform.translation = crate::world::spawn_point(bot.index);
@@ -3388,6 +3548,11 @@ pub fn interact(
             }
             Action::EditName => {
                 net.toggle_editing(true);
+                state.0 = Screen::Loading;
+            }
+            Action::Attach(attachment) => {
+                let i = arsenal.selected;
+                arsenal.attachments[i] = attachment;
                 state.0 = Screen::Loading;
             }
             Action::Weapon(i) => {
@@ -3554,7 +3719,7 @@ pub fn standings(
     for (cell, mut text, mut color) in &mut cells {
         let value = if cell.row == 0 {
             color.0 = theme::TEXT_MUTED;
-            ["#  PLAYER", "KILLS", "DEATHS", "K/D", "PING"][cell.col].to_string()
+            crate::lang::tr(["#  PLAYER", "KILLS", "DEATHS", "K/D", "PING"][cell.col])
         } else {
             let id = order[cell.row - 1];
             color.0 = if id == PLAYER {
@@ -3645,7 +3810,7 @@ pub fn capture_key(
         settings.bindings.set(bind, key);
         rebind.0 = None;
     } else {
-        // Reserved (weapon keys 1-5) or unsupported: keep waiting.
+        // Reserved (weapon keys 1-7) or unsupported: keep waiting.
         return;
     }
     state.0 = Screen::Loading;

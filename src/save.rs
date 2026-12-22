@@ -2,6 +2,7 @@
 //! file in the user's data directory. Unknown or malformed lines are ignored
 //! so an old or hand-edited save never prevents the game from starting.
 use crate::{
+    attachments::Attachment,
     controls::{Bind, Bindings, key_from_id, key_id},
     game::*,
     ui::CROSSHAIRS,
@@ -24,6 +25,7 @@ pub struct Career {
 pub struct SaveData {
     pub settings: SettingsData,
     pub weapon: usize,
+    pub attachments: [Attachment; WEAPONS.len()],
     pub mode: Mode,
     pub map: Map,
     pub career: Career,
@@ -49,6 +51,7 @@ pub struct SettingsData {
     pub fps_cap: u32,
     pub render_scale: u32,
     pub colour_mode: crate::colours::ColourMode,
+    pub language: crate::lang::Language,
     pub minimap: bool,
     pub headshot_ding: bool,
 }
@@ -69,6 +72,7 @@ impl From<&Settings> for SettingsData {
             fps_cap: s.fps_cap,
             render_scale: s.render_scale,
             colour_mode: s.colour_mode,
+            language: s.language,
             minimap: s.minimap,
             headshot_ding: s.headshot_ding,
         }
@@ -90,6 +94,7 @@ impl SettingsData {
         s.fps_cap = self.fps_cap;
         s.render_scale = self.render_scale;
         s.colour_mode = self.colour_mode;
+        s.language = self.language;
         s.minimap = self.minimap;
         s.headshot_ding = self.headshot_ding;
     }
@@ -99,6 +104,7 @@ impl Default for SaveData {
         Self {
             settings: SettingsData::from(&Settings::default()),
             weapon: 0,
+            attachments: Default::default(),
             mode: Mode::FreeForAll,
             map: Map::Sector05,
             career: Career::default(),
@@ -150,6 +156,9 @@ name={}
 ",
             self.server, self.name
         ));
+        out.push_str(&format!("language={}\n", s.language.key()));
+        let fitted: Vec<&str> = self.attachments.iter().map(|a| a.key()).collect();
+        out.push_str(&format!("attachments={}\n", fitted.join(",")));
         if !self.recent.is_empty() {
             out.push_str(&format!("recent={}\n", self.recent.join(",")));
         }
@@ -207,6 +216,11 @@ name={}
                         data.settings.quality = q;
                     }
                 }
+                "language" => {
+                    if let Some(l) = crate::lang::Language::from_key(value) {
+                        data.settings.language = l;
+                    }
+                }
                 "colours" => {
                     if let Some(m) = crate::colours::ColourMode::from_key(value) {
                         data.settings.colour_mode = m;
@@ -261,6 +275,11 @@ name={}
                 "weapon" => {
                     if let Some(v) = u().filter(|&v| (v as usize) < WEAPONS.len()) {
                         data.weapon = v as usize;
+                    }
+                }
+                "attachments" => {
+                    for (slot, key) in data.attachments.iter_mut().zip(value.split(',')) {
+                        *slot = Attachment::from_key(key.trim()).unwrap_or_default();
                     }
                 }
                 "mode" => {
@@ -368,6 +387,7 @@ fn snapshot(
     SaveData {
         settings: SettingsData::from(settings),
         weapon: arsenal.selected,
+        attachments: arsenal.attachments,
         mode: session.mode,
         map: session.map,
         career: *career,
@@ -427,6 +447,7 @@ mod tests {
     #[test]
     fn round_trip() {
         let data = SaveData {
+            attachments: std::array::from_fn(|i| Attachment::ALL[i % 4]),
             settings: SettingsData {
                 sensitivity: 0.0035,
                 fov: 105.,
@@ -441,6 +462,7 @@ mod tests {
                 fps_cap: 60,
                 render_scale: 70,
                 colour_mode: crate::colours::ColourMode::RedGreen,
+                language: crate::lang::Language::French,
                 minimap: false,
                 headshot_ding: false,
                 bindings: {

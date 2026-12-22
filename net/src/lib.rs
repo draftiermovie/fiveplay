@@ -51,9 +51,9 @@ pub const MAP_TIMBERLINE: u8 = 3;
 /// Every map, in menu order.
 pub const MAPS: [u8; 4] = [MAP_SECTOR05, MAP_SKYREACH, MAP_FOUNDRY, MAP_TIMBERLINE];
 
-/// Gun Game weapon order (weapon numbers): assault rifle, SMG, shotgun,
-/// sniper, sidearm. `GUN_STEP` kills on each; a kill on the last one wins.
-pub const GUN_LADDER: [u8; 5] = [0, 1, 3, 2, 4];
+/// Gun Game weapon order (weapon numbers): assault rifle, SMG, burst rifle,
+/// shotgun, machine gun, sniper, sidearm. `GUN_STEP` kills on each; a kill on the last one wins.
+pub const GUN_LADDER: [u8; 7] = [0, 1, 6, 3, 5, 2, 4];
 pub const GUN_STEP: u16 = 2;
 /// The weapon a Gun Game player must use after `kills` kills.
 pub fn gun_weapon(kills: u16) -> u8 {
@@ -82,7 +82,9 @@ pub struct WeaponRule {
     pub range: f32,
     pub pellets: u32,
 }
-pub const WEAPON_RULES: [WeaponRule; 5] = [
+/// How many guns there are (weapon numbers 0 to 6).
+pub const GUNS: usize = 7;
+pub const WEAPON_RULES: [WeaponRule; GUNS] = [
     WeaponRule {
         damage: 28.,
         interval: 0.105,
@@ -111,6 +113,20 @@ pub const WEAPON_RULES: [WeaponRule; 5] = [
         damage: 34.,
         interval: 0.26,
         range: 75.,
+        pellets: 1,
+    },
+    // Light machine gun.
+    WeaponRule {
+        damage: 25.,
+        interval: 0.09,
+        range: 110.,
+        pellets: 1,
+    },
+    // Burst rifle: the average over a three-round burst and its pause.
+    WeaponRule {
+        damage: 31.,
+        interval: 0.15,
+        range: 120.,
         pellets: 1,
     },
 ];
@@ -294,6 +310,7 @@ pub fn clean_chat(text: &str) -> Option<String> {
 pub type V3 = [f32; 3];
 
 pub mod arena;
+pub mod combat;
 pub mod grenade;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -318,6 +335,8 @@ pub enum ClientMsg {
     Shot {
         from: V3,
         to: V3,
+        /// Fired with a silencer: quieter, and kept off enemy minimaps.
+        silent: bool,
     },
     /// A claimed hit on another player (server id), validated by the server.
     Hit {
@@ -397,6 +416,7 @@ pub enum ServerMsg {
         shooter: u8,
         from: V3,
         to: V3,
+        silent: bool,
     },
     Kill {
         killer: u8,
@@ -431,10 +451,17 @@ pub enum ServerMsg {
         pos: V3,
         vel: V3,
     },
-    /// A frag went off, or a smoke cloud started, at `pos`.
+    /// `player`'s grenade went off at `pos`: a frag's blast, a flashbang's
+    /// flash or the start of a smoke cloud.
     Blast {
+        player: u8,
         kind: u8,
         pos: V3,
+    },
+    /// `player` earned a killstreak reward (`combat::STREAK_*`).
+    Streak {
+        player: u8,
+        reward: u8,
     },
     /// Reply to a server-browser query.
     Info(ServerInfo),
@@ -640,10 +667,11 @@ impl ClientMsg {
                 w.u8(*weapon);
                 w
             }
-            ClientMsg::Shot { from, to } => {
+            ClientMsg::Shot { from, to, silent } => {
                 let mut w = Writer::new(3);
                 w.v3(*from);
                 w.v3(*to);
+                w.u8(*silent as u8);
                 w
             }
             ClientMsg::Hit {
@@ -719,6 +747,7 @@ impl ClientMsg {
             3 => ClientMsg::Shot {
                 from: r.v3()?,
                 to: r.v3()?,
+                silent: r.u8()? != 0,
             },
             4 => ClientMsg::Hit {
                 victim: r.u8()?,
@@ -810,11 +839,17 @@ impl ServerMsg {
                 }
                 w
             }
-            ServerMsg::Shot { shooter, from, to } => {
+            ServerMsg::Shot {
+                shooter,
+                from,
+                to,
+                silent,
+            } => {
                 let mut w = Writer::new(4);
                 w.u8(*shooter);
                 w.v3(*from);
                 w.v3(*to);
+                w.u8(*silent as u8);
                 w
             }
             ServerMsg::Kill {
@@ -883,10 +918,17 @@ impl ServerMsg {
                 w.v3(*vel);
                 w
             }
-            ServerMsg::Blast { kind, pos } => {
+            ServerMsg::Blast { player, kind, pos } => {
                 let mut w = Writer::new(12);
+                w.u8(*player);
                 w.u8(*kind);
                 w.v3(*pos);
+                w
+            }
+            ServerMsg::Streak { player, reward } => {
+                let mut w = Writer::new(13);
+                w.u8(*player);
+                w.u8(*reward);
                 w
             }
         };
@@ -961,6 +1003,7 @@ impl ServerMsg {
                 shooter: r.u8()?,
                 from: r.v3()?,
                 to: r.v3()?,
+                silent: r.u8()? != 0,
             },
             5 => ServerMsg::Kill {
                 killer: r.u8()?,
@@ -999,8 +1042,13 @@ impl ServerMsg {
                 vel: r.v3()?,
             },
             12 => ServerMsg::Blast {
+                player: r.u8()?,
                 kind: r.u8()?,
                 pos: r.v3()?,
+            },
+            13 => ServerMsg::Streak {
+                player: r.u8()?,
+                reward: r.u8()?,
             },
             _ => return None,
         })
@@ -1028,6 +1076,7 @@ mod tests {
             ClientMsg::Shot {
                 from: [0.; 3],
                 to: [9., 1., -4.],
+                silent: true,
             },
             ClientMsg::Hit {
                 victim: 2,
@@ -1124,6 +1173,7 @@ mod tests {
                 shooter: 1,
                 from: [0.; 3],
                 to: [1.; 3],
+                silent: true,
             },
             ServerMsg::Kill {
                 killer: 1,
@@ -1138,8 +1188,13 @@ mod tests {
                 vel: [0., 4., -14.],
             },
             ServerMsg::Blast {
+                player: 1,
                 kind: grenade::KIND_SMOKE,
                 pos: [3., 0.1, -6.],
+            },
+            ServerMsg::Streak {
+                player: 2,
+                reward: combat::STREAK_ARMOUR,
             },
             ServerMsg::Chat {
                 from: 2,
@@ -1202,7 +1257,7 @@ mod tests {
     /// `VERSION` and add a line for it (old lines stay as a record).
     const RELEASED: &[(u8, u64)] = &[(7, FINGERPRINT_V7), (8, FINGERPRINT_V8)];
     const FINGERPRINT_V7: u64 = 0x632b_21b8_24ad_374d;
-    const FINGERPRINT_V8: u64 = 0x81cc_c31f_c67a_d3eb;
+    const FINGERPRINT_V8: u64 = 0x9cae_b04e_a740_80ef;
     #[test]
     fn the_wire_layout_matches_the_protocol_version() {
         let now = fingerprint();
@@ -1239,6 +1294,7 @@ mod tests {
         let mut nan = ClientMsg::Shot {
             from: [0.; 3],
             to: [0.; 3],
+            silent: false,
         }
         .encode();
         nan[4..8].copy_from_slice(&f32::NAN.to_le_bytes());
@@ -1317,9 +1373,10 @@ mod tests {
         assert_eq!(gun_weapon(0), 0);
         assert_eq!(gun_weapon(1), 0);
         assert_eq!(gun_weapon(2), 1);
-        assert_eq!(gun_weapon(9), 4);
+        assert_eq!(gun_weapon(9), 5);
+        assert_eq!(gun_weapon(13), 4);
         assert_eq!(gun_weapon(500), 4);
-        assert_eq!(score_limit(MODE_GUN), 10);
+        assert_eq!(score_limit(MODE_GUN), 14);
         assert_eq!(
             [MODE_CTF, MODE_KOTH, MODE_KC].map(score_limit),
             [3, 100, 25]

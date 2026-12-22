@@ -11,8 +11,79 @@ pub struct Player {
     pub crouched: bool,
     pub grounded: bool,
     pub hurt_time: f32,
-    /// Grenades left this life: frag, smoke (see `grenades`).
-    pub grenades: [u8; 2],
+    /// Grenades left this life: frag, smoke, flash (see `grenades`).
+    pub grenades: [u8; fiveplay_net::grenade::KINDS],
+    /// Seconds of killstreak armour left (see `streaks`).
+    pub armour: f32,
+    /// Pulling up onto a ledge.
+    pub climb: Option<Climb>,
+}
+/// A pull-up onto a ledge: straight up, then over the edge.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Climb {
+    pub from: Vec3,
+    pub to: Vec3,
+    pub age: f32,
+}
+/// Seconds a pull-up takes, and how high above the feet a ledge may be.
+const CLIMB_TIME: f32 = 0.42;
+const CLIMB_MIN: f32 = 0.5;
+const CLIMB_MAX: f32 = 2.3;
+/// How near the wall has to be (m from the player's centre).
+const CLIMB_REACH: f32 = 0.75;
+impl Climb {
+    /// Where the player is now.
+    fn at(&self) -> Vec3 {
+        let k = (self.age / CLIMB_TIME).clamp(0., 1.);
+        // Up during the first two thirds, forward during the last half.
+        let up = (k / 0.66).min(1.);
+        let over = ((k - 0.5) / 0.5).max(0.);
+        Vec3::new(
+            self.from.x.lerp(self.to.x, over),
+            self.from.y.lerp(self.to.y, up * (2. - up)),
+            self.from.z.lerp(self.to.z, over),
+        )
+    }
+}
+/// A ledge the player at `centre` can pull up onto, looking along `yaw`:
+/// a wall within reach whose top is between `CLIMB_MIN` and `CLIMB_MAX`
+/// above the feet, with room to stand on it. Returns where to stand.
+fn find_ledge(spatial: &SpatialQuery, centre: Vec3, yaw: f32) -> Option<Vec3> {
+    let filter = SpatialQueryFilter::default();
+    let ahead = Quat::from_rotation_y(yaw) * Vec3::NEG_Z;
+    let feet = centre.y - FEET_OFFSET;
+    // A wall in front, at knee, chest or head height.
+    let wall = [0.35, 0.9, 1.5]
+        .into_iter()
+        .filter_map(|h| {
+            let from = Vec3::new(centre.x, feet + h, centre.z);
+            spatial.cast_ray(from, Dir3::new(ahead).ok()?, CLIMB_REACH, true, &filter)
+        })
+        .map(|hit| hit.distance)
+        .min_by(f32::total_cmp)?;
+    // The top of it, a little past its face.
+    let over = centre + ahead * (wall + RADIUS + 0.08);
+    let from = Vec3::new(over.x, feet + CLIMB_MAX + 0.3, over.z);
+    let hit = spatial.cast_ray(
+        from,
+        Dir3::NEG_Y,
+        CLIMB_MAX + 0.3 - CLIMB_MIN,
+        false,
+        &filter,
+    )?;
+    let top = from.y - hit.distance;
+    if hit.distance < 0.3 || hit.normal.y < 0.7 || over.x.abs() > 28.8 || over.z.abs() > 28.8 {
+        return None;
+    }
+    let to = Vec3::new(over.x, top + FEET_OFFSET + COLLISION_SKIN, over.z);
+    // Room for the body there, and for the way up.
+    let body = Collider::capsule(RADIUS, STANDING_SEGMENT);
+    let free = |at: Vec3| {
+        spatial
+            .shape_intersections(&body, at, Quat::IDENTITY, &filter)
+            .is_empty()
+    };
+    (free(to + Vec3::Y * 0.02) && free(Vec3::new(centre.x, to.y + 0.02, centre.z))).then_some(to)
 }
 impl Default for Player {
     fn default() -> Self {
@@ -26,6 +97,8 @@ impl Default for Player {
             grounded: true,
             hurt_time: 0.,
             grenades: fiveplay_net::grenade::CARRY,
+            armour: 0.,
+            climb: None,
         }
     }
 }
@@ -49,6 +122,14 @@ const CROUCH_DROP: f32 = (STANDING_SEGMENT - CROUCH_SEGMENT) * 0.5;
 const COLLISION_SKIN: f32 = 0.02;
 
 impl Player {
+    /// How much of a hit gets through (killstreak armour).
+    pub fn hit_factor(&self) -> f32 {
+        if self.armour > 0. {
+            fiveplay_net::combat::ARMOUR_FACTOR
+        } else {
+            1.
+        }
+    }
     pub fn eye_height(&self) -> f32 {
         if self.crouched { 0.22 } else { 0.65 }
     }
@@ -61,7 +142,8 @@ pub fn look(
     mouse: Res<AccumulatedMouseMotion>,
     settings: Res<Settings>,
     session: Res<Session>,
-    pad: Res<crate::gamepad::Pad>,
+    (pad, arsenal): (Res<crate::gamepad::Pad>, Res<crate::weapons::Arsenal>),
+    buttons: Res<ButtonInput<MouseButton>>,
     mut player: Single<&mut Player>,
     camera: Single<&Transform, With<ArenaCamera>>,
     bots: Query<(&crate::combat::Bot, &Transform), Without<ArenaCamera>>,
@@ -69,8 +151,12 @@ pub fn look(
     if session.screen != Screen::Playing {
         return;
     }
-    player.yaw -= mouse.delta.x * settings.sensitivity;
-    player.pitch = (player.pitch - mouse.delta.y * settings.sensitivity).clamp(-1.5, 1.5);
+    // A scope's stronger zoom turns the view slower.
+    let scoped = arsenal.attachment() == crate::attachments::Attachment::Scope
+        && (buttons.pressed(MouseButton::Right) || pad.aim);
+    let zoom = if scoped { 0.5 } else { 1. };
+    player.yaw -= mouse.delta.x * settings.sensitivity * zoom;
+    player.pitch = (player.pitch - mouse.delta.y * settings.sensitivity * zoom).clamp(-1.5, 1.5);
     if pad.look == Vec2::ZERO {
         return;
     }
@@ -87,6 +173,7 @@ pub fn look(
     let speed = PAD_TURN
         * settings.pad_sensitivity
         * if pad.aim { 0.5 } else { 1. }
+        * zoom
         * if over_enemy { 0.55 } else { 1. }
         * time.delta_secs();
     let invert = if settings.pad_invert { -1. } else { 1. };
@@ -104,7 +191,7 @@ pub fn movement(
     mut player: Single<(&mut Player, &mut Transform), Without<ArenaCamera>>,
     mut camera: Single<(&mut Transform, &mut Projection), With<ArenaCamera>>,
     mut jump_flip: Local<u8>,
-    pad: Res<crate::gamepad::Pad>,
+    (pad, arsenal): (Res<crate::gamepad::Pad>, Res<crate::weapons::Arsenal>),
     mut net: ResMut<crate::net::Net>,
 ) {
     if session.screen != Screen::Playing {
@@ -154,7 +241,7 @@ pub fn movement(
         9.
     } else {
         5.5
-    };
+    } * crate::weapons::WEAPONS[arsenal.selected].speed;
     let axis = Vec3::new(
         (binds.pressed(&keys, Bind::Right) as i32 - binds.pressed(&keys, Bind::Left) as i32) as f32,
         0.,
@@ -171,6 +258,33 @@ pub fn movement(
         p.velocity.x = p.velocity.x.lerp(desired.x, blend);
         p.velocity.z = p.velocity.z.lerp(desired.z, blend);
     }
+    // Ledges: jump at a wall, or hold jump in the air next to one, to pull
+    // up onto its top.
+    let forward = axis.z < -0.1;
+    let jumping = binds.pressed(&keys, Bind::Jump) || pad.jump_held;
+    if p.climb.is_none()
+        && jumping
+        && forward
+        && !p.grounded
+        && p.velocity.y < 5.
+        && let Some(to) = find_ledge(&spatial, tr.translation, p.yaw)
+    {
+        p.climb = Some(Climb {
+            from: tr.translation,
+            to,
+            age: 0.,
+        });
+        p.slide = 0.;
+        crate::audio::play(&mut commands, &settings, 0.6, |b| b.land.clone());
+    }
+    if let Some(mut climb) = p.climb {
+        climb.age += dt;
+        tr.translation = climb.at();
+        p.velocity = Vec3::ZERO;
+        p.grounded = false;
+        p.climb = (climb.age < CLIMB_TIME).then_some(climb);
+    }
+    let climbing = p.climb.is_some();
     let was_grounded = p.grounded;
     p.grounded = spatial
         .cast_ray(tr.translation, Dir3::NEG_Y, 1.08, true, &filter)
@@ -189,7 +303,9 @@ pub fn movement(
             b.jumps[variant].clone()
         });
     }
-    p.velocity.y -= 20. * dt;
+    if !climbing {
+        p.velocity.y -= 20. * dt;
+    }
     // Keep the player transform anchored to the standing centre for spawns
     // and networking. Only the swept collider changes size and centre.
     let (shape, offset) = if p.crouched {
@@ -245,11 +361,12 @@ pub fn movement(
     );
     if let Projection::Perspective(proj) = &mut *camera.1 {
         let fov = if aiming {
-            settings.fov * 0.65
+            settings.fov * arsenal.attachment().aim_zoom()
         } else {
             settings.fov
         };
-        proj.fov = proj.fov.lerp(fov.to_radians(), 1. - (-15. * dt).exp());
+        let ease = 1. - (-arsenal.attachment().aim_speed() * dt).exp();
+        proj.fov = proj.fov.lerp(fov.to_radians(), ease);
     }
     p.hurt_time += dt;
     if p.hurt_time > 5. {
@@ -259,6 +376,73 @@ pub fn movement(
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// `find_ledge` against real colliders: the floor and boxes given as
+    /// (centre, size), for a player standing (or `up` metres above) at the
+    /// origin and looking along -Z.
+    fn ledge(boxes: &[(Vec3, Vec3)], up: f32) -> Option<Vec3> {
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            TransformPlugin,
+            AssetPlugin::default(),
+            bevy::mesh::MeshPlugin,
+            PhysicsPlugins::default(),
+        ));
+        let floor = (Vec3::new(0., -0.5, 0.), Vec3::new(60., 1., 60.));
+        for (at, size) in boxes.iter().chain([&floor]) {
+            app.world_mut().spawn((
+                RigidBody::Static,
+                Collider::cuboid(size.x, size.y, size.z),
+                Transform::from_translation(*at),
+            ));
+        }
+        app.finish();
+        app.cleanup();
+        for _ in 0..4 {
+            app.update();
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        #[derive(Resource, Default)]
+        struct Found(Option<Vec3>);
+        app.init_resource::<Found>();
+        app.add_systems(
+            Last,
+            move |spatial: SpatialQuery, mut found: ResMut<Found>| {
+                found.0 = find_ledge(&spatial, Vec3::Y * (FEET_OFFSET + up), 0.);
+            },
+        );
+        app.update();
+        app.world().resource::<Found>().0
+    }
+    #[test]
+    fn ledges_within_reach_can_be_climbed_and_others_cannot() {
+        let crate_at = |height: f32| (Vec3::new(0., height * 0.5, -1.5), Vec3::new(2., height, 2.));
+        // A 2 m crate from the ground: stand on top of it.
+        let to = ledge(&[crate_at(2.)], 0.).expect("a 2 m ledge");
+        assert!((to.y - 2. - FEET_OFFSET).abs() < 0.05, "{to:?}");
+        assert!(to.z < -0.5, "past the edge: {to:?}");
+        // 3 m is out of reach, until a jump closes the gap.
+        assert_eq!(ledge(&[crate_at(3.)], 0.), None);
+        assert!(ledge(&[crate_at(3.)], 1.).is_some());
+        // Nothing in front, too low to need it, or no room on top.
+        assert_eq!(ledge(&[], 0.5), None);
+        assert_eq!(ledge(&[crate_at(0.4)], 0.), None);
+        let roof = (Vec3::new(0., 3.2, -1.5), Vec3::new(2., 0.4, 2.));
+        assert_eq!(ledge(&[crate_at(2.), roof], 0.), None);
+    }
+    #[test]
+    fn a_climb_goes_up_before_it_goes_over() {
+        let mut c = Climb {
+            from: Vec3::new(0., 1., 0.),
+            to: Vec3::new(0., 3., -0.9),
+            age: 0.,
+        };
+        assert_eq!(c.at(), c.from);
+        c.age = CLIMB_TIME * 0.5;
+        assert!(c.at().y > 2.8 && c.at().z == 0., "{:?}", c.at());
+        c.age = CLIMB_TIME;
+        assert_eq!(c.at(), c.to);
+    }
     #[test]
     fn redeploy_clears_slide_and_keeps_view() {
         let mut p = Player {
@@ -270,13 +454,20 @@ mod tests {
             crouched: true,
             grounded: false,
             hurt_time: 0.,
-            grenades: [0, 0],
+            grenades: [0; 3],
+            armour: 4.,
+            climb: Some(Climb {
+                from: Vec3::ZERO,
+                to: Vec3::ONE,
+                age: 0.1,
+            }),
         };
         p.redeploy();
         assert_eq!(p.health, 100.);
         assert_eq!(p.grenades, fiveplay_net::grenade::CARRY, "grenades back");
         assert_eq!(p.slide, 0.);
-        assert!(!p.crouched);
+        assert!(!p.crouched && p.climb.is_none());
+        assert_eq!(p.hit_factor(), 1.);
         assert_eq!(p.velocity, Vec3::ZERO);
         assert_eq!((p.yaw, p.pitch), (1.2, -0.3));
     }
