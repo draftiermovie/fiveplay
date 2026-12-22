@@ -3015,7 +3015,6 @@ pub fn refresh(
     player: Single<&Player>,
     crosshairs: Res<Crosshairs>,
     ui: Res<UiAssets>,
-    mouse: Res<ButtonInput<MouseButton>>,
     (mut state, mut failed): (ResMut<UiState>, Local<bool>),
     roots: Query<Entity, With<UiRoot>>,
     mut labels: Query<(&Label, &mut Text)>,
@@ -3210,21 +3209,17 @@ pub fn refresh(
                 **text = value;
             }
         }
-        // Hit feedback and ADS shrink are driven here so the reticle stays a
-        // single image node instead of swapping textures.
+        // Hit feedback is driven here so the reticle stays a single image
+        // node. It keeps its size while aiming: smaller, its thin lines fade
+        // away in a small window.
         let hit = session.hit > 0.;
-        let base = if mouse.pressed(MouseButton::Right) || pad.aim {
-            0.78
-        } else {
-            1.
-        };
         for (mut image, mut transform) in &mut reticles {
             image.color = if hit {
                 Color::srgb(1., 0.45, 0.2)
             } else {
                 Color::WHITE
             };
-            transform.scale = Vec2::splat(if hit { base * 1.3 } else { base });
+            transform.scale = Vec2::splat(if hit { 1.3 } else { 1. });
         }
         return;
     }
