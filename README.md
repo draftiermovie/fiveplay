@@ -131,7 +131,7 @@ Xbox, PlayStation (DualShock 4, DualSense), Nintendo Switch Pro and most generic
 
 **Killstreaks:** kills in one life earn rewards that start by themselves: 3 for a **radar scan** (every enemy on the minimap for 10 s, shared with your team), 5 for a **resupply** (full health, grenades and reserve ammo) and 7 for **armour** (half damage for 15 s). Bots don't get them.
 
-**Languages:** English, Dutch, German, French and Spanish under **Settings → Language**. The texts are in `assets/lang/strings.txt`, one line each; a missing one shows in English.
+**Languages:** English, Dutch, German, French, Spanish, Italian, Portuguese, Polish, Turkish, Russian and Ukrainian under **Settings → Language**. The texts are in `assets/lang/strings.txt`, one line each; a missing one shows in English.
 
 **Grenades:** every life starts with 2 frags, 1 smoke and 1 flashbang (shown next to the ammo). Frags bounce off floors, cover and walls and go off after 2.2 s: full damage within 1.5 m, nothing beyond 6 m, only to those in sight of the blast; teammates are safe and your own frag hurts you at half strength. A smoke grenade becomes a cloud for 14 s that hides players from bots, name tags and the minimap. A flashbang goes off after 1.5 s and blinds everyone within 20 m who can see it, bots included, for up to 3.5 s; turning away saves most of your sight, and teammates are spared. Bots throw frags too. Online the server flies every grenade, so everyone sees the same throw.
 

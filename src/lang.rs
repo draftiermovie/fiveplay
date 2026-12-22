@@ -1,4 +1,5 @@
-//! Languages (Settings > Language): English, Dutch, German, French, Spanish.
+//! Languages (Settings > Language): English, Dutch, German, French,
+//! Spanish, Italian, Portuguese (Brazil), Polish, Turkish, Russian, Ukrainian.
 //!
 //! The code writes its texts in English and passes them through [`tr`] just
 //! before they are shown. `assets/lang/strings.txt` holds the translations,
@@ -20,14 +21,26 @@ pub enum Language {
     German,
     French,
     Spanish,
+    Italian,
+    Portuguese,
+    Polish,
+    Turkish,
+    Russian,
+    Ukrainian,
 }
 impl Language {
-    pub const ALL: [Language; 5] = [
+    pub const ALL: [Language; 11] = [
         Language::English,
         Language::Dutch,
         Language::German,
         Language::French,
         Language::Spanish,
+        Language::Italian,
+        Language::Portuguese,
+        Language::Polish,
+        Language::Turkish,
+        Language::Russian,
+        Language::Ukrainian,
     ];
     /// Its own name, never translated.
     pub fn label(self) -> &'static str {
@@ -37,6 +50,12 @@ impl Language {
             Language::German => "DEUTSCH",
             Language::French => "FRANÇAIS",
             Language::Spanish => "ESPAÑOL",
+            Language::Italian => "ITALIANO",
+            Language::Portuguese => "PORTUGUÊS",
+            Language::Polish => "POLSKI",
+            Language::Turkish => "TÜRKÇE",
+            Language::Russian => "РУССКИЙ",
+            Language::Ukrainian => "УКРАЇНСЬКА",
         }
     }
     /// Code in the save file.
@@ -47,6 +66,12 @@ impl Language {
             Language::German => "de",
             Language::French => "fr",
             Language::Spanish => "es",
+            Language::Italian => "it",
+            Language::Portuguese => "pt",
+            Language::Polish => "pl",
+            Language::Turkish => "tr",
+            Language::Russian => "ru",
+            Language::Ukrainian => "uk",
         }
     }
     pub fn from_key(key: &str) -> Option<Self> {
@@ -73,7 +98,7 @@ pub fn set(language: Language) {
     }
 }
 
-/// One line of the table: English and the four translations.
+/// One line of the table: English and its translations.
 type Row = [&'static str; Language::ALL.len()];
 struct Table {
     exact: HashMap<&'static str, Row>,
@@ -96,7 +121,7 @@ static TABLE: LazyLock<Table> = LazyLock::new(|| {
 fn rows() -> impl Iterator<Item = Row> {
     include_str!("../assets/lang/strings.txt")
         .lines()
-        .filter(|l| !l.trim().is_empty() && !l.starts_with("# "))
+        .filter(|l| !l.trim().is_empty() && !l.starts_with("//"))
         .filter_map(|l| {
             let parts: Vec<&'static str> = l.split(" | ").collect();
             parts.try_into().ok()
@@ -205,9 +230,13 @@ mod tests {
     fn every_line_is_complete_and_keeps_its_values() {
         let lines = include_str!("../assets/lang/strings.txt")
             .lines()
-            .filter(|l| !l.trim().is_empty() && !l.starts_with("# "))
+            .filter(|l| !l.trim().is_empty() && !l.starts_with("//"))
             .count();
-        assert_eq!(rows().count(), lines, "a line without five columns");
+        assert_eq!(
+            rows().count(),
+            lines,
+            "a line without a column for every language"
+        );
         let mut seen = std::collections::HashSet::new();
         for row in rows() {
             assert!(seen.insert(row[0]), "{} is there twice", row[0]);
@@ -221,6 +250,7 @@ mod tests {
     #[test]
     fn texts_are_translated_whole_in_parts_and_around_values() {
         assert_eq!(translate("SETTINGS", NL), "INSTELLINGEN");
+        assert_eq!(translate("#  PLAYER", NL), "#  SPELER");
         assert_eq!(
             translate("YOU HAVE THE FLAG  /  RETURN TO BASE", NL),
             "JIJ HEBT DE VLAG  /  GA NAAR DE BASIS"
