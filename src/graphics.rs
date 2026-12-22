@@ -84,6 +84,28 @@ impl Quality {
 #[derive(Resource)]
 pub struct AutoQuality(pub bool);
 
+/// Bevy asks the graphics driver for everything it says it can do. Some
+/// drivers offer experimental features and then refuse them, which stops the
+/// game at start-up (Mesa 26's software renderer on ARM does), so leave out
+/// the ones neither Bevy nor the game uses.
+pub fn renderer() -> bevy::render::RenderPlugin {
+    use bevy::render::{
+        RenderPlugin,
+        settings::{RenderCreation, WgpuFeatures, WgpuSettings},
+    };
+    RenderPlugin {
+        render_creation: RenderCreation::Automatic(Box::new(WgpuSettings {
+            disabled_features: Some(
+                WgpuFeatures::all_experimental_mask()
+                    | WgpuFeatures::SHADER_F16
+                    | WgpuFeatures::SHADER_I16,
+            ),
+            ..default()
+        })),
+        ..default()
+    }
+}
+
 /// First-start settings for an adapter: preset, render scale (%) and frame
 /// limit (0 = none).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

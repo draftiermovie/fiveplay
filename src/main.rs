@@ -118,19 +118,23 @@ fn main() {
     let mut app = App::new();
     // Assets are compiled into the executable (see `embedded`).
     embedded::install(&mut app);
-    app.add_plugins(DefaultPlugins.set(WindowPlugin {
-        primary_window: Some(Window {
-            title: "FIVEPLAY".into(),
-            resolution: (1920, 1080).into(),
-            // The browser version draws into the page's canvas and fills it.
-            canvas: cfg!(target_arch = "wasm32").then(|| "#fiveplay".into()),
-            fit_canvas_to_parent: true,
-            prevent_default_event_handling: true,
-            mode: ui::window_mode(settings.fullscreen),
-            ..default()
-        }),
-        ..default()
-    }))
+    app.add_plugins(
+        DefaultPlugins
+            .set(WindowPlugin {
+                primary_window: Some(Window {
+                    title: "FIVEPLAY".into(),
+                    resolution: (1920, 1080).into(),
+                    // The browser version draws into the page's canvas and fills it.
+                    canvas: cfg!(target_arch = "wasm32").then(|| "#fiveplay".into()),
+                    fit_canvas_to_parent: true,
+                    prevent_default_event_handling: true,
+                    mode: ui::window_mode(settings.fullscreen),
+                    ..default()
+                }),
+                ..default()
+            })
+            .set(graphics::renderer()),
+    )
     .add_plugins(PhysicsPlugins::default())
     .add_plugins(bevy::diagnostic::FrameTimeDiagnosticsPlugin::default())
     .insert_resource(ClearColor(Color::srgb(0.008, 0.015, 0.025)))
