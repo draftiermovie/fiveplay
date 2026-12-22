@@ -64,7 +64,11 @@ if ldd /usr/bin/fiveplay | grep "not found"; then exit 1; fi
 missing=0
 for lib in libX11.so.6 libX11-xcb.so.1 libXcursor.so.1 libXi.so.6 \
   libxkbcommon.so.0 libxkbcommon-x11.so.0 libvulkan.so.1; do
-  found=$(find /lib /lib64 /usr/lib /usr/lib64 -name "$lib" 2>/dev/null | head -n 1)
+  # Not every bare system has find.
+  found=
+  for file in /usr/lib/"$lib" /usr/lib64/"$lib" /lib/"$lib" /usr/lib/*-linux-gnu/"$lib"; do
+    [ ! -e "$file" ] || found=$file
+  done
   echo "$lib: ${found:-MISSING}"
   [ -n "$found" ] || missing=1
 done
