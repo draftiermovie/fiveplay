@@ -54,6 +54,7 @@ pub fn map_id(map: Map) -> u8 {
         Map::Skyreach => proto::MAP_SKYREACH,
         Map::Foundry => proto::MAP_FOUNDRY,
         Map::Timberline => proto::MAP_TIMBERLINE,
+        Map::Range => proto::MAP_RANGE,
     }
 }
 
@@ -125,7 +126,8 @@ pub fn update(
     spatial: SpatialQuery,
 ) {
     let in_match = matches!(session.screen, Screen::Playing | Screen::Dead);
-    if !in_match || loaded.0 != Some(session.map) {
+    // The practice range has none: ammunition is endless there.
+    if !in_match || loaded.0 != Some(session.map) || session.mode == Mode::Range {
         return;
     }
     let dt = time.delta_secs();
@@ -243,7 +245,10 @@ pub fn visuals(
         matches!(session.screen, Screen::Playing | Screen::Dead) || match_paused(&session);
     let t = time.elapsed_secs();
     for (model, mut tr, mut visibility) in &mut models {
-        let show = in_match && loaded.0 == Some(session.map) && supplies.available(model.0);
+        let show = in_match
+            && session.mode != Mode::Range
+            && loaded.0 == Some(session.map)
+            && supplies.available(model.0);
         let want = if show {
             Visibility::Inherited
         } else {

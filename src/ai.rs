@@ -1,6 +1,7 @@
 //! Bot brains: a navigation grid sampled from the map's colliders, A*
 //! pathfinding, target selection (the player or other bots), strafing,
-//! retreating to cover to heal, and imperfect shooting.
+//! retreating to cover to heal, climbing, the knife, and shooting. How well
+//! each bot does all that is its `fiveplay_net::skill::Skill`.
 use crate::{
     combat::{Bot, Effect, Plan},
     game::*,
@@ -11,22 +12,27 @@ use crate::{
 };
 use avian3d::prelude::*;
 use bevy::prelude::*;
+use fiveplay_net::{
+    combat::{MELEE_COOLDOWN, WEAPON_MELEE, melee_damage},
+    skill::{CLIMB_MAX, CLIMB_TIME, Mistake, climb_at},
+};
 use std::{cmp::Reverse, collections::BinaryHeap};
 
 /// The grid covers the 60 m arena in 1 m cells.
 pub const CELLS: usize = 60;
 const ORIGIN: f32 = -29.5;
-/// Highest ledge a bot can hop onto (platform steps are 1 m).
+/// Highest ledge a bot can hop onto (platform steps are 1 m); up to
+/// `CLIMB_MAX` it pulls itself up.
 const STEP: f32 = 1.05;
 /// Cells this high or higher are wall tops, never walked on.
 const TALL: f32 = 2.5;
 const VOID: f32 = -100.;
 const RUN: f32 = 3.4;
 const STRAFE: f32 = 2.8;
-/// Beyond this a target is ignored even if visible.
-const SIGHT: f32 = 45.;
 const SHOT_RANGE: f32 = 40.;
 const DAMAGE: f32 = 9.;
+/// How close a bot gets for the knife (m).
+const KNIFE_REACH: f32 = 2.;
 
 /// Walkable cells and their floor heights for the loaded map.
 #[derive(Resource, Default)]
@@ -99,7 +105,27 @@ impl NavGrid {
                 _ => false,
             }
     }
-    /// The closest raised walkable spot (at least 0.9 m up) within `radius`.
+    /// Ledges a bot at `c` can pull itself up onto: two cells away, past the
+    /// margin cell beside the wall.
+    fn ledges(&self, c: Cell) -> impl Iterator<Item = Cell> {
+        let here = self.floor(c).unwrap_or(0.);
+        [(2, 0), (-2, 0), (0, 2), (0, -2)]
+            .into_iter()
+            .filter_map(move |(di, dj)| {
+                let at = |k: i32| {
+                    let (i, j) = (c.0 as i32 + di / k, c.1 as i32 + dj / k);
+                    (i >= 0 && j >= 0 && i < CELLS as i32 && j < CELLS as i32)
+                        .then_some((i as usize, j as usize))
+                };
+                let (middle, top) = (at(2)?, at(1)?);
+                let rise = self.floor(top)? - here;
+                (self.walkable(top)
+                    && rise > STEP
+                    && rise <= CLIMB_MAX
+                    && self.floor(middle)? <= here + 0.3)
+                    .then_some(top)
+            })
+    }
     /// The closest reachable raised spot, with the path to it.
     fn high_ground(&self, from: Vec3, radius: f32) -> Option<(Vec3, Vec<Vec3>)> {
         let here = Self::cell(from)?;
@@ -167,6 +193,7 @@ impl NavGrid {
         let mut cost = vec![f32::INFINITY; CELLS * CELLS];
         let mut came = vec![usize::MAX; CELLS * CELLS];
         let mut open = BinaryHeap::new();
+        let mut around = Vec::with_capacity(12);
         cost[index(start)] = 0.;
         open.push(Reverse(((heuristic(start) * 100.) as u32, index(start))));
         while let Some(Reverse((_, current))) = open.pop() {
@@ -181,6 +208,7 @@ impl NavGrid {
                 out.reverse();
                 return Some(simplify(out));
             }
+            around.clear();
             for n in neighbours(c) {
                 if !self.can_step(c, n) {
                     continue;
@@ -190,7 +218,11 @@ impl NavGrid {
                     continue;
                 }
                 let climb = (self.floor(n).unwrap_or(0.) - self.floor(c).unwrap_or(0.)).max(0.);
-                let step = if diagonal { 1.414 } else { 1. } + climb * 0.5;
+                around.push((n, if diagonal { 1.414 } else { 1. } + climb * 0.5));
+            }
+            // Pulling up takes a while: only worth it for a real shortcut.
+            around.extend(self.ledges(c).map(|n| (n, 5.)));
+            for &(n, step) in &around {
                 let next = cost[current] + step;
                 if next < cost[index(n)] {
                     cost[index(n)] = next;
@@ -220,7 +252,8 @@ fn simplify(points: Vec<Vec3>) -> Vec<Vec3> {
             let b = out[out.len() - 1];
             let same_dir =
                 ((b - a).normalize_or_zero() - (p - b).normalize_or_zero()).length() < 0.01;
-            if same_dir && (p.y - b.y).abs() < 0.01 {
+            // The top of a ledge stays, so bots know where to climb.
+            if same_dir && (p.y - b.y).abs() < 0.01 && (b.y - a.y).abs() < 0.01 {
                 out.pop();
             }
         }
@@ -290,11 +323,15 @@ struct Body {
     eye: Vec3,
     alive: bool,
     speed: f32,
+    yaw: f32,
 }
 struct Shot {
     attacker: usize,
     victim: usize,
     from: Vec3,
+    damage: f32,
+    /// Kill-feed index of what it was done with.
+    weapon: usize,
 }
 fn rand(seed: &mut u64) -> f32 {
     *seed = seed
@@ -385,8 +422,12 @@ pub fn bots(
     ),
 ) {
     // Bots keep fighting while the player is dead and spectating. Online,
-    // the bot entities are remote players' avatars, driven by `net`.
-    if !matches!(session.screen, Screen::Playing | Screen::Dead) || net.active() {
+    // the bot entities are remote players' avatars, driven by `net`; on the
+    // practice range they are targets (see `practice`).
+    if !matches!(session.screen, Screen::Playing | Screen::Dead)
+        || net.active()
+        || session.mode == Mode::Range
+    {
         return;
     }
     let dt = time.delta_secs().min(0.05);
@@ -400,6 +441,7 @@ pub fn bots(
         // In the smoke test the player is a spectator the bots ignore.
         alive: player.0.health > 0. && !options.smoke_test,
         speed: Vec2::new(player.0.velocity.x, player.0.velocity.z).length(),
+        yaw: player.0.yaw,
     }];
     for (bot, tr, _) in &bots {
         bodies.push(Body {
@@ -409,6 +451,7 @@ pub fn bots(
             eye: tr.translation + Vec3::Y * 1.5,
             alive: bot.health > 0.,
             speed: bot.velocity.length(),
+            yaw: bot.yaw,
         });
     }
     let body = |id: usize| bodies.iter().find(|b| b.id == id).copied();
@@ -438,6 +481,24 @@ pub fn bots(
             bot.health = (bot.health + 12. * dt).min(100.);
         }
 
+        bot.armour = (bot.armour - dt).max(0.);
+        bot.radar = (bot.radar - dt).max(0.);
+        bot.melee = (bot.melee - dt).max(0.);
+        let skill = bot.skill;
+        let (a, b, c) = (rand(&mut seed), rand(&mut seed), rand(&mut seed));
+        bot.blunder.tick(&skill, dt, a, b, c);
+
+        // Halfway up a ledge: finish that first.
+        if let Some((from, to, age)) = bot.climb {
+            let k = (age + dt) / CLIMB_TIME;
+            tr.translation = climb_at(from.to_array(), to.to_array(), 0.4, k).into();
+            bot.climb = (k < 1.).then_some((from, to, age + dt));
+            bot.velocity = Vec3::ZERO;
+            bot.yaw = turn(bot.yaw, yaw_towards(to - from), 9. * dt);
+            tr.rotation = Quat::from_rotation_y(bot.yaw);
+            continue;
+        }
+
         // Objective modes: where this bot should be (flag, base, hill).
         let goal = crate::objective::bot_goal(&objective, mode, &bot, feet);
         let flat_to = |p: Vec3| Vec2::new(p.x - feet.x, p.z - feet.z).length();
@@ -450,19 +511,30 @@ pub fn bots(
 
         // Think a few times a second: choose a target and a plan.
         bot.blind = (bot.blind - dt).max(0.);
-        if bot.blind > 0. {
-            // Flashed: loses sight of everyone.
+        if bot.blind > 0. || bot.blunder.is(Mistake::Daydream) {
+            // Flashed, or dreaming: loses sight of everyone.
             bot.target = None;
             bot.think = bot.think.max(0.05);
         }
         bot.think -= dt;
         if bot.think <= 0. {
             bot.think = 0.25 + rand(&mut seed) * 0.1;
+            // Whoever is shooting at it gives themselves away.
             let attacker = bot.attacker;
-            bot.target = bodies
+            let shot_at = bot.hurt_time < 1.5;
+            let before = bot.target;
+            let ahead = Quat::from_rotation_y(bot.yaw) * Vec3::NEG_Z;
+            let aware = |o: &Body| {
+                let to = Vec3::new(o.feet.x - feet.x, 0., o.feet.z - feet.z);
+                bot.radar > 0.
+                    || Some(o.id) == before
+                    || (shot_at && Some(o.id) == attacker)
+                    || skill.notices(o.feet.distance(feet), ahead.dot(to.normalize_or_zero()))
+            };
+            let found = bodies
                 .iter()
                 .filter(|o| o.alive && score::enemies(mode, me, o.id))
-                .filter(|o| o.feet.distance(feet) < SIGHT && visible(&spatial, eye, o.chest))
+                .filter(|o| aware(o) && visible(&spatial, eye, o.chest))
                 // Prefer whoever shot us, then the closest.
                 .min_by(|a, b| {
                     let rank = |o: &Body| {
@@ -472,12 +544,25 @@ pub fn bots(
                     };
                     rank(a).total_cmp(&rank(b))
                 })
-                .map(|o| o.id);
+                .map(|o| (o.id, o.feet));
+            bot.target = found.map(|f| f.0);
+            if let Some((id, at)) = found {
+                bot.last_seen = Some(at);
+                bot.roam = None;
+                bot.roam_time = 0.;
+                if before != Some(id) {
+                    // Someone new: it takes a moment to react, and a fight
+                    // that starts this close may be one for the knife.
+                    bot.noticed = 0.;
+                    bot.charge =
+                        !rushing && at.distance(feet) < 7. && rand(&mut seed) < skill.knife;
+                }
+            }
             match (bot.plan, bot.target.and_then(body)) {
                 (Plan::Cover, _) if bot.health < 85. && bot.cover_time < 8. => {}
                 // Objective runners (flag carriers, attackers, hill
                 // holders) fight on instead of hiding.
-                (_, Some(threat)) if bot.health < 40. && !rushing => {
+                (_, Some(threat)) if bot.health < skill.careful && !rushing => {
                     if let Some(spot) = find_cover(&nav, &spatial, feet, threat.eye) {
                         bot.plan = Plan::Cover;
                         bot.cover = Some(spot);
@@ -490,7 +575,11 @@ pub fn bots(
                 (_, Some(_)) => {
                     bot.plan = Plan::Fight;
                     // Now and then, take nearby high ground (hill, perch).
-                    if goal.is_none() && bot.vantage.is_none() && rand(&mut seed) < 0.05 {
+                    if goal.is_none()
+                        && bot.vantage.is_none()
+                        && !bot.charge
+                        && rand(&mut seed) < 0.1 * skill.level
+                    {
                         if let Some((spot, path)) = nav.high_ground(feet, 10.) {
                             bot.vantage = Some(spot);
                             bot.vantage_time = 0.;
@@ -502,6 +591,7 @@ pub fn bots(
             }
         }
         let target = bot.target.and_then(body).filter(|t| t.alive);
+        bot.noticed += dt;
 
         // Decide where to move.
         bot.repath -= dt;
@@ -529,20 +619,40 @@ pub fn bots(
                 }
             }
             Plan::Hunt => {
-                // Head for the nearest living enemy, wherever it is.
+                // Head for where it last saw someone, then for the nearest
+                // living enemy; the worse the bot, the more often it has no
+                // idea where that is and wanders somewhere instead.
+                if bot.last_seen.is_some_and(|p| flat_to(p) < 1.5) {
+                    bot.last_seen = None;
+                }
+                bot.roam_time -= dt;
+                if bot.roam_time <= 0. || bot.roam.is_some_and(|p| flat_to(p) < 2.) {
+                    bot.roam_time = 4. + rand(&mut seed) * 5.;
+                    bot.roam = (rand(&mut seed) > skill.sense)
+                        .then(|| crate::world::spawn_point((rand(&mut seed) * 5.99) as usize));
+                    if bot.roam.is_some() {
+                        bot.last_seen = None;
+                    }
+                }
+                let lost = bot.last_seen.or(bot.roam).filter(|_| bot.radar <= 0.);
                 let prey = bodies
                     .iter()
                     .filter(|o| o.alive && score::enemies(mode, me, o.id))
-                    .min_by(|a, b| a.feet.distance(feet).total_cmp(&b.feet.distance(feet)));
+                    .min_by(|a, b| a.feet.distance(feet).total_cmp(&b.feet.distance(feet)))
+                    .map(|o| lost.unwrap_or(o.feet));
                 if let Some(prey) = prey {
                     if bot.repath <= 0. || bot.path.is_empty() {
                         bot.repath = 1. + bot.index as f32 * 0.07;
-                        bot.path = nav.path(feet, prey.feet).unwrap_or_default();
+                        bot.path = nav.path(feet, prey).unwrap_or_default();
+                        if bot.path.is_empty() {
+                            // No way there: try something else.
+                            bot.last_seen = None;
+                            bot.roam_time = 0.;
+                        }
                     }
                     want = follow(&mut bot) * RUN;
                     if want == Vec3::ZERO && !nav.ready() {
-                        want = Vec3::new(prey.feet.x - feet.x, 0., prey.feet.z - feet.z)
-                            .normalize_or_zero()
+                        want = Vec3::new(prey.x - feet.x, 0., prey.z - feet.z).normalize_or_zero()
                             * RUN;
                     }
                 }
@@ -583,6 +693,17 @@ pub fn bots(
                             // At the base or on the hill: hold and strafe.
                             Vec3::ZERO
                         }
+                    } else if bot.charge && distance > 1.3 {
+                        if bot.repath <= 0. || bot.path.is_empty() {
+                            bot.repath = 0.5;
+                            bot.path = nav.path(feet, t.feet).unwrap_or_default();
+                        }
+                        let step = follow(&mut bot);
+                        if step == Vec3::ZERO || distance < 3. {
+                            dir
+                        } else {
+                            step
+                        }
                     } else if bot.vantage.is_some() {
                         let step = follow(&mut bot);
                         if step == Vec3::ZERO { dir } else { step }
@@ -608,7 +729,13 @@ pub fn bots(
                     } else {
                         lateral
                     };
-                    want = (radial + lateral * 0.9).normalize_or_zero() * STRAFE;
+                    want = if bot.charge && goal.is_none() {
+                        (radial + lateral * 0.2 * skill.dodge) * RUN * 1.35
+                    } else if radial == Vec3::ZERO {
+                        lateral * STRAFE * skill.dodge
+                    } else {
+                        (radial + lateral * 0.9 * skill.dodge).normalize_or_zero() * STRAFE
+                    };
                 }
             }
             Plan::Cover => {
@@ -616,6 +743,25 @@ pub fn bots(
                 if bot.cover.is_some_and(|c| c.distance(feet) > 0.7) {
                     want = follow(&mut bot) * RUN;
                 }
+            }
+        }
+        if bot.blunder.is(Mistake::Freeze) {
+            want = Vec3::ZERO;
+        }
+        // A ledge on the way: pull up onto it.
+        if want != Vec3::ZERO
+            && nav.ready()
+            && let Some(&next) = bot.path.first()
+        {
+            let flat = Vec3::new(next.x - feet.x, 0., next.z - feet.z);
+            let rise = next.y - feet.y;
+            if rise > STEP
+                && rise <= CLIMB_MAX + 0.1
+                && flat.length() < 2.8
+                && flat.normalize_or_zero().dot(want.normalize_or_zero()) > 0.9
+            {
+                bot.climb = Some((feet, next, 0.));
+                continue;
             }
         }
         // Keep a little space from other bots.
@@ -662,7 +808,7 @@ pub fn bots(
             None => None,
         };
         if let Some(dir) = facing.filter(|d| d.length() > 0.01) {
-            bot.yaw = turn(bot.yaw, yaw_towards(dir), 7. * dt);
+            bot.yaw = turn(bot.yaw, yaw_towards(dir), skill.turn * dt);
         }
         tr.rotation = Quat::from_rotation_y(bot.yaw);
 
@@ -678,23 +824,55 @@ pub fn bots(
         bot.aim_pitch = to.y.atan2(Vec2::new(to.x, to.z).length());
         let aim = (bot.yaw - yaw_towards(to)).abs() % std::f32::consts::TAU;
         let aimed = aim < 0.35 || aim > std::f32::consts::TAU - 0.35;
-        if bot.cooldown > 0. || distance > SHOT_RANGE || !aimed {
+        // The knife, for anyone this close.
+        let near = Vec2::new(to.x, to.z).length() < KNIFE_REACH && (t.feet.y - pos.y).abs() < 1.2;
+        if near && (bot.charge || skill.level > 0.5) {
+            if aimed
+                && bot.melee <= 0.
+                && bot.noticed > skill.reaction * 0.5
+                && visible(&spatial, eye, t.chest)
+            {
+                bot.melee = MELEE_COOLDOWN + (1. - skill.level) * 0.9;
+                bot.cooldown = bot.cooldown.max(0.4);
+                bot.kick = 0.15;
+                bot.silent = true;
+                shots.push(Shot {
+                    attacker: me,
+                    victim: t.id,
+                    from: eye,
+                    damage: melee_damage(bot.yaw, t.yaw),
+                    weapon: WEAPON_MELEE as usize,
+                });
+                let gain = (1. - pos.distance(center) / 25.).max(0.05) * 0.8;
+                crate::audio::play(&mut commands, &settings, gain, |bank| bank.knife.clone());
+            }
             continue;
         }
-        bot.cooldown = 0.55 + rand(&mut seed) * 0.35;
+        let panic = bot.blunder.is(Mistake::Panic);
+        if bot.cooldown > 0.
+            || distance > SHOT_RANGE
+            || !aimed
+            || (bot.noticed < skill.reaction && !panic)
+        {
+            continue;
+        }
+        bot.cooldown = skill.interval * (1. + rand(&mut seed) * 0.5) * if panic { 0.5 } else { 1. };
         if !visible(&spatial, eye, t.chest) {
             continue;
         }
         bot.kick = 0.15;
-        // Hit chance falls with distance and with how fast either side moves.
-        let chance = (0.8 - distance * 0.012 - t.speed * 0.045 - bot.velocity.length() * 0.02)
-            .clamp(0.12, 0.85);
+        bot.silent = false;
+        let chance = skill.hit_chance(distance, t.speed, bot.velocity.length())
+            * if panic { 0.3 } else { 1. };
         let hit = rand(&mut seed) < chance;
         let end = if hit {
             shots.push(Shot {
                 attacker: me,
                 victim: t.id,
                 from: eye,
+                damage: DAMAGE,
+                // Bots carry the assault rifle.
+                weapon: 0,
             });
             t.chest
         } else {
@@ -728,7 +906,7 @@ pub fn bots(
                 continue;
             }
             let factor = player.0.hit_factor();
-            player.0.health -= DAMAGE * factor;
+            player.0.health -= shot.damage * factor;
             player.0.hurt_time = 0.;
             crate::gamepad::rumble(&pad, &mut rumble, 0.6, 0.4, 0.15);
             session.damage = 0.45;
@@ -736,24 +914,16 @@ pub fn bots(
             session.damage_angle = from.x.atan2(from.z) - player.0.yaw;
             if player.0.health <= 0. {
                 board.record(&mut session, &mut career, shot.attacker, PLAYER, false);
-                // Bots carry the assault rifle.
-                board.set_last_weapon(0);
+                board.set_last_weapon(shot.weapon);
                 spectate.begin(shot.attacker);
                 session.screen = Screen::Dead;
             }
             continue;
         }
         for (mut bot, _, _) in &mut bots {
-            if bot.id() != shot.victim || bot.health <= 0. {
-                continue;
-            }
-            bot.health -= DAMAGE;
-            bot.hurt_time = 0.;
-            bot.attacker = Some(shot.attacker);
-            if bot.health <= 0. {
-                bot.respawn = 3.;
+            if bot.id() == shot.victim && bot.hurt(shot.damage, shot.attacker) {
                 board.record(&mut session, &mut career, shot.attacker, shot.victim, false);
-                board.set_last_weapon(0);
+                board.set_last_weapon(shot.weapon);
             }
         }
     }
@@ -799,10 +969,11 @@ mod tests {
                 h[index((i, j))] = 2.;
             }
         }
-        // A 1.6 m block: not climbable from the ground.
+        // A 1.6 m block to pull up onto, and a 2.4 m one that is too high.
         for j in 5..9 {
             for i in 5..9 {
                 h[index((i, j))] = 1.6;
+                h[index((i + 40, j))] = 2.4;
             }
         }
         let nav = NavGrid::from_heights(h);
@@ -815,7 +986,15 @@ mod tests {
         assert!((top.last().unwrap().y - 2.).abs() < 0.01);
         let ground = Vec3::new(ORIGIN + 2., 0., ORIGIN + 2.);
         let block = Vec3::new(ORIGIN + 7., 1.6, ORIGIN + 7.);
-        assert!(nav.path(ground, block).is_none());
+        let up = nav.path(ground, block).expect("bots climb");
+        let edge = up.iter().position(|p| p.y == 1.6).unwrap();
+        // From open floor (not the cell beside the wall) to just past the
+        // edge, straight.
+        let step = up[edge] - up[edge - 1];
+        assert_eq!(Vec2::new(step.x, step.z).length(), 2.);
+        assert_eq!(up[edge - 1].y, 0.);
+        let too_high = Vec3::new(ORIGIN + 47., 2.4, ORIGIN + 7.);
+        assert!(nav.path(ground, too_high).is_none());
     }
     #[test]
     fn an_unbuilt_grid_answers_without_crashing() {

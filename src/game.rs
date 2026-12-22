@@ -35,6 +35,8 @@ pub enum Mode {
     /// Teams; a kill only scores once a teammate picks up the dropped tag,
     /// and the victim's team can deny it (see `objective`).
     KillConfirmed,
+    /// The practice range (see `practice`): not a match, so not in `ALL`.
+    Range,
 }
 impl Mode {
     pub const ALL: [Mode; 6] = [
@@ -53,6 +55,7 @@ impl Mode {
             Mode::KingOfTheHill => "KING OF THE HILL",
             Mode::GunGame => "GUN GAME",
             Mode::KillConfirmed => "KILL CONFIRMED",
+            Mode::Range => "PRACTICE",
         }
     }
     /// Short name used in the save file.
@@ -64,14 +67,15 @@ impl Mode {
             Mode::KingOfTheHill => "koth",
             Mode::GunGame => "gun",
             Mode::KillConfirmed => "kc",
+            Mode::Range => "range",
         }
     }
     pub fn from_key(key: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|m| m.key() == key)
     }
-    /// Blue against Red (everything except Free For All and Gun Game).
+    /// Blue against Red.
     pub fn teams(self) -> bool {
-        !matches!(self, Mode::FreeForAll | Mode::GunGame)
+        !matches!(self, Mode::FreeForAll | Mode::GunGame | Mode::Range)
     }
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -86,6 +90,8 @@ pub enum Map {
     /// A woodland clearing at golden hour: a rock outcrop, pines, boulders
     /// and fallen logs.
     Timberline,
+    /// The practice range: only used with `Mode::Range`, so not in `ALL`.
+    Range,
 }
 impl Map {
     pub const ALL: [Map; 4] = [Map::Sector05, Map::Skyreach, Map::Foundry, Map::Timberline];
@@ -95,6 +101,7 @@ impl Map {
             Map::Skyreach => "SKYREACH",
             Map::Foundry => "FOUNDRY",
             Map::Timberline => "TIMBERLINE",
+            Map::Range => "RANGE",
         }
     }
     /// Short name used in the save file.
@@ -104,6 +111,7 @@ impl Map {
             Map::Skyreach => "skyreach",
             Map::Foundry => "foundry",
             Map::Timberline => "timberline",
+            Map::Range => "range",
         }
     }
     pub fn from_key(key: &str) -> Option<Self> {
@@ -266,7 +274,7 @@ pub fn input(
     }
     // The match (clock, limits) keeps running while the player is dead.
     // Online, the server runs the clock and ends the match (see `net`).
-    if (locked || session.screen == Screen::Dead) && !net.active() {
+    if (locked || session.screen == Screen::Dead) && !net.active() && session.mode != Mode::Range {
         session.remaining = (session.remaining - time.delta_secs()).max(0.);
         if board.finished(&session) {
             session.screen = Screen::Results;

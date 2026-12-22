@@ -1,6 +1,6 @@
 //! Cover geometry and spawn scoring shared by the client and dedicated server.
 
-use crate::{MAP_FOUNDRY, MAP_SKYREACH, MAP_TIMBERLINE, V3};
+use crate::{MAP_FOUNDRY, MAP_RANGE, MAP_SKYREACH, MAP_TIMBERLINE, V3};
 use std::cmp::Ordering;
 
 #[derive(Clone, Copy)]
@@ -57,6 +57,32 @@ pub enum Paint {
     Teal,
     Hazard,
     Lamp,
+}
+/// The practice range: a firing line at z = 22 looking down -z, stripes at
+/// every target's distance, a wall to spray at on the left and ledges to
+/// climb on the right.
+pub fn range_blocks() -> Vec<(V3, V3, Paint)> {
+    use Paint::*;
+    let mut blocks = vec![
+        ([0., -0.5, 0.], [60., 1., 60.], Concrete),
+        ([0., 3.5, -30.], [60., 7., 1.], Wall),
+        ([0., 3.5, 30.], [60., 7., 1.], Wall),
+        ([-30., 3.5, 0.], [1., 7., 60.], Wall),
+        ([30., 3.5, 0.], [1., 7., 60.], Wall),
+        // The firing line.
+        ([0., 0.02, 22.], [40., 0.04, 0.3], Hazard),
+        // The wall to spray at, with a mark to aim for.
+        ([-15., 3., 10.], [9., 6., 0.6], Metal),
+        ([-15., 1.6, 10.31], [0.22, 0.22, 0.04], Lamp),
+        // Ledges of 1, 1.6 and 2.2 m.
+        ([24., 0.5, 10.], [4., 1., 4.], Teal),
+        ([24., 0.8, 4.], [4., 1.6, 4.], Rust),
+        ([24., 1.1, -2.], [4., 2.2, 4.], Metal),
+    ];
+    for distance in [8., 15., 20., 25., 35., 45.] {
+        blocks.push(([1.5, 0.02, 22. - distance], [25., 0.04, 0.12], Teal));
+    }
+    blocks
 }
 /// Foundry's collidable geometry: (centre, size, paint). Floor top is y = 0.
 /// The layout is point-symmetric (x, z) -> (-x, -z), so neither side has an
@@ -179,6 +205,12 @@ pub fn timberline_blocks() -> Vec<(V3, V3, Ground)> {
 /// Interior cover bounding boxes. The server has no physics world, so the
 /// spawn check uses the same Foundry blocks and interior cover dimensions.
 pub fn spawn_cover(map: u8) -> Vec<(V3, V3)> {
+    if map == MAP_RANGE {
+        return range_blocks()
+            .into_iter()
+            .map(|(p, size, _)| (p, size))
+            .collect();
+    }
     if map == MAP_TIMBERLINE {
         return timberline_blocks()
             .into_iter()

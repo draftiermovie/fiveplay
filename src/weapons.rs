@@ -216,6 +216,8 @@ pub struct Arsenal {
     pub reserve: [u32; WEAPONS.len()],
     /// What is fitted to each gun (Loadout).
     pub attachments: [Attachment; WEAPONS.len()],
+    /// Each gun's paint (see `skins`).
+    pub skins: [usize; WEAPONS.len()],
     pub cooldown: f32,
     pub reload: f32,
     /// Rounds of the current burst still to fire.
@@ -236,6 +238,7 @@ impl Default for Arsenal {
             ammo: WEAPONS.map(|w| w.magazine),
             reserve: RESERVE,
             attachments: default(),
+            skins: default(),
             cooldown: 0.,
             reload: 0.,
             burst: 0,
@@ -255,11 +258,12 @@ impl Arsenal {
         self.attachments[self.selected]
     }
     /// Full ammunition for a new life, keeping the weapon in hand and the
-    /// attachments.
+    /// attachments and skins.
     pub fn deploy(&mut self) {
         *self = Self {
             selected: self.selected,
             attachments: self.attachments,
+            skins: self.skins,
             ..default()
         };
         self.ammo = std::array::from_fn(|i| self.gun(i).magazine);
@@ -439,19 +443,15 @@ fn strike(
         if bot.index != id || bot.health <= 0. {
             continue;
         }
-        bot.health -= damage;
-        bot.hurt_time = 0.;
-        bot.attacker = Some(PLAYER);
-        if bot.health > 0. {
+        if !bot.hurt(damage, PLAYER) {
             return false;
         }
-        bot.respawn = 3.;
         board.record(session, career, PLAYER, bot.id(), head);
         board.set_last_weapon(weapon);
         session.notice = format!(
-            "{}  /  SENTINEL {:02}",
+            "{}  /  {}",
             if head { "HEADSHOT" } else { "ELIMINATED" },
-            id + 1
+            score::name(id + 1)
         );
         session.notice_time = 2.5;
         return true;
@@ -473,13 +473,14 @@ pub fn update(
     mut bots: Query<(&mut Bot, &Transform), Without<ArenaCamera>>,
     spatial: SpatialQuery,
     // Grouped: Bevy systems accept at most 16 parameters.
-    (palette, models, soldiers, pad, mut rumble, mut net): (
+    (palette, models, soldiers, pad, mut rumble, mut net, mut range): (
         Res<Palette>,
         Res<Models>,
         Res<crate::soldier::SoldierKit>,
         Res<crate::gamepad::Pad>,
         MessageWriter<bevy::input::gamepad::GamepadRumbleRequest>,
         ResMut<crate::net::Net>,
+        ResMut<crate::practice::Range>,
     ),
     mut meshes: ResMut<Assets<Mesh>>,
     (mut guns, mut knife): (
@@ -848,7 +849,12 @@ pub fn update(
             Mesh3d(meshes.add(Sphere::new(0.06))),
             MeshMaterial3d(palette.orange.clone()),
             Transform::from_translation(end),
-            Effect(0.12),
+            // On the practice range marks stay, to show the spray.
+            Effect(if session.mode == Mode::Range && victim.is_none() {
+                6.
+            } else {
+                0.12
+            }),
         ));
     }
     if hurt {
@@ -871,6 +877,9 @@ pub fn update(
         Transform::from_translation(origin + base * Vec3::NEG_Z),
         Effect(0.045),
     ));
+    if session.mode == Mode::Range {
+        range.shot(arsenal.spray, player.yaw, player.pitch, hurt, headshot);
+    }
     // The same kick for the same shot of a spray, every time.
     let (up, right) = recoil_step(index, arsenal.spray);
     arsenal.spray += 1;

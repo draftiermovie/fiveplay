@@ -290,3 +290,22 @@ GUN | WAPEN | WAFFE | ARME | ARMA | ARMA | ARMA | BROŃ | SİLAH | ОРУЖИЕ 
 SPACE | SPATIE | LEERTASTE | ESPACE | ESPACIO | SPAZIO | ESPAÇO | SPACJA | BOŞLUK | ПРОБЕЛ | ПРОБІЛ
 LEFT SHIFT | LINKER SHIFT | UMSCHALT LINKS | MAJ GAUCHE | MAYÚS IZQ. | SHIFT SINISTRO | SHIFT ESQUERDO | LEWY SHIFT | SOL SHIFT | ЛЕВЫЙ SHIFT | ЛІВИЙ SHIFT
 LEFT CTRL | LINKER CTRL | STRG LINKS | CTRL GAUCHE | CTRL IZQ. | CTRL SINISTRO | CTRL ESQUERDO | LEWY CTRL | SOL CTRL | ЛЕВЫЙ CTRL | ЛІВИЙ CTRL
+// Practice range and weapon skins
+PRACTICE RANGE | SCHIETBAAN | SCHIESSSTAND | STAND DE TIR | CAMPO DE TIRO | POLIGONO DI TIRO | CAMPO DE TREINO | STRZELNICA | ATIŞ POLİGONU | СТРЕЛЬБИЩЕ | СТРІЛЬБИЩЕ
+SHOTS {} | SCHOTEN {} | SCHÜSSE {} | TIRS {} | DISPAROS {} | COLPI {} | TIROS {} | STRZAŁY {} | ATIŞ {} | ВЫСТРЕЛЫ {} | ПОСТРІЛИ {}
+HITS {} | RAAK {} | TREFFER {} | TOUCHÉS {} | ACIERTOS {} | A SEGNO {} | ACERTOS {} | TRAFIENIA {} | İSABET {} | ПОПАДАНИЯ {} | ВЛУЧАННЯ {}
+HEADSHOTS {} | HEADSHOTS {} | KOPFTREFFER {} | TIRS À LA TÊTE {} | TIROS A LA CABEZA {} | COLPI ALLA TESTA {} | TIROS NA CABEÇA {} | STRZAŁY W GŁOWĘ {} | KAFADAN VURUŞ {} | В ГОЛОВУ {} | У ГОЛОВУ {}
+GREY: THE PATTERN | GRIJS: HET PATROON | GRAU: DAS MUSTER | GRIS : LE MOTIF | GRIS: EL PATRÓN | GRIGIO: LO SCHEMA | CINZA: O PADRÃO | SZARE: WZÓR | GRİ: DESEN | СЕРЫЕ: УЗОР | СІРІ: ВІЗЕРУНОК
+PURPLE: YOUR SHOTS | PAARS: JOUW SCHOTEN | LILA: DEINE SCHÜSSE | VIOLET : VOS TIRS | MORADO: TUS DISPAROS | VIOLA: I TUOI COLPI | ROXO: SEUS TIROS | FIOLETOWE: TWOJE STRZAŁY | MOR: ATIŞLARIN | ФИОЛЕТОВЫЕ: ВАШИ ВЫСТРЕЛЫ | ФІОЛЕТОВІ: ВАШІ ПОСТРІЛИ
+GOLD: HITS | GOUD: RAAK | GOLD: TREFFER | OR : TOUCHÉS | DORADO: ACIERTOS | ORO: A SEGNO | DOURADO: ACERTOS | ZŁOTE: TRAFIENIA | ALTIN: İSABETLER | ЗОЛОТЫЕ: ПОПАДАНИЯ | ЗОЛОТІ: ВЛУЧАННЯ
+Pull against it: keep your shots together. | Trek ertegen in: houd je schoten bij elkaar. | Zieh dagegen: Halte deine Schüsse zusammen. | Compensez : gardez vos tirs groupés. | Compénsalo: mantén juntos tus disparos. | Compensa: tieni vicini i colpi. | Compense: mantenha os tiros juntos. | Ściągaj w drugą stronę: trzymaj strzały razem. | Ters yöne çek: atışlarını bir arada tut. | Тяните в обратную сторону: держите выстрелы кучно. | Тягніть у протилежний бік: тримайте постріли купно.
+SKIN | SKIN | SKIN | SKIN | ASPECTO | SKIN | SKIN | SKÓRKA | KAPLAMA | СКИН | СКІН
+SKIN UNLOCKED | SKIN ONTGRENDELD | SKIN FREIGESCHALTET | SKIN DÉBLOQUÉ | ASPECTO DESBLOQUEADO | SKIN SBLOCCATA | SKIN DESBLOQUEADA | ODBLOKOWANO SKÓRKĘ | KAPLAMA AÇILDI | СКИН ОТКРЫТ | СКІН ВІДКРИТО
+{} KILLS | {} KILLS | {} KILLS | {} ÉLIM. | {} BAJAS | {} UCCISIONI | {} ABATES | {} ZABÓJSTW | {} LEŞ | УБИЙСТВ: {} | УБИВСТВ: {}
+FOREST | BOS | WALD | FORÊT | BOSQUE | FORESTA | FLORESTA | LAS | ORMAN | ЛЕС | ЛІС
+DESERT | WOESTIJN | WÜSTE | DÉSERT | DESIERTO | DESERTO | DESERTO | PUSTYNIA | ÇÖL | ПУСТЫНЯ | ПУСТЕЛЯ
+ARCTIC | POOL | ARKTIS | ARCTIQUE | ÁRTICO | ARTICO | ÁRTICO | ARKTYKA | KUTUP | АРКТИКА | АРКТИКА
+CRIMSON | KARMIJN | KARMIN | CRAMOISI | CARMESÍ | CREMISI | CARMESIM | KARMAZYN | KIZIL | БАГРОВЫЙ | БАГРЯНИЙ
+COBALT | KOBALT | KOBALT | COBALT | COBALTO | COBALTO | COBALTO | KOBALT | KOBALT | КОБАЛЬТ | КОБАЛЬТ
+NEON | NEON | NEON | NÉON | NEÓN | NEON | NEON | NEON | NEON | НЕОН | НЕОН
+GOLD | GOUD | GOLD | OR | ORO | ORO | OURO | ZŁOTO | ALTIN | ЗОЛОТО | ЗОЛОТО

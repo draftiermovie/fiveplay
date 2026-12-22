@@ -133,7 +133,10 @@ impl Scoreboard {
         }
         if killer == PLAYER {
             session.kills += 1;
-            career.kills += 1;
+            // Targets on the practice range are no kills.
+            if session.mode != Mode::Range {
+                career.kills += 1;
+            }
         }
         if victim == PLAYER {
             session.deaths += 1;

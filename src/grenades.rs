@@ -324,6 +324,7 @@ pub fn update(
             let dir = at - tr.translation;
             let range = dir.x.hypot(dir.z);
             if !alive
+                || session.mode == Mode::Range
                 || state.bot_frags[id] == 0
                 || state.bot_wait[id] > 0.
                 || !(7. ..22.).contains(&range)
@@ -678,14 +679,10 @@ fn frag_damage(
         if damage <= 0. {
             continue;
         }
-        let floor = if owner == id { 1. } else { 0. };
-        bot.health = (bot.health - damage).max(floor);
-        bot.hurt_time = 0.;
-        if owner != id {
-            bot.attacker = Some(owner);
-        }
-        if bot.health <= 0. {
-            bot.respawn = 3.;
+        if owner == id {
+            bot.health = (bot.health - damage).max(1.);
+            bot.hurt_time = 0.;
+        } else if bot.hurt(damage, owner) {
             board.record(session, career, owner, id, false);
             board.set_last_weapon(grenade::WEAPON_FRAG as usize);
         }

@@ -4,19 +4,27 @@
 //! leaves, the bots go too.
 //!
 //! They play like the offline bots, on the navigation grid in `nav`: target
-//! the nearest enemy they can see (preferring whoever shot them), keep their
-//! distance and strafe while shooting, otherwise run towards the objective or
-//! the nearest enemy. Their shots hit by chance (less at range and against
-//! moving targets) for a small amount of damage, and show as tracers.
+//! the nearest enemy they notice (preferring whoever shot them), keep their
+//! distance and strafe while shooting or go for the knife, otherwise run
+//! towards the objective, a medkit or an enemy, climbing what is in the way.
+//! Their shots hit by chance (less at range and against moving targets) for a
+//! small amount of damage, and show as tracers. How well each bot does all
+//! that is its `fiveplay_net::skill::Skill`, dealt out anew every match.
 use crate::{game::Game, nav, objective::feet};
-use fiveplay_net::{rules::*, *};
+use fiveplay_net::{
+    combat::*,
+    rules::*,
+    skill::{Blunder, CLIMB_TIME, Mistake, Skill, climb_at},
+    *,
+};
 
 /// Speeds and ranges of the offline bots (see the client's `ai`).
 const RUN: f32 = 3.4;
 const STRAFE: f32 = 2.8;
-const SIGHT: f32 = 45.;
 const SHOT_RANGE: f32 = 40.;
 const DAMAGE: f32 = 9.;
+/// How close a bot gets for the knife (m).
+const KNIFE_REACH: f32 = 2.;
 /// Seconds between target choices and between path searches.
 const THINK: f32 = 0.25;
 const REPATH: f32 = 1.;
@@ -38,6 +46,30 @@ pub struct Brain {
     range: f32,
     /// Seconds left blinded by a flashbang.
     blind: f32,
+    pub skill: Skill,
+    blunder: Blunder,
+    /// Seconds since it noticed its target (it reacts after a moment).
+    noticed: f32,
+    /// Where it wanders when it has no idea where anyone is, and seconds
+    /// until it thinks again about where to go.
+    roam: Option<[f32; 2]>,
+    roam_time: f32,
+    /// Going for the knife.
+    charge: bool,
+    /// Pulling itself up a ledge: from, to (feet) and for how long.
+    climb: Option<(V3, V3, f32)>,
+    /// Seconds of killstreak radar left: it knows where everyone is.
+    pub radar: f32,
+}
+/// What a bot did to someone this tick.
+struct Attack {
+    shooter: usize,
+    victim: usize,
+    from: V3,
+    to: V3,
+    hit: bool,
+    /// Knife damage; `None` for a shot.
+    knife: Option<f32>,
 }
 impl Brain {
     /// A flashbang: loses its target and sees nothing for `seconds`.
@@ -46,7 +78,11 @@ impl Brain {
         self.target = None;
         self.think = 0.;
     }
-    pub fn new(index: usize) -> Self {
+    /// A fresh start for a new life (the skill stays for the match).
+    pub fn revive(&mut self) {
+        *self = Self::new(self.index, self.skill.level);
+    }
+    pub fn new(index: usize, level: f32) -> Self {
         Self {
             index,
             path: Vec::new(),
@@ -59,6 +95,14 @@ impl Brain {
             strafe_time: 0.,
             range: 8. + (index as f32 * 3.7) % 10.,
             blind: 0.,
+            skill: Skill::new(level),
+            blunder: Blunder::default(),
+            noticed: 0.,
+            roam: None,
+            roam_time: 0.,
+            charge: false,
+            climb: None,
+            radar: 0.,
         }
     }
     pub fn name(&self) -> String {
@@ -74,12 +118,19 @@ struct Body {
     feet: V3,
     chest: V3,
     speed: f32,
+    yaw: f32,
 }
 
 /// Facing angle for a direction on the floor (the protocol's yaw: 0 looks
 /// down -z).
 fn yaw_towards(dx: f32, dz: f32) -> f32 {
     (-dx).atan2(-dz)
+}
+/// Turns `current` towards `target` by at most `max`, the short way round.
+fn turn(current: f32, target: f32, max: f32) -> f32 {
+    use std::f32::consts::{PI, TAU};
+    let diff = (target - current + PI).rem_euclid(TAU) - PI;
+    current + diff.clamp(-max, max)
 }
 
 impl Game {
@@ -127,6 +178,19 @@ impl Game {
         self.log.push(format!("{} left", name.unwrap_or_default()));
         Some(id)
     }
+    /// New skills for the match's bots (people's held places stay average).
+    pub(crate) fn deal_skills(&mut self) {
+        let seed = self.random() as u64 ^ u64::from(self.now.to_bits());
+        self.lineup = skill::lineup(seed);
+        let lineup = self.lineup;
+        for p in self.players.iter_mut().flatten() {
+            if p.held_since.is_none()
+                && let Some(brain) = &mut p.bot
+            {
+                brain.skill = Skill::new(lineup[brain.index % lineup.len()]);
+            }
+        }
+    }
     /// Adds or removes bots so the match has `cfg.bots` combatants while
     /// anyone is playing, and none when nobody is.
     pub(crate) fn manage_bots(&mut self) {
@@ -147,8 +211,11 @@ impl Game {
                 .flatten()
                 .filter_map(|p| p.bot.as_ref().map(|b| b.index))
                 .collect();
+            if used.is_empty() {
+                self.deal_skills();
+            }
             let index = (0..).find(|i| !used.contains(i)).unwrap_or(0);
-            let brain = Brain::new(index);
+            let brain = Brain::new(index, self.lineup[index % self.lineup.len()]);
             let name = brain.name();
             let team = self.smallest_team();
             self.add_player(id, None, name.clone(), team, Some(brain));
@@ -195,10 +262,11 @@ impl Game {
                     feet,
                     chest: [feet[0], feet[1] + 1.2, feet[2]],
                     speed: p.vel[0].hypot(p.vel[2]),
+                    yaw: p.yaw,
                 })
             })
             .collect();
-        let mut shots: Vec<(usize, usize, V3, V3, bool)> = Vec::new();
+        let mut shots: Vec<Attack> = Vec::new();
         for &id in &bots {
             if !playing {
                 if let Some(p) = self.players[id].as_mut() {
@@ -214,7 +282,8 @@ impl Game {
         // Now and then a bot in a firefight lobs a frag instead.
         let throws: Vec<(usize, V3, V3)> = shots
             .iter()
-            .map(|&(shooter, _, from, to, _)| (shooter, from, to))
+            .filter(|a| a.knife.is_none())
+            .map(|a| (a.shooter, a.from, a.to))
             .collect();
         for (shooter, from, to) in throws {
             let (dx, dz) = (to[0] - from[0], to[2] - from[2]);
@@ -229,7 +298,21 @@ impl Game {
             self.throw(shooter, grenade::KIND_FRAG, yaw, pitch);
         }
         // Tracers for everyone, then damage.
-        for (shooter, victim, from, to, hit) in shots {
+        for attack in shots {
+            let Attack {
+                shooter,
+                victim,
+                from,
+                to,
+                hit,
+                knife,
+            } = attack;
+            if let Some(damage) = knife {
+                self.kill_weapon = WEAPON_MELEE;
+                self.damage(victim, shooter, damage, false);
+                self.kill_weapon = NONE;
+                continue;
+            }
             self.broadcast(
                 ServerMsg::Shot {
                     shooter: shooter as u8,
@@ -245,43 +328,78 @@ impl Game {
         }
     }
 
-    /// One bot's tick. Returns a shot (shooter, victim, from, to, hit).
-    fn bot_tick(
-        &mut self,
-        id: usize,
-        bodies: &[Body],
-        dt: f32,
-        nav: &nav::Nav,
-    ) -> Option<(usize, usize, V3, V3, bool)> {
+    /// One bot's tick. Returns what it did to someone, if anything.
+    fn bot_tick(&mut self, id: usize, bodies: &[Body], dt: f32, nav: &nav::Nav) -> Option<Attack> {
         let (map, mode) = self.current();
         let me = *bodies.iter().find(|b| b.id == id)?;
         let eye = [me.feet[0], me.feet[1] + 1.5, me.feet[2]];
         let enemies = |b: &&Body| b.id != id && (!team_mode(mode) || b.team != me.team);
         // Smoke hides players from bots as it does from people.
         let clouds = self.smoke_centres();
-        let blind = self.players[id]
-            .as_mut()
-            .and_then(|p| p.bot.as_mut())
-            .is_some_and(|b| {
-                b.blind = (b.blind - dt).max(0.);
-                b.blind > 0.
-            });
+        let mut dice = || self.random() as f32 / (1u64 << 31) as f32;
+        let (a, b, c, d) = (dice(), dice(), dice(), dice());
+        let hurt_time = self.players[id].as_ref().map_or(99., |p| p.hurt_time);
+        let p = self.players[id].as_mut()?;
+        let ahead = (-p.yaw.sin(), -p.yaw.cos());
+        let shot_by = if hurt_time < 1.5 { p.attacker } else { NONE };
+        let brain = p.bot.as_mut()?;
+        // Halfway up a ledge: finish that first.
+        if let Some((from, to, age)) = brain.climb {
+            let k = (age + dt) / CLIMB_TIME;
+            brain.climb = (k < 1.).then_some((from, to, age + dt));
+            let at = climb_at(from, to, 0., k);
+            p.pos = [at[0], at[1] + 0.87, at[2]];
+            p.vel = [0.; 3];
+            p.yaw = turn(
+                p.yaw,
+                yaw_towards(to[0] - from[0], to[2] - from[2]),
+                9. * dt,
+            );
+            return None;
+        }
+        brain.radar = (brain.radar - dt).max(0.);
+        brain.noticed += dt;
+        brain.blind = (brain.blind - dt).max(0.);
+        if hurt_time < 0.1 {
+            brain.blunder.wake();
+        }
+        let skill = brain.skill;
+        brain.blunder.tick(&skill, dt, a, b, c);
+        let dreaming = brain.blunder.is(Mistake::Daydream);
+        let frozen = brain.blunder.is(Mistake::Freeze);
+        let panic = brain.blunder.is(Mistake::Panic);
+        let blind = brain.blind > 0. || dreaming;
+        let (radar, before) = (brain.radar > 0., brain.target);
         let visible = |b: &Body| {
             if blind {
                 return false;
             }
-            let d = ((b.chest[0] - eye[0]).powi(2) + (b.chest[2] - eye[2]).powi(2)).sqrt();
-            d < SIGHT && !nav.blocked(eye, b.chest) && !grenade::smoke_blocks(eye, b.chest, &clouds)
+            let (dx, dz) = (b.chest[0] - eye[0], b.chest[2] - eye[2]);
+            let d = dx.hypot(dz);
+            let facing = (dx * ahead.0 + dz * ahead.1) / d.max(0.01);
+            let aware =
+                radar || before == Some(b.id) || b.id as u8 == shot_by || skill.notices(d, facing);
+            aware && !nav.blocked(eye, b.chest) && !grenade::smoke_blocks(eye, b.chest, &clouds)
         };
         let goal = self.bot_goal(id, me, bodies);
         let attacker = self.players[id].as_ref().map_or(NONE, |p| p.attacker);
         let health = self.players[id].as_ref().map_or(0., |p| p.health);
+        // The nearest medkit that is there, not too far away.
+        let medkit = (0..SUPPLY_COUNT)
+            .filter(|&i| supply_kind(i) == SUPPLY_HEALTH && self.supplies[i] <= 0.)
+            .map(|i| supply_spot(map, i))
+            .map(|p| ((p[0] - me.feet[0]).hypot(p[1] - me.feet[2]), p))
+            .filter(|m| m.0 < 20.)
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|m| m.1);
         let mut rand = || self.random() as f32 / (1u64 << 31) as f32;
         let r1 = rand();
         let r2 = rand();
         let r3 = rand();
         let r4 = rand();
-        let brain = self.players[id].as_mut()?.bot.as_mut()?;
+        let p = self.players[id].as_mut()?;
+        let (yaw, knife_ready) = (p.yaw, p.melee_cooldown <= 0.);
+        let brain = p.bot.as_mut()?;
 
         // Who to fight: whoever shot us if visible, else the nearest
         // visible enemy.
@@ -299,14 +417,50 @@ impl Game {
                 .find(|b| b.id as u8 == attacker)
                 .or_else(|| seen.iter().min_by(|a, b| dist(a).total_cmp(&dist(b))))
                 .map(|b| b.id);
+            if let Some(t) = brain
+                .target
+                .filter(|t| before != Some(*t))
+                .and_then(|t| bodies.iter().find(|b| b.id == t))
+            {
+                // Someone new: it takes a moment to react, and a fight that
+                // starts this close may be one for the knife.
+                brain.noticed = 0.;
+                brain.charge = dist(t) < 7. && d < skill.knife;
+            }
+            if blind {
+                brain.target = None;
+            }
         }
         let target = brain
             .target
             .and_then(|t| bodies.iter().find(|b| b.id == t))
             .copied();
-        // Where to go when not fighting: the objective, else the nearest
-        // enemy.
-        let hunt = goal.or_else(|| {
+        // Where to go when not fighting: the objective, a medkit when hurt,
+        // else the nearest enemy. The worse the bot, the more often it has
+        // no idea where that is and wanders somewhere instead.
+        brain.roam_time -= dt;
+        let there = |p: [f32; 2]| (p[0] - me.feet[0]).hypot(p[1] - me.feet[2]) < 2.5;
+        if brain.roam_time <= 0. || brain.roam.is_some_and(there) {
+            brain.roam_time = 4. + r1 * 5.;
+            brain.roam = (r2 > skill.sense).then(|| {
+                let spot = spawn_point((r3 * 5.99) as usize);
+                [spot[0], spot[2]]
+            });
+        }
+        if target.is_some() || radar {
+            brain.roam = None;
+        }
+        let heal = medkit.filter(|_| health < skill.careful).map(|pos| Goal {
+            pos,
+            rush: true,
+            radius: 0.4,
+        });
+        let wander = brain.roam.map(|pos| Goal {
+            pos,
+            rush: false,
+            radius: 2.,
+        });
+        let hunt = goal.or(heal).or(wander).or_else(|| {
             bodies
                 .iter()
                 .filter(enemies)
@@ -331,9 +485,10 @@ impl Game {
                 let (dx, dz) = (t.feet[0] - me.feet[0], t.feet[2] - me.feet[2]);
                 let d = dx.hypot(dz).max(0.01);
                 let (nx, nz) = (dx / d, dz / d);
-                let radial = if d > brain.range + 2. {
+                let close = if brain.charge { 1.3 } else { brain.range };
+                let radial = if d > close + if brain.charge { 0. } else { 2. } {
                     1.
-                } else if d < brain.range - 2. {
+                } else if d < close - 2. {
                     -1.
                 } else {
                     0.
@@ -346,9 +501,16 @@ impl Game {
                     }
                 }
                 let (lx, lz) = (-nz * brain.strafe, nx * brain.strafe);
-                let (mx, mz) = (nx * radial + lx * 0.9, nz * radial + lz * 0.9);
-                let m = mx.hypot(mz).max(0.01);
-                want = [mx / m * STRAFE, mz / m * STRAFE];
+                let side = 0.9 * skill.dodge * if brain.charge { 0.2 } else { 1. };
+                let (mx, mz) = (nx * radial + lx * side, nz * radial + lz * side);
+                let speed = if brain.charge {
+                    RUN * 1.35
+                } else if radial == 0. {
+                    STRAFE * skill.dodge
+                } else {
+                    STRAFE
+                } / mx.hypot(mz).max(0.01);
+                want = [mx * speed, mz * speed];
             }
             _ => {
                 if let Some(g) = hunt.filter(|g| flat_to(g.pos) > g.radius) {
@@ -383,6 +545,9 @@ impl Game {
                 }
             }
         }
+        if frozen {
+            want = [0.; 2];
+        }
         // Keep a little space from other combatants.
         for o in bodies.iter().filter(|o| o.id != id) {
             let (ax, az) = (me.feet[0] - o.feet[0], me.feet[2] - o.feet[2]);
@@ -396,9 +561,20 @@ impl Game {
         // Move where the floor allows (climb up to a step, drop any height).
         let floor_here = nav.height_at(me.feet[0], me.feet[2]).unwrap_or(me.feet[1]);
         let next = [me.feet[0] + want[0] * dt, me.feet[2] + want[1] * dt];
+        // A ledge on the way: pull up onto it.
+        if let Some(&p) = brain.path.first().filter(|_| target.is_none() || rushing)
+            && let Some(h) = nav.height_at(p[0], p[1])
+            && h - me.feet[1] > nav::STEP
+            && flat_to(p) < 1.5
+            && !frozen
+        {
+            brain.climb = Some((me.feet, [p[0], h, p[1]], 0.));
+            brain.path.remove(0);
+            return None;
+        }
         let mut pos = [me.feet[0], me.feet[2]];
         match nav.height_at(next[0], next[1]) {
-            Some(h) if h - floor_here <= 1.05 => pos = next,
+            Some(h) if h - floor_here <= nav::STEP => pos = next,
             _ => {
                 brain.strafe = -brain.strafe;
                 brain.repath = 0.;
@@ -417,7 +593,12 @@ impl Game {
             None if moved[0].hypot(moved[1]) > 1e-4 => Some((moved[0], moved[1])),
             None => None,
         };
-        // Shoot: needs sight, range and the cooldown.
+        let yaw = match facing.filter(|(x, z)| x.hypot(*z) > 0.01) {
+            Some((dx, dz)) => turn(yaw, yaw_towards(dx, dz), skill.turn * dt),
+            None => yaw,
+        };
+        // Shoot: needs sight, range, roughly facing the target, a moment to
+        // react and the cooldown.
         let mut shot = None;
         let mut pitch = 0.;
         if let Some(t) = target {
@@ -428,11 +609,31 @@ impl Game {
             ];
             let distance = (to[0] * to[0] + to[1] * to[1] + to[2] * to[2]).sqrt();
             pitch = to[1].atan2(to[0].hypot(to[2]));
-            if cooldown_done && distance <= SHOT_RANGE {
-                brain.cooldown = 0.55 + r3 * 0.35;
+            let off = turn(0., yaw_towards(to[0], to[2]) - yaw, 9.).abs();
+            let aimed = off < 0.35;
+            let near = to[0].hypot(to[2]) < KNIFE_REACH && (t.feet[1] - me.feet[1]).abs() < 1.2;
+            if near && (brain.charge || skill.level > 0.5) {
+                // The knife, for anyone this close.
+                if aimed && knife_ready && brain.noticed > skill.reaction * 0.5 {
+                    brain.cooldown = brain.cooldown.max(0.4);
+                    shot = Some(Attack {
+                        shooter: id,
+                        victim: t.id,
+                        from: eye,
+                        to: t.chest,
+                        hit: true,
+                        knife: Some(melee_damage(yaw, t.yaw)),
+                    });
+                }
+            } else if cooldown_done
+                && aimed
+                && distance <= SHOT_RANGE
+                && (brain.noticed > skill.reaction || panic)
+            {
+                brain.cooldown = skill.interval * (1. + r3 * 0.5) * if panic { 0.5 } else { 1. };
                 let own_speed = want[0].hypot(want[1]);
                 let chance =
-                    (0.8 - distance * 0.012 - t.speed * 0.045 - own_speed * 0.02).clamp(0.12, 0.85);
+                    skill.hit_chance(distance, t.speed, own_speed) * if panic { 0.3 } else { 1. };
                 let hit = r4 < chance;
                 let end = if hit {
                     t.chest
@@ -443,14 +644,22 @@ impl Game {
                         t.chest[2] + r3 - 0.5,
                     ]
                 };
-                shot = Some((id, t.id, eye, end, hit));
+                shot = Some(Attack {
+                    shooter: id,
+                    victim: t.id,
+                    from: eye,
+                    to: end,
+                    hit,
+                    knife: None,
+                });
             }
         }
         let p = self.players[id].as_mut()?;
         p.pos = [pos[0], floor + 0.87, pos[1]];
         p.vel = [moved[0] / dt.max(1e-4), 0., moved[1] / dt.max(1e-4)];
-        if let Some((dx, dz)) = facing.filter(|(x, z)| x.hypot(*z) > 0.01) {
-            p.yaw = yaw_towards(dx, dz);
+        p.yaw = yaw;
+        if shot.as_ref().is_some_and(|s| s.knife.is_some()) {
+            p.melee_cooldown = MELEE_COOLDOWN + (1. - skill.level) * 0.9;
         }
         p.pitch = pitch;
         p.weapon = if mode == MODE_GUN {

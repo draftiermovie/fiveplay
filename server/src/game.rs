@@ -168,7 +168,9 @@ pub struct Game {
     pub smokes: Vec<(V3, f32)>,
     cover: Option<(u8, Vec<(V3, V3)>)>,
     /// The weapon of the damage being applied, for the kill message.
-    kill_weapon: u8,
+    pub(crate) kill_weapon: u8,
+    /// How good each bot is this match (see `skill::lineup`).
+    pub(crate) lineup: [f32; skill::BOTS],
 }
 
 fn distance(a: V3, b: V3) -> f32 {
@@ -203,6 +205,7 @@ impl Game {
             smokes: Vec::new(),
             cover: None,
             kill_weapon: NONE,
+            lineup: [0.5; skill::BOTS],
             seed: 0x9e37_79b9_7f4a_7c15,
             outbox: Vec::new(),
             log: Vec::new(),
@@ -603,6 +606,9 @@ impl Game {
         p.melee_cooldown = 0.;
         p.streak = 0;
         p.armour = 0.;
+        if let Some(brain) = &mut p.bot {
+            brain.revive();
+        }
         p.life = p.life.wrapping_add(1);
         p.attacker = NONE;
         p.hurt_time = 99.;
@@ -770,12 +776,12 @@ impl Game {
     }
 
     /// Counts a kill towards the killer's streak and gives any reward it
-    /// earns (people only; bots don't collect them).
+    /// earns, people and bots alike.
     fn streak(&mut self, id: usize) {
         let Some(p) = self.players[id].as_mut() else {
             return;
         };
-        if !p.alive || p.bot.is_some() {
+        if !p.alive {
             return;
         }
         p.streak += 1;
@@ -788,7 +794,11 @@ impl Game {
                 p.grenades = grenade::CARRY;
             }
             STREAK_ARMOUR => p.armour = ARMOUR_TIME,
-            _ => {}
+            _ => {
+                if let Some(brain) = &mut p.bot {
+                    brain.radar = RADAR_TIME;
+                }
+            }
         }
         self.broadcast(
             ServerMsg::Streak {
@@ -987,6 +997,7 @@ impl Game {
         self.remaining = self.cfg.match_seconds;
         self.team_score = [0; 2];
         self.objective = Default::default();
+        self.deal_skills();
         // People alternate between the teams, then bots even them out.
         let mut n = 0;
         for p in self.players.iter_mut().flatten() {
@@ -1035,7 +1046,7 @@ impl Game {
                 // Hold their place: a bot plays it until they rejoin.
                 p.addr = None;
                 p.held_since = Some(now);
-                p.bot = Some(crate::bots::Brain::new(100 + id));
+                p.bot = Some(crate::bots::Brain::new(100 + id, 0.5));
                 let name = p.name.clone();
                 self.log.push(format!(
                     "{name} lost connection; holding their place for {REJOIN_WINDOW:.0} s"
@@ -1584,6 +1595,78 @@ mod tests {
         );
     }
 
+    /// Plays `seconds` of bots against each other (the one person stays
+    /// dead) and returns what was sent and each bot's (level, kills).
+    fn watch_bots(map: u8, seconds: f32) -> (Vec<ServerMsg>, Vec<(f32, u16)>, usize) {
+        let mut g = Game::new(Config {
+            rotation: vec![(map, MODE_FFA)],
+            match_seconds: 9999.,
+            bots: 6,
+            ..Default::default()
+        });
+        g.seed ^= u64::from(map) << 7;
+        let me = hello(&mut g, 1, "ACE");
+        let mut msgs = Vec::new();
+        let mut climbs = 0;
+        for _ in 0..(seconds * TICK_RATE) as usize {
+            let watcher = g.players[me].as_mut().unwrap();
+            watcher.last_seen = g.now;
+            watcher.alive = false;
+            let before: Vec<f32> = (0..MAX_PLAYERS)
+                .map(|i| g.players[i].as_ref().map_or(0., |p| p.pos[1]))
+                .collect();
+            g.step(1. / TICK_RATE);
+            for i in 0..MAX_PLAYERS {
+                let p = g.players[i].as_ref();
+                climbs += p
+                    .is_some_and(|p| p.alive && p.pos[1] > 1.2 + 0.87 && before[i] <= 1.2 + 0.87)
+                    as usize;
+            }
+            msgs.extend(g.outbox.drain(..).map(|m| m.1));
+            if g.phase != PHASE_PLAYING {
+                break;
+            }
+        }
+        let levels = g
+            .players
+            .iter()
+            .flatten()
+            .filter_map(|p| Some((p.bot.as_ref()?.skill.level, p.kills)))
+            .collect();
+        (msgs, levels, climbs)
+    }
+    #[test]
+    fn bots_differ_use_the_knife_climb_and_earn_streaks() {
+        let (mut knifed, mut streaks, mut climbed) = (0, 0, 0);
+        let (mut sharp, mut dull) = (0, 0);
+        for map in MAPS {
+            let (msgs, mut bots, climbs) = watch_bots(map, 240.);
+            let kills = msgs
+                .iter()
+                .filter(|m| matches!(m, ServerMsg::Kill { .. }))
+                .count();
+            let knives = msgs
+                .iter()
+                .filter(|m| matches!(m, ServerMsg::Kill { weapon, .. } if *weapon == WEAPON_MELEE))
+                .count();
+            let rewards = msgs
+                .iter()
+                .filter(|m| matches!(m, ServerMsg::Streak { .. }))
+                .count();
+            bots.sort_by(|a, b| a.0.total_cmp(&b.0));
+            println!(
+                "map {map}: {kills} kills, {knives} knife, {rewards} streaks, {climbs} climbs, {bots:?}"
+            );
+            assert!(kills > 15, "map {map}: only {kills} kills");
+            knifed += knives;
+            streaks += rewards;
+            climbed += climbs;
+            dull += bots[0].1;
+            sharp += bots[bots.len() - 1].1;
+        }
+        assert!(knifed > 3 && streaks > 2 && climbed > 3);
+        assert!(sharp > 2 * dull, "best {sharp}, worst {dull}");
+    }
     #[test]
     fn capture_the_flag() {
         let mut g = game(MODE_CTF);

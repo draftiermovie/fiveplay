@@ -6,7 +6,7 @@ use crate::{
 };
 use avian3d::prelude::*;
 use bevy::prelude::*;
-use fiveplay_net::arena::{Paint, foundry_blocks as shared_foundry_blocks};
+use fiveplay_net::arena::{Paint, foundry_blocks as shared_foundry_blocks, range_blocks};
 /// Build steps on the loading screen: arena, bots, settle.
 pub const STAGES: usize = 3;
 #[derive(Resource, Default)]
@@ -584,15 +584,20 @@ fn skyreach_rim(commands: &mut Commands, models: &Models) {
     }
 }
 
+#[cfg(test)]
 fn foundry_blocks() -> impl Iterator<Item = (Vec3, Vec3, Paint)> {
     shared_foundry_blocks()
         .into_iter()
         .map(|(centre, size, paint)| (Vec3::from(centre), Vec3::from(size), paint))
 }
-/// Dusk-lit container yard: a furnace deck in the middle, raised gantries at
-/// both ends, containers and pillars for cover.
-fn foundry(commands: &mut Commands, meshes: &mut Assets<Mesh>, palette: &Palette) {
-    for (pos, size, paint) in foundry_blocks() {
+/// Boxes from a shared layout, each in its paint.
+fn painted(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    palette: &Palette,
+    blocks: impl IntoIterator<Item = ([f32; 3], [f32; 3], Paint)>,
+) {
+    for (pos, size, paint) in blocks {
         let material = match paint {
             Paint::Concrete => palette.concrete.clone(),
             Paint::Wall => palette.wall.clone(),
@@ -602,8 +607,13 @@ fn foundry(commands: &mut Commands, meshes: &mut Assets<Mesh>, palette: &Palette
             Paint::Hazard => palette.hazard.clone(),
             Paint::Lamp => palette.lamp.clone(),
         };
-        solid(commands, meshes, material, pos, size);
+        solid(commands, meshes, material, pos.into(), size.into());
     }
+}
+/// Dusk-lit container yard: a furnace deck in the middle, raised gantries at
+/// both ends, containers and pillars for cover.
+fn foundry(commands: &mut Commands, meshes: &mut Assets<Mesh>, palette: &Palette) {
+    painted(commands, meshes, palette, shared_foundry_blocks());
     // Smokestacks outside the walls, seen from the yard and the menu camera.
     let stack = meshes.add(Cylinder::new(2.2, 26.));
     let rim = meshes.add(Cylinder::new(2.5, 0.6));
@@ -830,6 +840,18 @@ pub fn switch_map(
                 ..default()
             });
         }
+        Map::Range => {
+            painted(&mut commands, &mut meshes, &palette, range_blocks());
+            // Plain daylight, so targets and marks are easy to see.
+            clear.0 = Color::srgb(0.42, 0.55, 0.7);
+            sun.illuminance = 8000.;
+            sun.color = Color::srgb(1., 0.97, 0.92);
+            commands.insert_resource(GlobalAmbientLight {
+                color: Color::srgb(0.8, 0.88, 1.),
+                brightness: 420.,
+                ..default()
+            });
+        }
         Map::Timberline => {
             timberline(&mut commands, &mut meshes, &palette, &models);
             // Golden hour: a low warm sun, a peach sky and soft blue fill.
@@ -941,6 +963,7 @@ pub fn player_spawn(map: Map, mode: Mode) -> Vec3 {
         Map::Skyreach => Vec3::new(0., 1., 24.),
         Map::Foundry => Vec3::new(0., 1., 16.),
         Map::Timberline => Vec3::new(0., 1., 16.),
+        Map::Range => Vec3::new(0., 1., 23.),
     }
 }
 /// Rank spawn points by enemy sightlines, then distance to the nearest enemy.

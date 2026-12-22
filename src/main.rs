@@ -23,8 +23,10 @@ mod net;
 mod objective;
 mod platform;
 mod player;
+mod practice;
 mod save;
 mod score;
+mod skins;
 mod soldier;
 mod spectate;
 mod streaks;
@@ -74,6 +76,7 @@ fn main() {
     let mut arsenal = weapons::Arsenal {
         selected: saved.weapon,
         attachments: saved.attachments,
+        skins: saved.skins,
         ..Default::default()
     };
     arsenal.deploy();
@@ -139,6 +142,7 @@ fn main() {
     .init_resource::<grenades::Grenades>()
     .init_resource::<streaks::Streaks>()
     .init_resource::<touch::Touch>()
+    .init_resource::<practice::Range>()
     .insert_resource(saved.career)
     .init_resource::<ui::Actions>()
     .add_observer(ui::activate)
@@ -174,6 +178,7 @@ fn main() {
             gamepad::setup,
             vote::setup,
             grenades::setup,
+            practice::setup,
         )
             .chain(),
     )
@@ -198,7 +203,7 @@ fn main() {
                 player::movement,
                 (weapons::update, grenades::update),
                 ai::bots,
-                (net::update, streaks::update),
+                (net::update, streaks::update, practice::update),
                 objective::update,
                 supply::update,
                 spectate::camera,
@@ -208,10 +213,10 @@ fn main() {
                 combat::effects,
                 soldier::animate,
                 soldier::paint,
-                weapons::skins,
+                (weapons::skins, skins::paint, skins::announce),
                 nameplates::spawn,
                 nameplates::update,
-                (ui::refresh, ui::hud_widgets),
+                (ui::refresh, ui::hud_widgets, practice::panel),
                 ui::fps,
                 gamepad::toast,
                 vote::fade,
@@ -394,6 +399,7 @@ fn smoke_test(
                 "profile" => Some(ui::Action::Profile),
                 "controls" => Some(ui::Action::Controls),
                 "servers" => Some(ui::Action::Browser),
+                "range" => Some(ui::Action::Practice),
                 _ => None,
             })
             .map(|action| (action, "screen-preview.png"))

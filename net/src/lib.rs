@@ -48,6 +48,8 @@ pub const MAP_SECTOR05: u8 = 0;
 pub const MAP_SKYREACH: u8 = 1;
 pub const MAP_FOUNDRY: u8 = 2;
 pub const MAP_TIMBERLINE: u8 = 3;
+/// The offline practice range; servers never run it.
+pub const MAP_RANGE: u8 = 4;
 /// Every map, in menu order.
 pub const MAPS: [u8; 4] = [MAP_SECTOR05, MAP_SKYREACH, MAP_FOUNDRY, MAP_TIMBERLINE];
 
@@ -239,6 +241,7 @@ pub const VOTE_REVEAL: f32 = 3.;
 pub const ONLINE_MODES: [u8; 6] = [MODE_FFA, MODE_TDM, MODE_GUN, MODE_CTF, MODE_KOTH, MODE_KC];
 
 /// Objective rules shared by the server and the offline game.
+pub mod skill;
 pub mod rules {
     /// Team 0 spawns on the west side (even spawn points), team 1 on the
     /// east; each team's flag base is on its own side.

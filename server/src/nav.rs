@@ -2,15 +2,19 @@
 //! server share (`fiveplay_net::arena::spawn_cover`); the server has no
 //! physics world. A 1 m grid over the arena stores the floor height of each
 //! cell. Cells under a low roof or too close to a wall are blocked; bots
-//! climb steps up to 1.05 m and drop down any height, like the offline bots.
-use fiveplay_net::{V3, arena};
+//! take steps up to 1.05 m, pull themselves up ledges up to `CLIMB_MAX` and
+//! drop down any height, like the offline bots.
+use fiveplay_net::{
+    V3, arena,
+    skill::{CLIMB_MAX, CLIMB_TOP},
+};
 use std::{cmp::Reverse, collections::BinaryHeap};
 
 /// Cells per side, and the world position of cell 0's centre.
 pub const CELLS: usize = 60;
 const ORIGIN: f32 = -29.5;
-/// Highest step a bot climbs.
-const STEP: f32 = 1.05;
+/// Highest step a bot just takes.
+pub const STEP: f32 = 1.05;
 /// Head room a bot needs.
 const HEADROOM: f32 = 1.9;
 /// How far a bot keeps its centre from a wall.
@@ -104,6 +108,13 @@ impl Nav {
             _ => false,
         }
     }
+    /// Can a bot at `a` pull itself up onto its (straight) neighbour `b`?
+    fn climbable(&self, a: Cell, b: Cell) -> bool {
+        match (self.height(a), self.height(b)) {
+            (Some(ha), Some(hb)) => hb - ha > STEP && hb - ha <= CLIMB_MAX && hb <= CLIMB_TOP,
+            _ => false,
+        }
+    }
     /// A* over the grid (8 directions, no corner cutting). Returns the cells
     /// after `from`, ending at `to`.
     pub fn path(&self, from: Cell, to: Cell) -> Option<Vec<Cell>> {
@@ -148,7 +159,9 @@ impl Nav {
                     continue;
                 }
                 let next = (i as usize, j as usize);
-                if !self.passable(cell, next) {
+                // Pulling up takes a while: only worth it for a shortcut.
+                let climb = (di == 0 || dj == 0) && self.climbable(cell, next);
+                if !climb && !self.passable(cell, next) {
                     continue;
                 }
                 // Diagonals need both side cells open.
@@ -163,7 +176,7 @@ impl Nav {
                     std::f32::consts::SQRT_2
                 } else {
                     1.
-                };
+                } + if climb { 4. } else { 0. };
                 let total = here + step;
                 if total < cost[index(next)] {
                     cost[index(next)] = total;
@@ -265,6 +278,15 @@ mod tests {
             .path(sky.nearest(0., 20.).unwrap(), sky.nearest(0., 0.).unwrap())
             .unwrap();
         assert_eq!(*path.last().unwrap(), sky.nearest(0., 0.).unwrap());
+        // The 1.6 m crates near its spawns are climbed onto; a 3.6 m
+        // block stays out of reach.
+        assert_eq!(sky.height_at(8., 20.), Some(1.6));
+        let up = sky.path(sky.nearest(0., 25.).unwrap(), cell_of(8., 20.).unwrap());
+        assert!(up.is_some());
+        assert!(
+            nav.path(nav.nearest(0., 20.).unwrap(), cell_of(13., 6.).unwrap())
+                .is_none()
+        );
         // Cover blocks sight; open floor does not.
         assert!(nav.blocked([-20., 1.5, 6.], [-5., 1.5, 6.]));
         assert!(!nav.blocked([-20., 1.5, 22.], [20., 1.5, 22.]));

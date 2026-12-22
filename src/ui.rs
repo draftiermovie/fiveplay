@@ -78,6 +78,10 @@ pub enum Action {
     Weapon(usize),
     /// Fit an attachment to the selected weapon.
     Attach(Attachment),
+    /// Paint the selected weapon with a skin (see `skins`).
+    Skin(usize),
+    /// Go to the practice range.
+    Practice,
     /// Connect to the server address shown on the main menu.
     Online,
     /// Start or finish typing the server address.
@@ -631,6 +635,7 @@ fn mode_goal(mode: Mode) -> String {
         Mode::KingOfTheHill => format!("first to {} s on the hill", crate::objective::KOTH_LIMIT),
         Mode::GunGame => "a kill with every weapon".into(),
         Mode::KillConfirmed => format!("first to {} tags", crate::objective::KC_LIMIT),
+        Mode::Range => String::new(),
     }
 }
 fn map_image(ui: &UiAssets, map: Map) -> Handle<Image> {
@@ -639,6 +644,8 @@ fn map_image(ui: &UiAssets, map: Map) -> Handle<Image> {
         Map::Skyreach => ui.map_skyreach.clone(),
         Map::Foundry => ui.map_foundry.clone(),
         Map::Timberline => ui.map_timberline.clone(),
+        // Never shown: the range is not on the map strip.
+        Map::Range => ui.map_sector05.clone(),
     }
 }
 /// A text field look-alike: clicking it starts typing (Kit1: TextField).
@@ -797,6 +804,14 @@ fn main_menu(
                     });
                     text(b, "->", 30., Color::WHITE);
                 });
+                flat_button(
+                    sp,
+                    "PRACTICE RANGE",
+                    Action::Practice,
+                    Kind::Secondary,
+                    46.,
+                    14.,
+                );
                 sp.spawn(Node {
                     flex_direction: FlexDirection::Row,
                     column_gap: px(10),
@@ -1362,6 +1377,7 @@ fn menu_screen(
                         12.,
                         theme::TEXT_MUTED,
                     );
+                    skin_picker(card, arsenal, career);
                 });
             });
         }
@@ -2142,11 +2158,12 @@ fn mode_short(mode: Mode) -> &'static str {
         Mode::KingOfTheHill => "KOTH",
         Mode::GunGame => "GUN GAME",
         Mode::KillConfirmed => "KC",
+        Mode::Range => "PRACTICE",
     }
 }
 /// A weapon's short name: `AR-05 / ASSAULT` is `AR-05` (and the frag
 /// grenade's kill-feed index is `FRAG`).
-fn weapon_short(index: usize) -> &'static str {
+pub fn weapon_short(index: usize) -> &'static str {
     let Some(weapon) = WEAPONS.get(index) else {
         return if index == fiveplay_net::combat::WEAPON_MELEE as usize {
             "KNIFE"
@@ -2156,6 +2173,65 @@ fn weapon_short(index: usize) -> &'static str {
     };
     let name = weapon.name;
     name.split(" / ").next().unwrap_or(name)
+}
+/// The skins of the selected gun; locked ones say what they take.
+fn skin_picker(card: &mut ChildSpawnerCommands, arsenal: &Arsenal, career: &Career) {
+    let chosen = arsenal.skins[arsenal.selected];
+    kicker(
+        card,
+        &format!("SKIN  /  {}", weapon_short(arsenal.selected)),
+        theme::TEXT_MUTED,
+    );
+    card.spawn(Node {
+        flex_direction: FlexDirection::Row,
+        column_gap: px(8),
+        ..default()
+    })
+    .with_children(|row| {
+        for (i, skin) in crate::skins::SKINS.iter().enumerate() {
+            let open = crate::skins::unlocked(i, career.kills);
+            let kind = if i == chosen {
+                Kind::Selected
+            } else {
+                Kind::Secondary
+            };
+            let look = kind.look();
+            row.spawn((
+                Button,
+                Hovered::default(),
+                Action::Skin(i),
+                look,
+                Node {
+                    flex_grow: 1.,
+                    flex_basis: px(0),
+                    height: px(70),
+                    padding: UiRect::all(px(8)),
+                    border: UiRect::all(px(look.width)),
+                    flex_direction: FlexDirection::Column,
+                    justify_content: JustifyContent::SpaceBetween,
+                    ..default()
+                },
+                BackgroundColor(look.fill),
+                BorderColor::all(look.edge),
+            ))
+            .with_children(|b| {
+                let swatch = skin.tint.unwrap_or(Color::srgb(0.45, 0.48, 0.58));
+                b.spawn((
+                    Node {
+                        width: percent(100),
+                        height: px(18),
+                        ..default()
+                    },
+                    BackgroundColor(swatch.with_alpha(if open { 1. } else { 0.25 })),
+                ));
+                if open {
+                    text(b, skin.name, 11., theme::TEXT);
+                } else {
+                    text(b, &format!("{} KILLS", skin.kills), 11., theme::TEXT_MUTED);
+                }
+            });
+        }
+    });
 }
 /// The selected gun's recoil pattern, drawn as the path the crosshair
 /// climbs over one magazine (at most `SHOTS` rounds).
@@ -3023,7 +3099,7 @@ pub fn refresh(
         Query<(&mut ImageNode, &mut UiTransform), With<Crosshair>>,
         Single<&Window, With<bevy::window::PrimaryWindow>>,
     ),
-    (board, rebind, objective, spectate, pad, vote, net, updater, browser, streaks): (
+    (board, rebind, objective, spectate, pad, vote, net, updater, browser, streaks, range): (
         Res<Scoreboard>,
         Res<Rebind>,
         Res<crate::objective::Objective>,
@@ -3034,6 +3110,7 @@ pub fn refresh(
         Res<crate::update::Updater>,
         Res<crate::browser::Browser>,
         Res<crate::streaks::Streaks>,
+        Res<crate::practice::Range>,
     ),
 ) {
     let screen = session.screen;
@@ -3044,6 +3121,9 @@ pub fn refresh(
         for (tag, mut text) in &mut labels {
             let value = match tag.0 {
                 20 => session.map.name().to_string(),
+                21 if session.mode == Mode::Range => {
+                    format!("HEADSHOTS {}", range.heads)
+                }
                 21 => format!(
                     "{:02}:{:02}",
                     session.remaining as u32 / 60,
@@ -3104,7 +3184,9 @@ pub fn refresh(
                 22 => format!("{:.0}", player.health.clamp(0., 100.).ceil()),
                 27 | 28 | 29 => {
                     let part = tag.0 - 27;
-                    if session.mode.teams() {
+                    if session.mode == Mode::Range {
+                        crate::practice::status(&range, part)
+                    } else if session.mode.teams() {
                         match part {
                             0 => format!("BLUE {:02}", session.blue),
                             1 => format!("TO {}", team_limit(session.mode)),
@@ -3305,6 +3387,8 @@ pub fn interact(
         mut supplies,
         mut updater,
         mut browser,
+        mut range,
+        career,
     ): (
         ResMut<Scoreboard>,
         ResMut<Rebind>,
@@ -3315,6 +3399,8 @@ pub fn interact(
         ResMut<crate::supply::Supplies>,
         ResMut<crate::update::Updater>,
         ResMut<crate::browser::Browser>,
+        ResMut<crate::practice::Range>,
+        Res<Career>,
     ),
 ) {
     for action in actions.0.drain(..) {
@@ -3324,6 +3410,11 @@ pub fn interact(
             // Singleplayer starts the mode and map picked on the main menu.
             Action::Play => {
                 vote.start_direct(session.map, session.mode);
+            }
+            Action::Practice if net.active() || vote.phase != crate::vote::Phase::Idle => {}
+            Action::Practice => {
+                range.before = Some((session.map, session.mode));
+                vote.start_direct(Map::Range, Mode::Range);
             }
             Action::Cycle(pick, forward) => {
                 match pick {
@@ -3422,7 +3513,11 @@ pub fn interact(
                 player.0.pitch = 0.;
                 player.1.translation = crate::world::player_spawn(session.map, session.mode);
                 arsenal.deploy();
+                // Every match deals out other skills: some bots are sharp,
+                // some are hopeless.
+                let levels = fiveplay_net::skill::lineup(session.elapsed.to_bits() as u64);
                 for (mut bot, mut transform, mut visibility) in &mut bots {
+                    bot.skill = fiveplay_net::skill::Skill::new(levels[bot.index]);
                     bot.revive();
                     transform.translation = crate::world::spawn_point(bot.index);
                     *visibility = Visibility::Inherited;
@@ -3486,9 +3581,7 @@ pub fn interact(
                 let spawn = crate::world::covered_spawn(session.mode, PLAYER, threats, &spatial);
                 player.0.redeploy();
                 player.1.translation = spawn + Vec3::Y * (crate::player::FEET_OFFSET + 0.05);
-                let selected = arsenal.selected;
-                *arsenal = Arsenal::default();
-                arsenal.selected = selected;
+                arsenal.deploy();
                 session.screen = Screen::Playing;
             }
             Action::Shadows => {
@@ -3549,6 +3642,13 @@ pub fn interact(
                 let i = arsenal.selected;
                 arsenal.attachments[i] = attachment;
                 state.0 = Screen::Loading;
+            }
+            Action::Skin(i) => {
+                if crate::skins::unlocked(i, career.kills) {
+                    let gun = arsenal.selected;
+                    arsenal.skins[gun] = i;
+                    state.0 = Screen::Loading;
+                }
             }
             Action::Weapon(i) => {
                 arsenal.selected = i;
@@ -4012,7 +4112,7 @@ fn vote_cards(p: &mut ChildSpawnerCommands, ui: &UiAssets, vote: &crate::vote::V
                 Color::WHITE
             };
             let image = match map {
-                Map::Sector05 => ui.map_sector05.clone(),
+                Map::Sector05 | Map::Range => ui.map_sector05.clone(),
                 Map::Skyreach => ui.map_skyreach.clone(),
                 Map::Foundry => ui.map_foundry.clone(),
                 Map::Timberline => ui.map_timberline.clone(),

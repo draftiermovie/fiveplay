@@ -21,7 +21,7 @@ pub struct Streaks {
     /// combatant id.
     pub heard: [f32; score::COMBATANTS],
     /// The kills on the scoreboard last frame.
-    kills: u32,
+    kills: [u32; score::COMBATANTS],
     /// Rewards the server announced: (combatant, reward).
     pub earned: Vec<(usize, u8)>,
 }
@@ -39,10 +39,10 @@ pub fn reward_name(reward: u8) -> &'static str {
 }
 
 impl Streaks {
-    /// `count` against the board's kills: how many are new this frame.
-    fn track(&mut self, kills: u32) -> u32 {
-        let new = kills.saturating_sub(self.kills);
-        self.kills = kills;
+    /// Combatant `id`'s kills on the board: how many are new this frame.
+    fn track(&mut self, id: usize, kills: u32) -> u32 {
+        let new = kills.saturating_sub(self.kills[id]);
+        self.kills[id] = kills;
         new
     }
     /// The HUD line: what is running, else how far the next reward is.
@@ -78,12 +78,27 @@ pub fn update(
     mut board: ResMut<Scoreboard>,
     mut arsenal: ResMut<Arsenal>,
     mut player: Single<&mut Player>,
-    bots: Query<(&crate::combat::Bot, &Transform)>,
+    mut bots: Query<(&mut crate::combat::Bot, &Transform)>,
     camera: Single<&Transform, With<crate::world::ArenaCamera>>,
     net: Res<crate::net::Net>,
 ) {
     let dt = time.delta_secs();
-    let new = streaks.track(board.kills[PLAYER]);
+    if session.mode == Mode::Range {
+        *streaks = Streaks::default();
+        return;
+    }
+    let new = streaks.track(PLAYER, board.kills[PLAYER]);
+    // Offline, the bots collect rewards too.
+    for (mut bot, _) in &mut bots {
+        let id = bot.id();
+        for _ in 0..streaks.track(id, board.kills[id]) {
+            if !net.active()
+                && let Some(reward) = bot.earn()
+            {
+                streaks.earned.push((id, reward));
+            }
+        }
+    }
     let alive = match session.screen {
         Screen::Playing => player.health > 0.,
         // The match goes on behind these online; offline it is paused.
@@ -98,7 +113,11 @@ pub fn update(
             streaks.count = 0;
             streaks.radar = 0.;
         }
-        streaks.earned.clear();
+        for (who, reward) in std::mem::take(&mut streaks.earned) {
+            if who != PLAYER && session.screen == Screen::Dead {
+                board.announce(format!("{}  /  {}", score::name(who), reward_name(reward)));
+            }
+        }
         return;
     }
     streaks.radar = (streaks.radar - dt).max(0.);
@@ -153,11 +172,11 @@ mod tests {
     #[test]
     fn new_kills_are_counted_and_a_new_match_starts_over() {
         let mut s = Streaks::default();
-        assert_eq!(s.track(2), 2);
-        assert_eq!(s.track(2), 0);
-        assert_eq!(s.track(3), 1);
-        assert_eq!(s.track(0), 0);
-        assert_eq!(s.track(1), 1);
+        assert_eq!(s.track(1, 2), 2);
+        assert_eq!(s.track(1, 2), 0);
+        assert_eq!(s.track(1, 3), 1);
+        assert_eq!(s.track(1, 0), 0);
+        assert_eq!(s.track(1, 1), 1);
     }
     #[test]
     fn the_hud_line_names_the_next_reward_then_what_is_running() {

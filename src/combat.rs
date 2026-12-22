@@ -1,5 +1,9 @@
 use crate::{game::*, world::ArenaCamera};
 use bevy::prelude::*;
+use fiveplay_net::{
+    combat::*,
+    skill::{Blunder, Skill},
+};
 /// What a bot is currently trying to do (see `ai::bots`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Plan {
@@ -47,6 +51,26 @@ pub struct Bot {
     pub blind: f32,
     /// Its last shot was silenced (online players).
     pub silent: bool,
+    /// How good it is this match, and the mistake it is making.
+    pub skill: Skill,
+    pub blunder: Blunder,
+    /// Seconds since it noticed its target (it reacts after a moment).
+    pub noticed: f32,
+    /// Where it last saw an enemy.
+    pub last_seen: Option<Vec3>,
+    /// Somewhere to look around when it has lost everyone, and seconds
+    /// until it thinks again about where to go.
+    pub roam: Option<Vec3>,
+    pub roam_time: f32,
+    /// Going for the knife, and seconds until it can swing again.
+    pub charge: bool,
+    pub melee: f32,
+    /// Pulling itself up a ledge: from, to and how long it has been at it.
+    pub climb: Option<(Vec3, Vec3, f32)>,
+    /// Kills this life, and seconds of killstreak armour and radar left.
+    pub streak: u16,
+    pub armour: f32,
+    pub radar: f32,
 }
 impl Bot {
     pub fn new(index: usize) -> Self {
@@ -76,6 +100,18 @@ impl Bot {
             kick: 0.,
             blind: 0.,
             silent: false,
+            skill: Skill::new(0.5),
+            blunder: default(),
+            noticed: 0.,
+            last_seen: None,
+            roam: None,
+            roam_time: 0.,
+            charge: false,
+            melee: 0.,
+            climb: None,
+            streak: 0,
+            armour: 0.,
+            radar: 0.,
         };
         bot.revive();
         bot
@@ -106,6 +142,52 @@ impl Bot {
         self.silent = false;
         self.aim_pitch = 0.;
         self.cooldown = 1. + self.index as f32 * 0.15;
+        self.blunder = default();
+        self.noticed = 0.;
+        self.last_seen = None;
+        self.roam = None;
+        self.roam_time = 0.;
+        self.charge = false;
+        self.melee = 0.;
+        self.climb = None;
+        self.streak = 0;
+        self.armour = 0.;
+        self.radar = 0.;
+    }
+    /// Offline damage from combatant `attacker`, halved by killstreak
+    /// armour. Returns true when it kills; the caller records it.
+    pub fn hurt(&mut self, damage: f32, attacker: usize) -> bool {
+        if self.health <= 0. {
+            return false;
+        }
+        self.health -= if self.armour > 0. {
+            damage * ARMOUR_FACTOR
+        } else {
+            damage
+        };
+        self.hurt_time = 0.;
+        self.attacker = Some(attacker);
+        self.blunder.wake();
+        if self.health <= 0. {
+            self.respawn = 3.;
+            return true;
+        }
+        false
+    }
+    /// Counts an offline kill towards its streak, takes any reward it earns
+    /// and returns which.
+    pub fn earn(&mut self) -> Option<u8> {
+        if self.health <= 0. {
+            return None;
+        }
+        self.streak += 1;
+        let reward = streak_reward(self.streak)?;
+        match reward {
+            STREAK_RADAR => self.radar = RADAR_TIME,
+            STREAK_RESUPPLY => self.health = 100.,
+            _ => self.armour = ARMOUR_TIME,
+        }
+        Some(reward)
     }
 }
 #[derive(Component)]
@@ -165,6 +247,23 @@ pub fn ray_sphere(origin: Vec3, dir: Vec3, center: Vec3, radius: f32) -> Option<
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn bots_earn_streaks_and_armour_halves_hits() {
+        let mut bot = Bot::new(2);
+        let given: Vec<Option<u8>> = (0..7).map(|_| bot.earn()).collect();
+        assert_eq!(given[2], Some(STREAK_RADAR));
+        assert_eq!(given[4], Some(STREAK_RESUPPLY));
+        assert_eq!(given[6], Some(STREAK_ARMOUR));
+        assert!(given[0].is_none() && bot.radar > 0.);
+        assert!(!bot.hurt(150., 0));
+        assert_eq!((bot.health, bot.attacker), (25., Some(0)));
+        assert!(bot.hurt(50., 0));
+        // Dead bots take no more hits and earn nothing; a new life starts
+        // the streak over.
+        assert!(!bot.hurt(50., 0) && bot.earn().is_none());
+        bot.revive();
+        assert_eq!((bot.streak, bot.armour), (0, 0.));
+    }
     #[test]
     fn hit_and_miss() {
         assert_eq!(

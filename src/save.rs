@@ -5,6 +5,7 @@ use crate::{
     attachments::Attachment,
     controls::{Bind, Bindings, key_from_id, key_id},
     game::*,
+    skins::{self, SKINS},
     ui::CROSSHAIRS,
     weapons::{Arsenal, WEAPONS},
 };
@@ -26,6 +27,7 @@ pub struct SaveData {
     pub settings: SettingsData,
     pub weapon: usize,
     pub attachments: [Attachment; WEAPONS.len()],
+    pub skins: [usize; WEAPONS.len()],
     pub mode: Mode,
     pub map: Map,
     pub career: Career,
@@ -105,6 +107,7 @@ impl Default for SaveData {
             settings: SettingsData::from(&Settings::default()),
             weapon: 0,
             attachments: Default::default(),
+            skins: Default::default(),
             mode: Mode::FreeForAll,
             map: Map::Sector05,
             career: Career::default(),
@@ -159,6 +162,8 @@ name={}
         out.push_str(&format!("language={}\n", s.language.key()));
         let fitted: Vec<&str> = self.attachments.iter().map(|a| a.key()).collect();
         out.push_str(&format!("attachments={}\n", fitted.join(",")));
+        let skins: Vec<&str> = self.skins.iter().map(|&i| SKINS[i].key).collect();
+        out.push_str(&format!("skins={}\n", skins.join(",")));
         if !self.recent.is_empty() {
             out.push_str(&format!("recent={}\n", self.recent.join(",")));
         }
@@ -282,6 +287,11 @@ name={}
                         *slot = Attachment::from_key(key.trim()).unwrap_or_default();
                     }
                 }
+                "skins" => {
+                    for (slot, key) in data.skins.iter_mut().zip(value.split(',')) {
+                        *slot = skins::from_key(key.trim()).unwrap_or(0);
+                    }
+                }
                 "mode" => {
                     if let Some(mode) = Mode::from_key(value) {
                         data.mode = mode;
@@ -306,6 +316,12 @@ name={}
                 "matches" => data.career.matches = u().unwrap_or(data.career.matches),
                 "wins" => data.career.wins = u().unwrap_or(data.career.wins),
                 _ => {}
+            }
+        }
+        // Skins still have to be earned.
+        for skin in &mut data.skins {
+            if !skins::unlocked(*skin, data.career.kills) {
+                *skin = 0;
             }
         }
         data
@@ -383,13 +399,20 @@ fn snapshot(
     session: &Session,
     career: &Career,
     net: &crate::net::Net,
+    range: &crate::practice::Range,
 ) -> String {
+    // The practice range is not a choice to remember.
+    let (map, mode) = match session.mode {
+        Mode::Range => range.before.unwrap_or_default(),
+        mode => (session.map, mode),
+    };
     SaveData {
         settings: SettingsData::from(settings),
         weapon: arsenal.selected,
         attachments: arsenal.attachments,
-        mode: session.mode,
-        map: session.map,
+        skins: arsenal.skins,
+        mode,
+        map,
         career: *career,
         server: net.address.clone(),
         recent: net.recent.clone(),
@@ -406,7 +429,7 @@ pub fn autosave(
     session: Res<Session>,
     career: Res<Career>,
     options: Res<RunOptions>,
-    net: Res<crate::net::Net>,
+    (net, range): (Res<crate::net::Net>, Res<crate::practice::Range>),
     mut exits: MessageReader<AppExit>,
     mut last: Local<Option<String>>,
 ) {
@@ -418,7 +441,7 @@ pub fn autosave(
     if session.screen == Screen::Playing && !exiting && !net.active() {
         return;
     }
-    let text = snapshot(&settings, &arsenal, &session, &career, &net);
+    let text = snapshot(&settings, &arsenal, &session, &career, &net, &range);
     if exiting {
         // Run behind any queued writes so the last snapshot wins. Wait even
         // when it is unchanged because its background write may still be queued.
@@ -448,6 +471,7 @@ mod tests {
     fn round_trip() {
         let data = SaveData {
             attachments: std::array::from_fn(|i| Attachment::ALL[i % 4]),
+            skins: [0, 1, 2, 0, 1, 2, 1],
             settings: SettingsData {
                 sensitivity: 0.0035,
                 fov: 105.,
