@@ -3,10 +3,14 @@
 # (or running it by hand with a release tag) also publishes a GitHub Release
 # with every package attached:
 #   Windows: FivePlay.exe (single file) and FivePlay.msi (installer)
-#   Linux:   FivePlay-x86_64.AppImage and an amd64 .deb, and the same for
-#            arm64 (FivePlay-aarch64.AppImage, ARM Chromebooks)
+#   Linux:   FivePlay-x86_64.AppImage, an amd64 .deb, an x86_64 .rpm (Fedora,
+#            openSUSE), an .xbps (Void) and an .apk (Alpine), and the same
+#            for ARM (FivePlay-aarch64.AppImage, ARM Chromebooks)
 #   macOS:   FivePlay-macOS.dmg (universal: Apple silicon and Intel)
 #   Arch:    fiveplay-bin-<version>-1-x86_64.pkg.tar.zst (pacman -U)
+#   Nix:     no file: flake.nix builds it (nix run)
+# Every Linux package is installed and played on its own distribution first
+# (job "install").
 #   Browser: published to GitHub Pages (offline play against bots)
 #   Server:  fiveplay-server-x86_64 / -aarch64 (static Linux binaries that
 #            Docker servers download to keep themselves up to date)
@@ -149,7 +153,7 @@ jobs:
           if-no-files-found: error
 
   linux:
-    name: Linux ${{ matrix.arch }} (AppImage, .deb)
+    name: Linux ${{ matrix.arch }} (AppImage, .deb, .rpm, .xbps)
     # The oldest supported runners, so the binaries run on older distributions
     # too (they need at least its glibc), such as a Chromebook's Linux
     # (Debian). arm64 is for ARM Chromebooks and other ARM Linux machines.
@@ -186,11 +190,21 @@ jobs:
           file dist/fiveplay-server-${{ matrix.arch }}
       - uses: taiki-e/install-action@v2
         with:
-          tool: cargo-deb
+          tool: cargo-deb,cargo-generate-rpm
       - name: Debian package
         run: |
           mkdir -p dist
           cargo deb --no-build --output dist/
+      - name: Fedora and openSUSE package
+        run: cargo generate-rpm --output dist/
+      - name: Void package
+        run: |
+          mkdir void
+          cp target/release/fiveplay void/
+          docker run --rm -v "$PWD:/repo:ro" -v "$PWD/void:/dist" \
+            ghcr.io/void-linux/void-glibc-full:latest \
+            sh /repo/packaging/void/build.sh /dist/fiveplay
+          cp void/*.xbps dist/
       - name: AppImage
         run: |
           mkdir -p AppDir/usr/bin
@@ -209,8 +223,67 @@ jobs:
           path: |
             dist/*.AppImage
             dist/*.deb
+            dist/*.rpm
+            dist/*.xbps
             dist/fiveplay-server-*
           if-no-files-found: error
+
+  # Alpine uses another C library (musl): its own build, in a container.
+  alpine:
+    name: Alpine ${{ matrix.arch }} (.apk)
+    strategy:
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-latest
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        with:
+          path: target-alpine
+          key: alpine-${{ matrix.arch }}-${{ hashFiles('Cargo.lock') }}
+      - name: Build and package
+        run: |
+          mkdir -p dist
+          docker run --rm -v "$PWD:/repo" -v "$PWD/dist:/dist" alpine:3.22 \
+            sh /repo/packaging/alpine/build.sh
+          sudo chown -R "$USER" target-alpine dist
+      # Kept as soon as the libraries are built, even if packaging failed.
+      - if: ${{ !cancelled() }}
+        run: sudo chown -R "$USER" target-alpine && rm -rf target-alpine/cargo/bin
+      - uses: actions/cache/save@v4
+        if: ${{ !cancelled() }}
+        with:
+          path: target-alpine
+          key: alpine-${{ matrix.arch }}-${{ hashFiles('Cargo.lock') }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FivePlay-alpine-${{ matrix.arch }}
+          path: dist/*.apk
+          if-no-files-found: error
+
+  # nix run: builds flake.nix from source and plays it.
+  nix:
+    name: Nix flake
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v31
+      - name: Build
+        run: nix build .#fiveplay -L
+      - name: Play
+        run: |
+          lavapipe=$(nix build --inputs-from . nixpkgs#mesa --no-link --print-out-paths | head -n 1)
+          export VK_DRIVER_FILES=$(ls "$lavapipe"/share/vulkan/icd.d/lvp_icd.*.json)
+          OUT=out nix shell --inputs-from . nixpkgs#xorg-server -c \
+            sh packaging/test-play.sh "$PWD/result/bin/fiveplay" nix-x86_64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: played-nix
+          path: out/*.png
 
   web:
     name: Browser (WebAssembly)
@@ -320,11 +393,55 @@ jobs:
           path: out/*.pkg.tar.zst
           if-no-files-found: error
 
+  # Every package is installed on a clean copy of its distribution and the
+  # game is played for a few seconds there (packaging/test-install.sh).
+  install:
+    name: Play on ${{ matrix.name }}
+    needs: [linux, alpine, arch]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Debian 12, image: "debian:12", arch: x86_64, runner: ubuntu-latest }
+          - { name: Debian 13, image: "debian:13", arch: x86_64, runner: ubuntu-latest }
+          - { name: Ubuntu 22.04, image: "ubuntu:22.04", arch: x86_64, runner: ubuntu-latest }
+          - { name: Ubuntu 24.04, image: "ubuntu:24.04", arch: x86_64, runner: ubuntu-latest }
+          - { name: Fedora, image: "registry.fedoraproject.org/fedora:latest", arch: x86_64, runner: ubuntu-latest }
+          - { name: openSUSE Tumbleweed, image: "registry.opensuse.org/opensuse/tumbleweed:latest", arch: x86_64, runner: ubuntu-latest }
+          - { name: openSUSE Leap 16, image: "registry.opensuse.org/opensuse/leap:16.0", arch: x86_64, runner: ubuntu-latest }
+          - { name: Arch, image: "archlinux:latest", arch: x86_64, runner: ubuntu-latest }
+          - { name: Alpine 3.22, image: "alpine:3.22", arch: x86_64, runner: ubuntu-latest }
+          - { name: Alpine edge, image: "alpine:edge", arch: x86_64, runner: ubuntu-latest }
+          - { name: Void, image: "ghcr.io/void-linux/void-glibc-full:latest", arch: x86_64, runner: ubuntu-latest }
+          - { name: Debian 12 ARM, image: "debian:12", arch: aarch64, runner: ubuntu-24.04-arm }
+          - { name: Fedora ARM, image: "registry.fedoraproject.org/fedora:latest", arch: aarch64, runner: ubuntu-24.04-arm }
+          - { name: openSUSE Tumbleweed ARM, image: "registry.opensuse.org/opensuse/tumbleweed:latest", arch: aarch64, runner: ubuntu-24.04-arm }
+          - { name: Alpine 3.22 ARM, image: "alpine:3.22", arch: aarch64, runner: ubuntu-24.04-arm }
+          - { name: Void ARM, image: "ghcr.io/void-linux/void-glibc-full:latest", arch: aarch64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+          pattern: FivePlay-{linux-${{ matrix.arch }},alpine-${{ matrix.arch }},arch}
+      - name: Install and play
+        run: |
+          mkdir out
+          docker run --rm -v "$PWD:/repo:ro" -v "$PWD/dist:/dist:ro" -v "$PWD/out:/out" \
+            "${{ matrix.image }}" sh /repo/packaging/test-install.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: played-${{ matrix.name }}
+          path: out/*.png
+          if-no-files-found: error
+
   release:
     name: GitHub Release
     if: startsWith(github.ref, 'refs/tags/') || inputs.release_tag != ''
     # Never publish a release whose tests fail.
-    needs: [test, windows, linux, macos, web, arch]
+    needs: [test, windows, linux, alpine, nix, macos, web, arch, install]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -338,7 +455,7 @@ jobs:
           path: dist
           merge-multiple: true
           # The browser version goes to GitHub Pages, not the release.
-          pattern: FivePlay-{windows,macos,linux-*,arch}
+          pattern: FivePlay-{windows,macos,linux-*,alpine-*,arch}
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}

@@ -54,7 +54,7 @@ This produces `dist/FivePlay.exe`: everything (models, audio, UI images) is insi
 
 **Release notes** are written by `tools/release-notes.sh` from the commit messages since the previous release (grouped by `feat:` / `fix:` / other), followed by a guide to which file to download.
 
-**Downloads:** each [GitHub release](https://github.com/draftiermovie/fiveplay/releases) has `FivePlay.exe` (the single file above), `FivePlay.msi`, a macOS `.dmg` and Linux AppImage and `.deb` packages for Intel/AMD (x86_64, amd64) and ARM (aarch64, arm64; ARM Chromebooks). The MSI is a setup wizard: choose where to install and whether to add a desktop shortcut, and tick "Launch FivePlay" at the end; it adds a Start menu shortcut, shows the game's icon and links in Apps & Features (where Modify adds or removes the desktop shortcut), and a newer MSI upgrades an older install in place. The icon, the installer artwork and the exe's version details come from `packaging/icon.png`: after changing it run `python tools/make_icons.py` (needs Pillow) to rebuild `packaging/windows/fiveplay.ico`, `banner.bmp` and `dialog.bmp`.
+**Downloads:** each [GitHub release](https://github.com/draftiermovie/fiveplay/releases) has `FivePlay.exe` (the single file above), `FivePlay.msi`, a macOS `.dmg` and Linux AppImage, `.deb`, `.rpm`, `.apk` and `.xbps` packages for Intel/AMD (x86_64, amd64) and ARM (aarch64, arm64; ARM Chromebooks). The MSI is a setup wizard: choose where to install and whether to add a desktop shortcut, and tick "Launch FivePlay" at the end; it adds a Start menu shortcut, shows the game's icon and links in Apps & Features (where Modify adds or removes the desktop shortcut), and a newer MSI upgrades an older install in place. The icon, the installer artwork and the exe's version details come from `packaging/icon.png`: after changing it run `python tools/make_icons.py` (needs Pillow) to rebuild `packaging/windows/fiveplay.ico`, `banner.bmp` and `dialog.bmp`.
 
 Original WAV assets are included. Run `python tools/generate_audio.py` to regenerate the five firing sounds, reload start and ready cues, and menu music.
 
@@ -74,6 +74,24 @@ The script installs the system libraries Bevy needs (apt, dnf, pacman or zypper;
 **Play in the browser:** https://draftiermovie.github.io/fiveplay/ (Chrome, Edge, Firefox or Safari with WebGL 2; also on school Chromebooks where Linux apps are blocked). It is the same game against bots, on every map and mode; settings, loadout and stats are kept in the browser's storage. Online play needs the downloaded game for now (a browser cannot send the game's UDP packets). Click into the game to aim with the mouse; Esc releases the mouse and pauses. Crouch is on **C** here, not Ctrl, because Ctrl+W closes the browser tab and no page can stop that; keys are rebound in Settings > Controls as in the downloaded game. The first load downloads about 14 MB.
 
 Each release publishes it to GitHub Pages (the repository's **Settings > Pages > Source** must be **GitHub Actions**). To build it yourself: `rustup target add wasm32-unknown-unknown`, `cargo install wasm-bindgen-cli --version <the wasm-bindgen version in Cargo.lock> --locked`, then `bash tools/build-web.sh` and serve `dist/web` with any web server, e.g. `python3 -m http.server -d dist/web 8000`.
+
+### Linux packages
+
+Every [release](https://github.com/draftiermovie/fiveplay/releases/latest) has a package for these distributions, for normal PCs and (except Arch) for ARM. FivePlay then appears in the application menu and runs as `fiveplay`. GitHub installs each one on a clean copy of its distribution and plays it before a release goes out (`packaging/test-install.sh`).
+
+| Distribution | Install |
+| --- | --- |
+| Debian 12+, Ubuntu 22.04+, Mint | `sudo apt install ./fiveplay_*_amd64.deb` (ARM: `arm64`) |
+| Fedora | `sudo dnf install ./fiveplay-*.x86_64.rpm` (ARM: `aarch64`) |
+| openSUSE Tumbleweed, Leap 16 | `sudo zypper install --allow-unsigned-rpm ./fiveplay-*.x86_64.rpm` |
+| Alpine 3.22+ | `sudo apk add --allow-untrusted ./fiveplay-*-alpine-x86_64.apk` |
+| Void (glibc) | in the download folder: `xbps-rindex -a fiveplay-*.xbps`, then `sudo xbps-install --repository=$PWD fiveplay` |
+| NixOS, or Nix anywhere | `nix run github:draftiermovie/fiveplay` (see below) |
+| Any other with glibc 2.35+ | the AppImage: `chmod +x FivePlay-x86_64.AppImage`, then run it |
+
+They need a Vulkan driver, which most desktops have; otherwise install Mesa's (`mesa-vulkan-drivers` on Debian and Fedora, `mesa-vulkan-ati` or `mesa-vulkan-intel` on Alpine, `mesa-vulkan-radeon` or `mesa-vulkan-intel` on Void).
+
+**Nix:** `flake.nix` builds the game from source, so the first `nix run` takes a while (20 minutes or more); later starts are immediate. `nix profile install github:draftiermovie/fiveplay` keeps it installed, and `nix develop` opens a shell with everything to work on the game. If flakes are off, add `--extra-experimental-features 'nix-command flakes'`. On a distribution other than NixOS, Nix programs may not find your graphics driver; use that distribution's package instead.
 
 ### Arch Linux
 
@@ -129,7 +147,11 @@ Xbox, PlayStation (DualShock 4, DualSense), Nintendo Switch Pro and most generic
 
 **Climbing:** jump at a wall while moving forward and hold jump to pull yourself up onto anything up to 2.3 m above your feet that has room to stand.
 
-**Killstreaks:** kills in one life earn rewards that start by themselves: 3 for a **radar scan** (every enemy on the minimap for 10 s, shared with your team), 5 for a **resupply** (full health, grenades and reserve ammo) and 7 for **armour** (half damage for 15 s). Bots don't get them.
+**Killstreaks:** kills in one life earn rewards that start by themselves: 3 for a **radar scan** (every enemy on the minimap for 10 s, shared with your team), 5 for a **resupply** (full health, grenades and reserve ammo) and 7 for **armour** (half damage for 15 s). Bots earn them too.
+
+**Weapon skins:** kills in matches unlock colours for your guns: Forest (25), Desert (75), Arctic (150), Crimson (300), Cobalt (500), Neon (750) and Gold (1000). Pick one per gun in the **Loadout**. Only you see them.
+
+**Practice range:** **PRACTICE RANGE** on the main menu puts you in front of targets at 8 to 45 m (the one at 20 m walks) with endless ammo. A panel draws your gun's recoil pattern and your own shots over it, so you can see how well you pull against it. Nothing there counts for your stats or skins.
 
 **Languages:** English, Dutch, German, French, Spanish, Italian, Portuguese, Polish, Turkish, Russian and Ukrainian under **Settings → Language**. The texts are in `assets/lang/strings.txt`, one line each; a missing one shows in English.
 
@@ -204,7 +226,9 @@ Hold **Tab** during a match for the standings (with a **PING** column online: ea
 
 When you die the match keeps running. A short kill-cam turns towards your killer and shows their remaining health; then a chase camera follows a living combatant (your killer first, then teammates first in team modes). Switch with your left/right movement keys or the PREV/NEXT buttons. After a 3 s countdown, press Jump (Space) or click REDEPLOY. Escape pauses; Resume returns to spectating.
 
-Bots use a navigation grid sampled from each map's colliders and A* pathfinding, so they path around cover and climb 1 m ledges (the Skyreach hill and perches). Each bot targets the nearest visible enemy, preferring whoever last shot it, then holds its own preferred range while strafing; now and then it takes nearby high ground. Below 40 health it retreats to a spot its attacker cannot see and heals. Bot shots can miss, more often at range and against moving targets, and leave tracers. Offline redeploys and dedicated-server spawns prefer points out of enemy sight, then favour the spawn farthest from the nearest enemy among equally exposed points.
+Bots use a navigation grid sampled from each map's colliders and A* pathfinding, so they path around cover, climb 1 m ledges and pull themselves up onto anything up to 2.3 m. Each bot targets the nearest enemy it has noticed, preferring whoever last shot it, then holds its own preferred range while strafing; now and then it takes nearby high ground. Close by it may charge with the knife. Below 40 health it retreats to a spot its attacker cannot see and heals. Bot shots can miss, more often at range and against moving targets, and leave tracers.
+
+Every match deals the bots a mix of skills, like real players (`net/src/skill.rs`, the same offline and online): from hopeless (slow to react, narrow view, poor aim, forgets to take cover) to sharp (fast, sees and hears more, remembers where you went). Every bot also has bad moments: it daydreams, freezes or panics and shoots wide; the weak ones often, the good ones rarely. Offline redeploys and dedicated-server spawns prefer points out of enemy sight, then favour the spawn farthest from the nearest enemy among equally exposed points.
 
 For an unattended AI check, `FIVEPLAY_SOAK=60 cargo run -- --smoke-test` keeps the Foundry match running for 60 s; add `FIVEPLAY_SMOKE_MODE=kc` (or `ffa`, `tdm`, `ctf`, `koth`, `gun`) to choose the mode (the player is a spectator in smoke tests), logging each bot's plan every five seconds and the final standings.
 
@@ -240,6 +264,7 @@ Settings has sliders for mouse sensitivity, field of view and audio volume (drag
 - `weapons.rs`: weapon definitions, ammo, reload, recoil, spread, wall-occluded hitscan and effects.
 - `ai.rs`: navigation grid, A* pathfinding and bot behaviour (targeting, strafing, cover, high ground, shooting).
 - `attachments.rs`, `streaks.rs`, `lang.rs`: weapon attachments, killstreaks and translations.
+- `practice.rs`, `skins.rs`: the practice range and weapon skins.
 - `score.rs`: per-combatant standings, team scores, win conditions and the kill feed.
 - `objective.rs`: Capture the Flag, King of the Hill and Kill Confirmed rules, bot objective goals and the flag/hill/tag visuals.
 - `combat.rs`: bot state, soldier hit areas and effect cleanup.

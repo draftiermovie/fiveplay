@@ -9,12 +9,35 @@ description = "Arena shooter against bots or other players online"
 maintainer = "FivePlay developers"
 section = "games"
 extended-description = "A fast arena shooter: Free For All, Team Deathmatch, Capture the Flag, King of the Hill, Gun Game and Kill Confirmed against bots, or online on a dedicated server. All game data is inside the program."
-depends = "$auto"
+# After $auto: opened while the game runs, so cargo-deb does not see them.
+depends = "$auto, libx11-6, libx11-xcb1, libxcursor1, libxi6, libxkbcommon0, libxkbcommon-x11-0, libvulkan1"
+recommends = "mesa-vulkan-drivers"
 assets = [
     ["target/release/fiveplay", "usr/bin/fiveplay", "755"],
     ["packaging/linux/fiveplay.desktop", "usr/share/applications/fiveplay.desktop", "644"],
     ["packaging/icon.png", "usr/share/icons/hicolor/512x512/apps/fiveplay.png", "644"],
 ]
+
+# Fedora and openSUSE package (cargo generate-rpm). The requirements are
+# library names, which both distributions know.
+[package.metadata.generate-rpm]
+license = "LicenseRef-FivePlay"
+url = "https://github.com/draftiermovie/fiveplay"
+assets = [
+    { source = "target/release/fiveplay", dest = "/usr/bin/fiveplay", mode = "755" },
+    { source = "packaging/linux/fiveplay.desktop", dest = "/usr/share/applications/fiveplay.desktop", mode = "644" },
+    { source = "packaging/icon.png", dest = "/usr/share/icons/hicolor/512x512/apps/fiveplay.png", mode = "644" },
+]
+[package.metadata.generate-rpm.requires]
+"libX11.so.6()(64bit)" = "*"
+"libX11-xcb.so.1()(64bit)" = "*"
+"libXcursor.so.1()(64bit)" = "*"
+"libXi.so.6()(64bit)" = "*"
+"libxkbcommon.so.0()(64bit)" = "*"
+"libxkbcommon-x11.so.0()(64bit)" = "*"
+"libvulkan.so.1()(64bit)" = "*"
+[package.metadata.generate-rpm.recommends]
+mesa-vulkan-drivers = "*"
 
 [dependencies]
 bevy = { version = "0.20.1", features = ["wav"] }

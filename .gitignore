@@ -2,3 +2,5 @@ target/
 *.log
 dist/
 online-preview.png
+target-alpine/
+result
