@@ -24,7 +24,8 @@ cd /build/packaging/alpine
 sed -i "s/^pkgver=.*/pkgver=$version/" APKBUILD
 # The packages are not signed by Alpine; players install them with
 # --allow-untrusted. abuild wants a key all the same.
-abuild-keygen -a -n -i
+abuild-keygen -a -n
+cp /root/.abuild/*.pub /etc/apk/keys/
 REPODEST=/build/out abuild -F -r
 cp "$(find /build/out -name 'fiveplay-[0-9]*.apk')" "/dist/fiveplay-$version-alpine-$(uname -m).apk"
 ls -l /dist

@@ -232,6 +232,7 @@ jobs:
   alpine:
     name: Alpine ${{ matrix.arch }} (.apk)
     strategy:
+      fail-fast: false
       matrix:
         include:
           - arch: x86_64
@@ -242,9 +243,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/cache/restore@v4
+        id: cache
         with:
           path: target-alpine
-          key: alpine-${{ matrix.arch }}-${{ hashFiles('Cargo.lock') }}
+          key: alpine2-${{ matrix.arch }}-${{ hashFiles('Cargo.lock') }}
       - name: Build and package
         run: |
           mkdir -p dist
@@ -255,10 +257,10 @@ jobs:
       - if: ${{ !cancelled() }}
         run: sudo chown -R "$USER" target-alpine && rm -rf target-alpine/cargo/bin
       - uses: actions/cache/save@v4
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.cache.outputs.cache-hit != 'true' && hashFiles('target-alpine/release/deps/libbevy-*.rlib') != '' }}
         with:
           path: target-alpine
-          key: alpine-${{ matrix.arch }}-${{ hashFiles('Cargo.lock') }}
+          key: alpine2-${{ matrix.arch }}-${{ hashFiles('Cargo.lock') }}
       - uses: actions/upload-artifact@v4
         with:
           name: FivePlay-alpine-${{ matrix.arch }}
