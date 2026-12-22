@@ -7,7 +7,8 @@
 # The result is /dist/fiveplay-<version>-alpine-<arch>.apk.
 set -eu
 
-apk add --no-cache alpine-sdk rustup pkgconf alsa-lib-dev eudev-dev wayland-dev
+apk update
+apk add alpine-sdk rustup pkgconf alsa-lib-dev eudev-dev wayland-dev
 export CARGO_HOME="${CARGO_HOME:-/repo/target-alpine/cargo}"
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-/repo/target-alpine}"
 export RUSTUP_HOME=/opt/rustup

@@ -11,7 +11,8 @@ arch="x86_64 aarch64"
 license="custom"
 # Opened while the game runs, so abuild does not find them itself. A graphics
 # driver (mesa-vulkan-ati, mesa-vulkan-intel, ...) is up to the player.
-depends="libx11 libxcursor libxi libxkbcommon-x11 vulkan-loader"
+depends="so:libX11.so.6 so:libX11-xcb.so.1 so:libXcursor.so.1 so:libXi.so.6
+	so:libxkbcommon.so.0 so:libxkbcommon-x11.so.0 so:libvulkan.so.1"
 makedepends="alsa-lib-dev eudev-dev wayland-dev"
 options="!check net"
 source=""
