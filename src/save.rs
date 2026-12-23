@@ -6,6 +6,7 @@ use crate::{
     controls::{Bind, Bindings, key_from_id, key_id},
     game::*,
     skins::{self, SKINS},
+    suits::{self, HELMETS, PAINTS, Suit},
     ui::CROSSHAIRS,
     weapons::{Arsenal, WEAPONS},
 };
@@ -28,6 +29,7 @@ pub struct SaveData {
     pub weapon: usize,
     pub attachments: [Attachment; WEAPONS.len()],
     pub skins: [usize; WEAPONS.len()],
+    pub suit: Suit,
     pub mode: Mode,
     pub map: Map,
     pub career: Career,
@@ -108,6 +110,7 @@ impl Default for SaveData {
             weapon: 0,
             attachments: Default::default(),
             skins: Default::default(),
+            suit: Suit::default(),
             mode: Mode::FreeForAll,
             map: Map::Sector05,
             career: Career::default(),
@@ -164,6 +167,10 @@ name={}
         out.push_str(&format!("attachments={}\n", fitted.join(",")));
         let skins: Vec<&str> = self.skins.iter().map(|&i| SKINS[i].key).collect();
         out.push_str(&format!("skins={}\n", skins.join(",")));
+        out.push_str(&format!(
+            "armour={}\nhelmet={}\n",
+            PAINTS[self.suit.paint].key, HELMETS[self.suit.helmet].key
+        ));
         if !self.recent.is_empty() {
             out.push_str(&format!("recent={}\n", self.recent.join(",")));
         }
@@ -287,6 +294,8 @@ name={}
                         *slot = Attachment::from_key(key.trim()).unwrap_or_default();
                     }
                 }
+                "armour" => data.suit.paint = suits::paint_from_key(value).unwrap_or(0),
+                "helmet" => data.suit.helmet = suits::helmet_from_key(value).unwrap_or(0),
                 "skins" => {
                     for (slot, key) in data.skins.iter_mut().zip(value.split(',')) {
                         *slot = skins::from_key(key.trim()).unwrap_or(0);
@@ -319,6 +328,9 @@ name={}
             }
         }
         // Skins still have to be earned.
+        if !data.suit.unlocked(&data.career) {
+            data.suit = Suit::default();
+        }
         for skin in &mut data.skins {
             if !skins::unlocked(*skin, data.career.kills) {
                 *skin = 0;
@@ -411,6 +423,7 @@ fn snapshot(
         weapon: arsenal.selected,
         attachments: arsenal.attachments,
         skins: arsenal.skins,
+        suit: arsenal.suit,
         mode,
         map,
         career: *career,
@@ -472,6 +485,10 @@ mod tests {
         let data = SaveData {
             attachments: std::array::from_fn(|i| Attachment::ALL[i % 4]),
             skins: [0, 1, 2, 0, 1, 2, 1],
+            suit: Suit {
+                paint: 1,
+                helmet: 1,
+            },
             settings: SettingsData {
                 sensitivity: 0.0035,
                 fov: 105.,

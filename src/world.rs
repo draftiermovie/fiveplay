@@ -115,6 +115,7 @@ pub fn setup(
         Camera3d::default(),
         Transform::from_xyz(26., 20., 26.).looking_at(Vec3::ZERO, Vec3::Y),
         ArenaCamera,
+        SpatialListener::new(crate::audio::EAR_GAP),
     ));
     commands.spawn((
         Sun,
@@ -837,6 +838,225 @@ fn timberline(
         }
     }
 }
+/// A polar station at night, from the shared layout
+/// (`fiveplay_net::arena::glacier_blocks`), ringed by the glacier's walls,
+/// with snowy pines, a radar dome and northern lights beyond them.
+fn glacier(commands: &mut Commands, meshes: &mut Assets<Mesh>, palette: &Palette, models: &Models) {
+    use fiveplay_net::arena::{Frost, glacier_blocks};
+    use std::f32::consts::{FRAC_PI_2, TAU};
+    for (centre, size, frost) in glacier_blocks() {
+        let (centre, size) = (Vec3::from(centre), Vec3::from(size));
+        let (model, paint) = match frost {
+            Frost::Snow => {
+                solid(commands, meshes, models.material("snow"), centre, size);
+                continue;
+            }
+            Frost::Cliff => {
+                // Too tall to leave the arena from a roof.
+                barrier(commands, centre + Vec3::Y * 7., size + Vec3::Y * 14., 0.);
+                continue;
+            }
+            Frost::Mast => {
+                barrier(commands, centre, size, 0.);
+                let foot = centre - Vec3::Y * size.y * 0.5;
+                prop(commands, models, Model::IceMast, foot, 0.4, Vec3::ONE);
+                continue;
+            }
+            Frost::Pad => (Model::IcePad, &palette.metal),
+            Frost::Cabin => (Model::IceCabin, &palette.wall),
+            Frost::Crate => (Model::CrateHazard, &palette.hazard),
+            Frost::Tank => (Model::IceTank, &palette.metal),
+            Frost::Ice => (Model::IceRock, &palette.stone),
+            Frost::Ridge => (Model::SnowRidge, &palette.stone),
+        };
+        if models.available(model) {
+            barrier(commands, centre, size, 0.);
+            fit_along(commands, models, model, centre, size);
+        } else {
+            solid(commands, meshes, paint.clone(), centre, size);
+        }
+    }
+    // Snow on under the walls, whose feet are uneven.
+    commands.spawn((
+        Mesh3d(meshes.add(Cuboid::new(72., 0.5, 72.))),
+        MeshMaterial3d(models.material("snow")),
+        Transform::from_xyz(0., -0.27, 0.),
+        MapPiece,
+    ));
+    for face in 0..4 {
+        let yaw = face as f32 * FRAC_PI_2;
+        let rotation = Quat::from_rotation_y(yaw);
+        for index in 0..7 {
+            let lane = (index as f32 - 3.) * 9.1;
+            let height = 7. + ((index * 3 + face) % 4) as f32 * 1.4;
+            prop(
+                commands,
+                models,
+                Model::IceCliff,
+                rotation * Vec3::new(lane, -0.1, 31.6),
+                yaw,
+                Vec3::new(9.15, height, 3.4),
+            );
+        }
+    }
+    for k in 0..30 {
+        let angle = k as f32 / 30. * TAU;
+        let radius = 39. + (k * 7 % 5) as f32 * 1.8;
+        prop(
+            commands,
+            models,
+            Model::SnowPine,
+            Vec3::new(
+                angle.cos() * radius,
+                4.5 + (k % 3) as f32,
+                angle.sin() * radius,
+            ),
+            k as f32,
+            Vec3::splat(4.4 + (k % 5) as f32 * 0.7),
+        );
+    }
+    for (x, z) in [(-46., -34.), (44., 40.)] {
+        prop(
+            commands,
+            models,
+            Model::RadarDome,
+            Vec3::new(x, 3., z),
+            0.3,
+            Vec3::splat(1.25),
+        );
+    }
+    // Lamplight from the modules, and the pad's cooler glow.
+    let warm = Color::srgb(1., 0.66, 0.34);
+    for (pos, colour, intensity, range) in [
+        (Vec3::new(-11., 2.6, 8.4), warm, 260_000., 15.),
+        (Vec3::new(11., 2.6, -8.4), warm, 260_000., 15.),
+        (Vec3::new(17., 2.6, 12.), warm, 260_000., 15.),
+        (Vec3::new(-17., 2.6, -12.), warm, 260_000., 15.),
+        (
+            Vec3::new(0., 4., 0.),
+            Color::srgb(0.5, 0.85, 1.),
+            380_000.,
+            18.,
+        ),
+    ] {
+        commands.spawn((
+            PointLight {
+                color: colour,
+                intensity,
+                range,
+                shadow_maps_enabled: false,
+                ..default()
+            },
+            Transform::from_translation(pos),
+            MapPiece,
+        ));
+    }
+    commands.queue(northern_lights);
+    // Snow in the air: flakes that drift around whoever is looking.
+    let flake = meshes.add(Cuboid::new(0.035, 0.035, 0.035));
+    for k in 0..FLAKES {
+        commands.spawn((
+            Flake(k as f32),
+            Mesh3d(flake.clone()),
+            MeshMaterial3d(models.material("cloud")),
+            Transform::default(),
+            bevy::light::NotShadowCaster,
+            MapPiece,
+        ));
+    }
+}
+const FLAKES: usize = 140;
+/// One snowflake of Glacier's air.
+#[derive(Component)]
+pub struct Flake(f32);
+/// Keeps the snowflakes falling in a box around the camera.
+pub fn snowfall(
+    time: Res<Time>,
+    camera: Single<&Transform, (With<ArenaCamera>, Without<Flake>)>,
+    mut flakes: Query<(&Flake, &mut Transform)>,
+) {
+    const BOX: Vec3 = Vec3::new(26., 14., 26.);
+    let t = time.elapsed_secs();
+    for (&Flake(k), mut tr) in &mut flakes {
+        let start = Vec3::new(k * 7.31, k * 3.77, k * 11.93);
+        let drift = Vec3::new(
+            t * 1.1 + (t * 0.7 + k).sin() * 0.5,
+            -t * (1.1 + (k * 0.37).fract() * 0.7),
+            t * 0.4 + (t * 0.9 + k * 1.7).cos() * 0.5,
+        );
+        // Wrapped, so the flakes stay put in the world as the camera moves.
+        let local = (start + drift - camera.translation + BOX * 0.5).rem_euclid(BOX);
+        tr.translation = camera.translation - BOX * 0.5 + local;
+    }
+}
+/// Three glowing curtains high in the northern sky.
+fn northern_lights(world: &mut World) {
+    use bevy::{
+        asset::RenderAssetUsages, mesh::Indices, render::render_resource::PrimitiveTopology,
+    };
+    const STEPS: usize = 48;
+    let mut pieces = Vec::new();
+    for (band, (radius, low, tall, from)) in [
+        (95., 34., 26., 3.5_f32),
+        (110., 44., 30., 4.1),
+        (90., 38., 22., 0.6),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let (mut points, mut colours, mut faces) = (Vec::new(), Vec::new(), Vec::new());
+        for i in 0..=STEPS {
+            let k = i as f32 / STEPS as f32;
+            let angle = from + k * 1.9;
+            let r = radius + (k * 17. + band as f32).sin() * 7. + (k * 41.).sin() * 2.5;
+            let foot = low + (k * 9. + band as f32 * 2.).sin() * 4.;
+            // Fades out at both ends and upwards, with bright folds.
+            let light = (k * std::f32::consts::PI).sin() * (0.6 + 0.4 * (k * 37.).sin());
+            for (height, alpha) in [(0., 0.), (0.16, 0.34), (0.5, 0.15), (1., 0.)] {
+                points.push([angle.cos() * r, foot + height * tall, angle.sin() * r]);
+                colours.push([
+                    0.12 + 0.5 * height,
+                    1. - 0.62 * height,
+                    0.55 + 0.4 * height,
+                    alpha * light,
+                ]);
+            }
+            if i < STEPS {
+                for row in 0..3 {
+                    let a = (i * 4 + row) as u32;
+                    faces.extend([a, a + 1, a + 4, a + 4, a + 1, a + 5]);
+                }
+            }
+        }
+        let mesh = Mesh::new(
+            PrimitiveTopology::TriangleList,
+            RenderAssetUsages::RENDER_WORLD,
+        )
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, points)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colours)
+        .with_inserted_indices(Indices::U32(faces));
+        pieces.push(world.resource_mut::<Assets<Mesh>>().add(mesh));
+    }
+    let glow = world
+        .resource_mut::<Assets<StandardMaterial>>()
+        .add(StandardMaterial {
+            unlit: true,
+            cull_mode: None,
+            alpha_mode: AlphaMode::Add,
+            fog_enabled: false,
+            ..default()
+        });
+    for mesh in pieces {
+        world.spawn((
+            Mesh3d(mesh),
+            MeshMaterial3d(glow.clone()),
+            Transform::default(),
+            bevy::camera::visibility::NoFrustumCulling,
+            bevy::light::NotShadowCaster,
+            MapPiece,
+        ));
+    }
+}
 /// Builds the selected map once models are ready, and rebuilds it whenever the
 /// selection changes. Also sets the matching sky and lighting.
 pub fn switch_map(
@@ -908,6 +1128,18 @@ pub fn switch_map(
             commands.insert_resource(GlobalAmbientLight {
                 color: Color::srgb(0.56, 0.62, 0.84),
                 brightness: 380.,
+                ..default()
+            });
+        }
+        Map::Glacier => {
+            glacier(&mut commands, &mut meshes, &palette, &models);
+            // Moonlight on snow under a deep blue sky.
+            clear.0 = Color::srgb(0.035, 0.07, 0.15);
+            sun.illuminance = 3200.;
+            sun.color = Color::srgb(0.66, 0.8, 1.);
+            commands.insert_resource(GlobalAmbientLight {
+                color: Color::srgb(0.42, 0.58, 0.95),
+                brightness: 240.,
                 ..default()
             });
         }
@@ -1009,7 +1241,7 @@ pub fn player_spawn(map: Map, mode: Mode) -> Vec3 {
         Map::Sector05 => Vec3::new(0., 1., 14.),
         Map::Skyreach => Vec3::new(0., 1., 24.),
         Map::Foundry => Vec3::new(0., 1., 16.),
-        Map::Timberline => Vec3::new(0., 1., 16.),
+        Map::Timberline | Map::Glacier => Vec3::new(0., 1., 16.),
         Map::Range => Vec3::new(0., 1., 23.),
     }
 }

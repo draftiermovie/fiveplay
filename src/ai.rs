@@ -843,8 +843,9 @@ pub fn bots(
                     damage: melee_damage(bot.yaw, t.yaw),
                     weapon: WEAPON_MELEE as usize,
                 });
-                let gain = (1. - pos.distance(center) / 25.).max(0.05) * 0.8;
-                crate::audio::play(&mut commands, &settings, gain, |bank| bank.knife.clone());
+                crate::audio::play_at(&mut commands, &settings, eye, (0.8, 25., 0.), |b| {
+                    b.knife.clone()
+                });
             }
             continue;
         }
@@ -893,9 +894,8 @@ pub fn bots(
                 Effect(0.05),
             ));
         }
-        let gain = (1. - pos.distance(center) / 45.).max(0.15) * 0.9;
-        crate::audio::play(&mut commands, &settings, gain, |bank| {
-            bank.enemy_attack.clone()
+        crate::audio::play_at(&mut commands, &settings, start, (0.9, 45., 0.15), |b| {
+            b.enemy_attack.clone()
         });
     }
 

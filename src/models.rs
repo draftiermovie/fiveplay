@@ -60,9 +60,18 @@ pub enum Model {
     Flash,
     SupplyHealth,
     SupplyAmmo,
+    IceCabin,
+    IceTank,
+    IcePad,
+    IceRock,
+    SnowRidge,
+    IceMast,
+    IceCliff,
+    SnowPine,
+    RadarDome,
 }
 impl Model {
-    pub const ALL: [Model; 47] = [
+    pub const ALL: [Model; 56] = [
         Model::PlatformLargeGrass,
         Model::GroundTile,
         Model::Platform,
@@ -110,6 +119,15 @@ impl Model {
         Model::Flash,
         Model::SupplyHealth,
         Model::SupplyAmmo,
+        Model::IceCabin,
+        Model::IceTank,
+        Model::IcePad,
+        Model::IceRock,
+        Model::SnowRidge,
+        Model::IceMast,
+        Model::IceCliff,
+        Model::SnowPine,
+        Model::RadarDome,
     ];
     pub fn path(self) -> &'static str {
         match self {
@@ -160,6 +178,15 @@ impl Model {
             Model::Flash => "models/grenade-flash.glb",
             Model::SupplyHealth => "models/supply-health.glb",
             Model::SupplyAmmo => "models/supply-ammo.glb",
+            Model::IceCabin => "models/ice-cabin.glb",
+            Model::IceTank => "models/ice-tank.glb",
+            Model::IcePad => "models/ice-pad.glb",
+            Model::IceRock => "models/ice-rock.glb",
+            Model::SnowRidge => "models/snow-ridge.glb",
+            Model::IceMast => "models/ice-mast.glb",
+            Model::IceCliff => "models/ice-cliff.glb",
+            Model::SnowPine => "models/snow-pine.glb",
+            Model::RadarDome => "models/radar-dome.glb",
         }
     }
     /// Unscaled bounds for models fitted to arena collision geometry. The

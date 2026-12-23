@@ -74,7 +74,7 @@ mod tests {
             "models/characters/sentinel.glb",
             "models/sector-corridor-wall.glb",
             "models/skyreach-cliff.glb",
-            "ui/sentinel-preview.png",
+            "ui/maps/glacier.png",
             "ui/crosshairs/standard.png",
             "ui/maps/skyreach.png",
         ] {

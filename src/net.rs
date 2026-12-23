@@ -866,6 +866,7 @@ pub(crate) fn map_of(id: u8) -> Map {
         proto::MAP_SKYREACH => Map::Skyreach,
         proto::MAP_FOUNDRY => Map::Foundry,
         proto::MAP_TIMBERLINE => Map::Timberline,
+        proto::MAP_GLACIER => Map::Glacier,
         _ => Map::Sector05,
     }
 }
@@ -1056,17 +1057,14 @@ pub fn update(
                         Effect(0.05),
                     ));
                 }
-                let distance = from.distance(player.1.translation);
                 if silent {
                     // Only heard from close by.
-                    let gain = (1. - distance / 14.) * 0.6;
-                    if gain > 0. {
-                        crate::audio::play(&mut commands, &settings, gain, |b| b.silenced.clone());
-                    }
+                    crate::audio::play_at(&mut commands, &settings, from, (0.6, 14., 0.), |b| {
+                        b.silenced.clone()
+                    });
                 } else {
-                    let gain = (1. - distance / 45.).max(0.15) * 0.9;
-                    crate::audio::play(&mut commands, &settings, gain, |bank| {
-                        bank.enemy_attack.clone()
+                    crate::audio::play_at(&mut commands, &settings, from, (0.9, 45., 0.15), |b| {
+                        b.enemy_attack.clone()
                     });
                 }
             }
@@ -1327,6 +1325,7 @@ pub fn update(
             yaw: p.yaw,
             pitch: p.pitch,
             weapon: arsenal.selected as u8,
+            suit: arsenal.suit.to_byte(),
         };
         net.send_now(&state);
     }
@@ -1395,6 +1394,7 @@ fn apply(
             continue;
         };
         bot.team = score::team(bot.id());
+        bot.suit = p.suit;
         bot.health = if p.alive { p.health.max(1) as f32 } else { 0. };
         let feet = Vec3::from(p.pos) - Vec3::Y * CENTRE_TO_FEET;
         if p.alive && !net.was_alive[k] {

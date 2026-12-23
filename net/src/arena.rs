@@ -1,6 +1,6 @@
 //! Cover geometry and spawn scoring shared by the client and dedicated server.
 
-use crate::{MAP_FOUNDRY, MAP_RANGE, MAP_SKYREACH, MAP_TIMBERLINE, V3};
+use crate::{MAP_FOUNDRY, MAP_GLACIER, MAP_RANGE, MAP_SKYREACH, MAP_TIMBERLINE, V3};
 use std::cmp::Ordering;
 
 #[derive(Clone, Copy)]
@@ -202,6 +202,68 @@ pub fn timberline_blocks() -> Vec<(V3, V3, Ground)> {
     blocks
 }
 
+/// What a Glacier block is made of (how the client draws it).
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Frost {
+    /// The snowfield.
+    Snow,
+    /// The glacier's walls around the station.
+    Cliff,
+    /// The landing pad in the middle (the hill).
+    Pad,
+    /// A station module; its roof can be climbed from a crate.
+    Cabin,
+    Crate,
+    /// A fuel tank.
+    Tank,
+    /// A block of ice.
+    Ice,
+    /// A bank of packed snow, 1 m high.
+    Ridge,
+    /// The radio mast.
+    Mast,
+}
+/// Glacier's collidable geometry: (centre, size, frost). A polar station at
+/// night: a landing pad in the middle (the hill), station modules, fuel tanks
+/// and blocks of ice around it. Point-symmetric like the other layouts, and
+/// it keeps the same places clear (see the tests).
+pub fn glacier_blocks() -> Vec<(V3, V3, Frost)> {
+    use Frost::*;
+    let mut blocks = vec![
+        ([0., -0.5, 0.], [60., 1., 60.], Snow),
+        ([0., 3., -30.5], [62., 6., 1.], Cliff),
+        ([0., 3., 30.5], [62., 6., 1.], Cliff),
+        ([-30.5, 3., 0.], [1., 6., 62.], Cliff),
+        ([30.5, 3., 0.], [1., 6., 62.], Cliff),
+        ([0., 0.5, 0.], [12., 1., 8.], Pad),
+    ];
+    // One half of the station; the other is the same turned 180 degrees.
+    let half = [
+        // Two modules, and the crate that leads onto the first one's roof.
+        ([-11., 1.6, 12.], [9., 3.2, 4.5], Cabin),
+        ([13., 1.6, 12.], [4.5, 3.2, 9.], Cabin),
+        ([-11., 0.55, 8.9], [1.6, 1.1, 1.6], Crate),
+        // A bank of snow along the end, climbed in one step.
+        ([0., 0.5, 24.5], [14., 1., 4.], Ridge),
+        // Cover on the pad, and beside it.
+        ([3.4, 1.55, 2.2], [1.6, 1.1, 1.6], Crate),
+        ([5.5, 1.1, 9.5], [2.2, 2.2, 5.], Tank),
+        // Ice.
+        ([12.5, 0.9, -2.8], [2.6, 1.8, 3.], Ice),
+        ([-18.5, 1.5, 6.], [3., 3., 2.6], Ice),
+        ([18.6, 0.7, 13.5], [2.6, 1.4, 2.4], Ice),
+        ([-15., 0.6, 24.], [3., 1.2, 2.4], Ice),
+        ([25., 0.6, -4.8], [3., 1.2, 1.], Ice),
+        ([-3., 4.5, 16.5], [1., 9., 1.], Mast),
+        ([19., 0.55, 2.4], [1.6, 1.1, 1.6], Crate),
+    ];
+    for (pos, size, frost) in half {
+        blocks.push((pos, size, frost));
+        blocks.push(([-pos[0], pos[1], -pos[2]], size, frost));
+    }
+    blocks
+}
+
 /// Interior cover bounding boxes. The server has no physics world, so the
 /// spawn check uses the same Foundry blocks and interior cover dimensions.
 pub fn spawn_cover(map: u8) -> Vec<(V3, V3)> {
@@ -213,6 +275,12 @@ pub fn spawn_cover(map: u8) -> Vec<(V3, V3)> {
     }
     if map == MAP_TIMBERLINE {
         return timberline_blocks()
+            .into_iter()
+            .map(|(p, size, _)| (p, size))
+            .collect();
+    }
+    if map == MAP_GLACIER {
+        return glacier_blocks()
             .into_iter()
             .map(|(p, size, _)| (p, size))
             .collect();

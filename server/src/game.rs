@@ -47,6 +47,7 @@ pub fn parse_rotation(text: &str) -> Rotation {
                 "skyreach" => MAP_SKYREACH,
                 "foundry" => MAP_FOUNDRY,
                 "timberline" => MAP_TIMBERLINE,
+                "glacier" => MAP_GLACIER,
                 _ => return None,
             };
             let mode = match mode.trim().to_ascii_lowercase().as_str() {
@@ -67,6 +68,7 @@ pub fn map_name(map: u8) -> &'static str {
         MAP_SKYREACH => "skyreach",
         MAP_FOUNDRY => "foundry",
         MAP_TIMBERLINE => "timberline",
+        MAP_GLACIER => "glacier",
         _ => "sector05",
     }
 }
@@ -97,6 +99,8 @@ pub struct Player {
     pub yaw: f32,
     pub pitch: f32,
     pub weapon: u8,
+    /// What the soldier wears (`suit`), passed on to everyone.
+    pub suit: u8,
     pub last_seen: f32,
     pub hurt_time: f32,
     pub died_at: f32,
@@ -278,8 +282,10 @@ impl Game {
                 yaw,
                 pitch,
                 weapon,
+                suit,
             } => {
                 let p = self.players[id].as_mut().unwrap();
+                p.suit = suit;
                 if p.alive && life == p.life {
                     p.pos = pos;
                     p.vel = vel;
@@ -530,6 +536,12 @@ impl Game {
             yaw: 0.,
             pitch: 0.,
             weapon: 0,
+            // People send theirs; bots vary, in the plainer paints.
+            suit: if bot.is_some() {
+                suit::pack([0, 2, 1, 3, 0, 6][id % 6], [0, 1, 2, 0, 3, 1][id % 6])
+            } else {
+                0
+            },
             last_seen: self.now,
             hurt_time: 99.,
             died_at: -99.,
@@ -1170,6 +1182,7 @@ impl Game {
                     yaw: p.yaw,
                     pitch: p.pitch,
                     weapon: p.weapon,
+                    suit: p.suit,
                     vote: p.vote,
                     ping: if p.bot.is_some() { 0 } else { p.ping },
                     kind: match (&p.bot, p.held_since) {
@@ -2261,6 +2274,7 @@ mod tests {
             yaw: 0.,
             pitch: 0.,
             weapon: 0,
+            suit: 0x21,
         };
         g.handle(addr(1), state(life.wrapping_sub(1)));
         assert_eq!(g.players[a].as_ref().unwrap().pos, spawn);

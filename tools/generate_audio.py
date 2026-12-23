@@ -241,6 +241,9 @@ save("jump_a.wav", level(jump(1, 0.40, 1.0), 0.40))
 save("jump_b.wav", level(jump(2, 0.36, 1.15), 0.36))
 save("jump_c.wav", level(jump(3, 0.31, 0.88), 0.40))
 save("land.wav", level(footstep(random.Random(31), 0.16, 1.8), 0.16))
+# Other people's steps, one at a time (heard from where they are).
+for index in range(4):
+    save(f"step{index}.wav", level(footstep(random.Random(60 + index), 0.2, 1), 0.5))
 save("walking.wav", level(walking(), 0.125))
 save("menu.wav", [
     sum(math.sin(math.tau * f * i / RATE) * 0.045 for f in [55, 82.5, 110, 164.999])

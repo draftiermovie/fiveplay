@@ -51,6 +51,10 @@ pub struct Bot {
     pub blind: f32,
     /// Its last shot was silenced (online players).
     pub silent: bool,
+    /// What it wears online (see `suits`).
+    pub suit: u8,
+    /// Metres walked since its last footstep was heard.
+    pub stride: f32,
     /// How good it is this match, and the mistake it is making.
     pub skill: Skill,
     pub blunder: Blunder,
@@ -100,6 +104,8 @@ impl Bot {
             kick: 0.,
             blind: 0.,
             silent: false,
+            suit: 0,
+            stride: 0.,
             skill: Skill::new(0.5),
             blunder: default(),
             noticed: 0.,

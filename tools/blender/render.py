@@ -5,6 +5,7 @@
 Give .glb names (without .glb) to render just those; `sentinel:run:8` renders
 the Sentinel at frame 8 of a clip, and `portrait` the Loadout's picture."""
 import math
+import os
 import sys
 from pathlib import Path
 
@@ -27,7 +28,12 @@ def light(at, energy, size, colour=(1, 1, 1), target=(0, 0, 0)):
 def load(name):
     folder = MODELS / "characters" if name == "sentinel" else MODELS
     bpy.ops.import_scene.gltf(filepath=str(folder / f"{name}.glb"))
-    return list(bpy.context.selected_objects)
+    loaded = list(bpy.context.selected_objects)
+    for o in loaded:
+        # One helmet at a time: FIVEPLAY_HELMET=0..3.
+        if o.name.startswith("helmet-") and o.name != f"helmet-{os.environ.get('FIVEPLAY_HELMET', '0')}":
+            bpy.data.objects.remove(o)
+    return [o for o in bpy.context.scene.objects if o.select_get()]
 
 
 def aim(view, size, transparent=False, samples=24, margin=1.05):

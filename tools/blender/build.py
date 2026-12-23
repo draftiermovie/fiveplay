@@ -12,6 +12,7 @@ ROOT = HERE.parent.parent
 sys.path.insert(0, str(HERE))
 import bpy
 
+import glacier
 import guns
 import scenery
 import sentinel
@@ -53,6 +54,10 @@ fresh()
 parts = sentinel.build()
 export(list(parts.values()), MODELS / "characters" / "sentinel.glb", animations=True)
 print("sentinel:", sum(len(p.vertices) - 2 for o in parts.values() if o.data for p in o.data.polygons), "triangles")
+# Only the first helmet shows in the .blend; unhide the others to edit them.
+for i in range(1, len(sentinel.HELMETS)):
+    parts[f"helmet-{i}"].hide_set(True)
 save("sentinel.blend")
 family(guns, "guns.blend")
 family(scenery, "scenery.blend")
+family(glacier, "glacier.blend")

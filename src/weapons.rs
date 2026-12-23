@@ -218,6 +218,8 @@ pub struct Arsenal {
     pub attachments: [Attachment; WEAPONS.len()],
     /// Each gun's paint (see `skins`).
     pub skins: [usize; WEAPONS.len()],
+    /// What the soldier wears (see `suits`).
+    pub suit: crate::suits::Suit,
     pub cooldown: f32,
     pub reload: f32,
     /// Rounds of the current burst still to fire.
@@ -239,6 +241,7 @@ impl Default for Arsenal {
             reserve: RESERVE,
             attachments: default(),
             skins: default(),
+            suit: default(),
             cooldown: 0.,
             reload: 0.,
             burst: 0,
@@ -264,6 +267,7 @@ impl Arsenal {
             selected: self.selected,
             attachments: self.attachments,
             skins: self.skins,
+            suit: self.suit,
             ..default()
         };
         self.ammo = std::array::from_fn(|i| self.gun(i).magazine);

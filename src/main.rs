@@ -30,6 +30,7 @@ mod skins;
 mod soldier;
 mod spectate;
 mod streaks;
+mod suits;
 mod supply;
 mod theme;
 mod touch;
@@ -77,6 +78,7 @@ fn main() {
         selected: saved.weapon,
         attachments: saved.attachments,
         skins: saved.skins,
+        suit: saved.suit,
         ..Default::default()
     };
     arsenal.deploy();
@@ -217,7 +219,16 @@ fn main() {
                 combat::effects,
                 soldier::animate,
                 soldier::paint,
-                (weapons::skins, skins::paint, skins::announce),
+                (
+                    weapons::skins,
+                    skins::paint,
+                    skins::announce,
+                    suits::dress_bots,
+                    suits::view,
+                    suits::wear,
+                    suits::announce,
+                )
+                    .chain(),
                 nameplates::spawn,
                 nameplates::update,
                 (ui::refresh, ui::hud_widgets, practice::panel),
@@ -235,9 +246,9 @@ fn main() {
                 ui::sliders,
                 objective::visuals,
                 (supply::dress, supply::visuals),
-                world::animate,
+                (world::animate, world::snowfall),
                 audio::music,
-                audio::footsteps,
+                (audio::footsteps, audio::steps, audio::place).chain(),
             )
                 .chain(),
         )
@@ -489,7 +500,16 @@ fn smoke_test(
             .spawn(Screenshot::primary_window())
             .observe(save_to_disk("timberline-preview.png"));
         *stage = 9;
-    } else if *stage == 9 && t > 21.0 + soak {
+    } else if *stage == 9 && t > 20.0 + soak {
+        session.map = Map::Glacier;
+        actions.0.push(ui::Action::Launch);
+        *stage = 10;
+    } else if *stage == 10 && t > 23.0 + soak {
+        commands
+            .spawn(Screenshot::primary_window())
+            .observe(save_to_disk("glacier-preview.png"));
+        *stage = 11;
+    } else if *stage == 11 && t > 25.0 + soak {
         info!("objective: blue {} red {}", session.blue, session.red);
         for id in board.standings() {
             info!(

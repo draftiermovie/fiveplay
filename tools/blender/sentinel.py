@@ -2,8 +2,8 @@
 +Z, 1.87 m tall, matching the hit areas in `src/combat.rs`.
 
 The parts are separate objects joined in a tree (root > legs, torso > arms,
-head). The game turns `arm-right` and `arm-left` to aim, colours the "team"
-material, and hangs the rifle on `arm-right`, so keep those names."""
+head > helmets). The game turns `arm-right` and `arm-left` to aim, colours the "team"
+material and the armour, shows one of the `helmet-N` parts, and hangs the rifle on `arm-right`, so keep those names."""
 import math
 
 import bpy
@@ -58,21 +58,82 @@ def torso():
 
 
 def head():
+    """The face, visor and jaw guard; a helmet goes on top."""
     m = Model("head", ao=0.09)
     m.ball("suit", (0, 1.69, 0.005), (0.19, 0.25, 0.21), detail=2)
-    # Helmet shell, brim and jaw guard around a wrap-around visor.
-    m.ball("armour", (0, 1.735, -0.008), (0.25, 0.27, 0.285), detail=2, floor=-0.14)
-    m.box("armour", (0, 1.775, 0.118), (0.17, 0.03, 0.05), rot=(12, 0, 0), bevel=0.01)
     m.box("armour-dark", (0, 1.62, 0.066), (0.15, 0.075, 0.11), top=(1.15, 1.1), bevel=0.022)
     m.box("polymer", (0, 1.615, 0.125), (0.06, 0.035, 0.02), bevel=0.006)
     m.ball("visor", (0, 1.70, 0.03), (0.205, 0.085, 0.215), detail=2)
     for s in (-1, 1):
-        m.box("armour", (s * 0.098, 1.66, 0.02), (0.035, 0.12, 0.13), bevel=0.012)
         m.tube("armour-dark", (s * 0.122, 1.71, -0.012), 0.034, 0.03, axis="x", sides=12, bevel=0.005)
         m.tube("team", (s * 0.138, 1.71, -0.012), 0.016, 0.006, axis="x", sides=10)
-    # A crest in the player's colour.
-    m.plate("team", [(0.115, 1.822), (0.06, 1.876), (-0.04, 1.892), (-0.12, 1.85), (-0.155, 1.76), (-0.13, 1.75), (-0.05, 1.82), (0.06, 1.82)], 0.028, bevel=0.006)
     return m
+
+
+def crest(m, top=0.0, width=0.028):
+    """A ridge in the player's colour, `top` metres taller than usual."""
+    m.plate("team", [(0.115, 1.822), (0.06, 1.876 + top * 0.6), (-0.04, 1.892 + top), (-0.12, 1.85 + top), (-0.155 - top * 0.5, 1.76), (-0.13, 1.75), (-0.05, 1.82), (0.06, 1.82)], width, bevel=0.006)
+
+
+def trooper():
+    """Shell, brim and cheek guards."""
+    m = Model("helmet-0", ao=0.09)
+    m.ball("armour", (0, 1.735, -0.008), (0.25, 0.27, 0.285), detail=2, floor=-0.14)
+    m.box("armour", (0, 1.775, 0.118), (0.17, 0.03, 0.05), rot=(12, 0, 0), bevel=0.01)
+    for s in (-1, 1):
+        m.box("armour", (s * 0.098, 1.66, 0.02), (0.035, 0.12, 0.13), bevel=0.012)
+    crest(m)
+    return m
+
+
+def recon():
+    """A light cap with raised goggles, a side lamp and an aerial."""
+    m = Model("helmet-1", ao=0.09)
+    m.ball("armour", (0, 1.74, -0.012), (0.236, 0.25, 0.27), detail=2, floor=-0.06)
+    m.box("armour", (0, 1.752, 0.142), (0.18, 0.016, 0.1), rot=(10, 0, 0), bevel=0.007)
+    m.tube("armour-dark", (0, 1.775, -0.012), 0.125, 0.022, axis="y", sides=20)
+    for s in (-1, 1):
+        m.tube("polymer", (s * 0.045, 1.812, 0.118), 0.036, 0.05, sides=14, rot=(-24, 0, 0), bevel=0.006)
+        m.tube("visor", (s * 0.045, 1.822, 0.141), 0.026, 0.012, sides=14, rot=(-24, 0, 0))
+    m.box("armour-dark", (0.135, 1.77, 0.04), (0.035, 0.04, 0.09), bevel=0.008)
+    m.tube("glow", (0.135, 1.77, 0.088), 0.014, 0.01, sides=10)
+    m.tube("polymer", (-0.132, 1.86, -0.03), 0.005, 0.26, axis="y", sides=6)
+    m.box("team", (0, 1.862, -0.035), (0.05, 0.016, 0.15), bevel=0.005)
+    m.box("team", (0, 1.75, -0.146), (0.08, 0.03, 0.012), bevel=0.004)
+    return m
+
+
+def heavy():
+    """A bulky shell with plates framing the visor and a neck guard."""
+    m = Model("helmet-2", ao=0.1)
+    m.ball("armour", (0, 1.742, -0.012), (0.285, 0.29, 0.315), detail=2, floor=-0.12)
+    m.box("armour", (0, 1.788, 0.105), (0.225, 0.07, 0.09), top=(0.85, 0.6), rot=(8, 0, 0), bevel=0.016)
+    m.box("armour", (0, 1.606, 0.098), (0.17, 0.085, 0.09), top=(1.15, 1.1), bevel=0.02)
+    m.box("armour-dark", (0, 1.604, 0.146), (0.07, 0.045, 0.014), bevel=0.005)
+    for s in (-1, 1):
+        m.box("armour", (s * 0.12, 1.66, 0.02), (0.05, 0.16, 0.18), rot=(0, 0, s * 4), bevel=0.016)
+        m.box("team", (s * 0.149, 1.655, 0.03), (0.008, 0.022, 0.1), bevel=0.003)
+        m.box("armour-dark", (s * 0.075, 1.875, -0.02), (0.035, 0.022, 0.16), rot=(0, 0, s * -22), bevel=0.008)
+    m.box("armour-dark", (0, 1.625, -0.12), (0.2, 0.1, 0.06), top=(1.1, 1), rot=(-14, 0, 0), bevel=0.016)
+    m.box("team", (0, 1.892, -0.02), (0.045, 0.014, 0.17), bevel=0.005)
+    return m
+
+
+def commander():
+    """The trooper's shell under a tall swept crest, with side fins."""
+    m = Model("helmet-3", ao=0.09)
+    m.ball("armour", (0, 1.735, -0.008), (0.248, 0.27, 0.285), detail=2, floor=-0.14)
+    m.plate("armour", [(0.15, 1.752), (0.135, 1.80), (0.06, 1.868), (0.02, 1.87), (0.06, 1.77)], 0.12, bevel=0.012)
+    crest(m, top=0.075, width=0.036)
+    m.box("armour-dark", (0, 1.85, -0.03), (0.075, 0.05, 0.2), bevel=0.012)
+    for s in (-1, 1):
+        m.box("armour", (s * 0.1, 1.655, 0.03), (0.035, 0.13, 0.14), bevel=0.012)
+        m.plate("brass", [(0.02, 1.735), (-0.02, 1.765), (-0.15, 1.83), (-0.13, 1.76), (-0.06, 1.71)], 0.014, x=s * 0.135, bevel=0.004)
+    m.box("brass", (0, 1.795, 0.137), (0.05, 0.035, 0.014), rot=(-20, 0, 0), bevel=0.005)
+    return m
+
+
+HELMETS = [trooper, recon, heavy, commander]
 
 
 def thicker(m, x, by):
@@ -170,6 +231,12 @@ def build():
         o = model.build(pivot=pivots[name])
         o.parent = objects[parents[name]]
         o.location = to_blender(Vector(pivots[name]) - Vector(pivots[parents[name]]))
+        objects[name] = o
+    # Every helmet is in the file; the game shows the one being worn.
+    for i, helmet in enumerate(HELMETS):
+        name = f"helmet-{i}"
+        o = helmet().build(pivot=pivots["head"])
+        o.parent = objects["head"]
         objects[name] = o
     rest = {n: o.location.copy() for n, o in objects.items()}
     animate(objects, rest)

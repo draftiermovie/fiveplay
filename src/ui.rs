@@ -80,6 +80,9 @@ pub enum Action {
     Attach(Attachment),
     /// Paint the selected weapon with a skin (see `skins`).
     Skin(usize),
+    /// Wear an armour paint or a helmet (see `suits`).
+    SuitPaint(usize),
+    SuitHelmet(usize),
     /// Go to the practice range.
     Practice,
     /// Connect to the server address shown on the main menu.
@@ -186,23 +189,25 @@ pub struct UiAssets {
     pub display_font: Handle<Font>,
     /// Slanted HUD shapes (HP bar, match bar).
     pub hud: HudShapes,
+    /// The live view of the player's soldier (see `suits`).
     pub player_preview: Handle<Image>,
     /// Vote card images.
     pub map_sector05: Handle<Image>,
     pub map_skyreach: Handle<Image>,
     pub map_foundry: Handle<Image>,
     pub map_timberline: Handle<Image>,
+    pub map_glacier: Handle<Image>,
 }
 impl UiAssets {
     /// Every texture the loading screen waits on.
     pub fn handles(&self) -> impl Iterator<Item = &Handle<Image>> {
         [
             &self.banner,
-            &self.player_preview,
             &self.map_sector05,
             &self.map_skyreach,
             &self.map_foundry,
             &self.map_timberline,
+            &self.map_glacier,
         ]
         .into_iter()
     }
@@ -618,6 +623,7 @@ fn map_image(ui: &UiAssets, map: Map) -> Handle<Image> {
         Map::Skyreach => ui.map_skyreach.clone(),
         Map::Foundry => ui.map_foundry.clone(),
         Map::Timberline => ui.map_timberline.clone(),
+        Map::Glacier => ui.map_glacier.clone(),
         // Never shown: the range is not on the map strip.
         Map::Range => ui.map_sector05.clone(),
     }
@@ -1298,7 +1304,7 @@ fn menu_screen(
                             ImageNode::new(ui.player_preview.clone()),
                             Node {
                                 height: px(270),
-                                aspect_ratio: Some(320. / 366.),
+                                aspect_ratio: Some(640. / 732.),
                                 ..default()
                             },
                         ));
@@ -1352,6 +1358,7 @@ fn menu_screen(
                         theme::TEXT_MUTED,
                     );
                     skin_picker(card, arsenal, career);
+                    suit_picker(card, arsenal, career);
                 });
             });
         }
@@ -1632,7 +1639,7 @@ fn menu_screen(
                         ImageNode::new(ui.player_preview.clone()),
                         Node {
                             width: percent(100),
-                            aspect_ratio: Some(320. / 366.),
+                            aspect_ratio: Some(640. / 732.),
                             ..default()
                         },
                     ));
@@ -2149,20 +2156,88 @@ pub fn weapon_short(index: usize) -> &'static str {
 }
 /// The skins of the selected gun; locked ones say what they take.
 fn skin_picker(card: &mut ChildSpawnerCommands, arsenal: &Arsenal, career: &Career) {
-    let chosen = arsenal.skins[arsenal.selected];
     kicker(
         card,
         &format!("SKIN  /  {}", weapon_short(arsenal.selected)),
         theme::TEXT_MUTED,
     );
+    swatch_row(
+        card,
+        arsenal.skins[arsenal.selected],
+        crate::skins::SKINS.iter().enumerate().map(|(i, skin)| {
+            let open = crate::skins::unlocked(i, career.kills);
+            Swatch {
+                action: Action::Skin(i),
+                colour: Some(skin.tint.unwrap_or(Color::srgb(0.45, 0.48, 0.58))),
+                open,
+                label: if open {
+                    skin.name.into()
+                } else {
+                    format!("{} KILLS", skin.kills)
+                },
+            }
+        }),
+    );
+}
+/// The soldier's armour paints and helmets.
+fn suit_picker(card: &mut ChildSpawnerCommands, arsenal: &Arsenal, career: &Career) {
+    use crate::suits::{HELMETS, PAINTS, helmet_unlocked, paint_unlocked};
+    kicker(card, "ARMOUR  /  SENTINEL", theme::TEXT_MUTED);
+    swatch_row(
+        card,
+        arsenal.suit.paint,
+        PAINTS.iter().enumerate().map(|(i, paint)| {
+            let open = paint_unlocked(i, career);
+            Swatch {
+                action: Action::SuitPaint(i),
+                colour: Some(paint.swatch()),
+                open,
+                label: if open {
+                    paint.name.into()
+                } else {
+                    format!("{} KILLS", paint.kills)
+                },
+            }
+        }),
+    );
+    swatch_row(
+        card,
+        arsenal.suit.helmet,
+        HELMETS.iter().enumerate().map(|(i, helmet)| {
+            let open = helmet_unlocked(i, career);
+            Swatch {
+                action: Action::SuitHelmet(i),
+                colour: None,
+                open,
+                label: if open {
+                    helmet.name.into()
+                } else {
+                    format!("{} WINS", helmet.wins)
+                },
+            }
+        }),
+    );
+}
+/// One choice in a `swatch_row`.
+struct Swatch {
+    action: Action,
+    /// A bar of colour over the name.
+    colour: Option<Color>,
+    open: bool,
+    label: String,
+}
+fn swatch_row(
+    card: &mut ChildSpawnerCommands,
+    chosen: usize,
+    swatches: impl Iterator<Item = Swatch>,
+) {
     card.spawn(Node {
         flex_direction: FlexDirection::Row,
         column_gap: px(8),
         ..default()
     })
     .with_children(|row| {
-        for (i, skin) in crate::skins::SKINS.iter().enumerate() {
-            let open = crate::skins::unlocked(i, career.kills);
+        for (i, swatch) in swatches.enumerate() {
             let kind = if i == chosen {
                 Kind::Selected
             } else {
@@ -2172,12 +2247,12 @@ fn skin_picker(card: &mut ChildSpawnerCommands, arsenal: &Arsenal, career: &Care
             row.spawn((
                 Button,
                 Hovered::default(),
-                Action::Skin(i),
+                swatch.action,
                 look,
                 Node {
                     flex_grow: 1.,
                     flex_basis: px(0),
-                    height: px(70),
+                    height: px(if swatch.colour.is_some() { 58. } else { 38. }),
                     padding: UiRect::all(px(8)),
                     border: UiRect::all(px(look.width)),
                     flex_direction: FlexDirection::Column,
@@ -2188,20 +2263,24 @@ fn skin_picker(card: &mut ChildSpawnerCommands, arsenal: &Arsenal, career: &Care
                 BorderColor::all(look.edge),
             ))
             .with_children(|b| {
-                let swatch = skin.tint.unwrap_or(Color::srgb(0.45, 0.48, 0.58));
-                b.spawn((
-                    Node {
-                        width: percent(100),
-                        height: px(18),
-                        ..default()
-                    },
-                    BackgroundColor(swatch.with_alpha(if open { 1. } else { 0.25 })),
-                ));
-                if open {
-                    text(b, skin.name, 11., theme::TEXT);
-                } else {
-                    text(b, &format!("{} KILLS", skin.kills), 11., theme::TEXT_MUTED);
+                if let Some(colour) = swatch.colour {
+                    b.spawn((
+                        Node {
+                            width: percent(100),
+                            height: px(14),
+                            border: UiRect::all(px(1)),
+                            ..default()
+                        },
+                        BackgroundColor(colour.with_alpha(if swatch.open { 1. } else { 0.25 })),
+                        BorderColor::all(theme::TEXT_MUTED.with_alpha(0.4)),
+                    ));
                 }
+                let tint = if swatch.open {
+                    theme::TEXT
+                } else {
+                    theme::TEXT_MUTED
+                };
+                text(b, &swatch.label, 11., tint);
             });
         }
     });
@@ -3001,15 +3080,17 @@ fn hud(
 }
 pub fn setup(mut commands: Commands, assets: Res<AssetServer>, mut images: ResMut<Assets<Image>>) {
     commands.insert_resource(UiState(Screen::Results));
+    let player_preview = crate::suits::setup_view(&mut commands, &mut images);
     commands.insert_resource(UiAssets {
         banner: assets.load("ui/banner.png"),
         display_font: assets.load("fonts/Montserrat.ttf"),
         hud: hud_shapes(&mut images),
-        player_preview: assets.load("ui/sentinel-preview.png"),
+        player_preview,
         map_sector05: assets.load("ui/maps/sector05.png"),
         map_skyreach: assets.load("ui/maps/skyreach.png"),
         map_foundry: assets.load("ui/maps/foundry.png"),
         map_timberline: assets.load("ui/maps/timberline.png"),
+        map_glacier: assets.load("ui/maps/glacier.png"),
     });
     commands.insert_resource(Crosshairs {
         images: CROSSHAIRS
@@ -3039,6 +3120,7 @@ pub fn setup(mut commands: Commands, assets: Res<AssetServer>, mut images: ResMu
         ],
         land: assets.load("audio/land.wav"),
         walking: assets.load("audio/walking.wav"),
+        steps: std::array::from_fn(|i| assets.load(format!("audio/step{i}.wav"))),
         music: assets.load("audio/menu.wav"),
     });
 }
@@ -3604,6 +3686,18 @@ pub fn interact(
                 arsenal.attachments[i] = attachment;
                 state.0 = Screen::Loading;
             }
+            Action::SuitPaint(i) => {
+                if crate::suits::paint_unlocked(i, &career) {
+                    arsenal.suit.paint = i;
+                    state.0 = Screen::Loading;
+                }
+            }
+            Action::SuitHelmet(i) => {
+                if crate::suits::helmet_unlocked(i, &career) {
+                    arsenal.suit.helmet = i;
+                    state.0 = Screen::Loading;
+                }
+            }
             Action::Skin(i) => {
                 if crate::skins::unlocked(i, career.kills) {
                     let gun = arsenal.selected;
@@ -4077,6 +4171,7 @@ fn vote_cards(p: &mut ChildSpawnerCommands, ui: &UiAssets, vote: &crate::vote::V
                 Map::Skyreach => ui.map_skyreach.clone(),
                 Map::Foundry => ui.map_foundry.clone(),
                 Map::Timberline => ui.map_timberline.clone(),
+                Map::Glacier => ui.map_glacier.clone(),
             };
             let mut frame = ImageNode::new(image);
             frame.color = base;

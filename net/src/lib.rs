@@ -11,7 +11,7 @@
 //! (alive, enemies, range, fire rate) before applying damage.
 
 pub const MAGIC: [u8; 2] = *b"FP";
-pub const VERSION: u8 = 8;
+pub const VERSION: u8 = 9;
 pub const DEFAULT_PORT: u16 = 7777;
 /// Players per server. The client shows remote players with its six bot
 /// avatars, so this is one local player plus six others at most.
@@ -50,8 +50,26 @@ pub const MAP_FOUNDRY: u8 = 2;
 pub const MAP_TIMBERLINE: u8 = 3;
 /// The offline practice range; servers never run it.
 pub const MAP_RANGE: u8 = 4;
+pub const MAP_GLACIER: u8 = 5;
 /// Every map, in menu order.
-pub const MAPS: [u8; 4] = [MAP_SECTOR05, MAP_SKYREACH, MAP_FOUNDRY, MAP_TIMBERLINE];
+pub const MAPS: [u8; 5] = [
+    MAP_SECTOR05,
+    MAP_SKYREACH,
+    MAP_FOUNDRY,
+    MAP_TIMBERLINE,
+    MAP_GLACIER,
+];
+
+/// What a player's soldier wears, in one byte: the armour's paint in the low
+/// half, the helmet in the high half. The server only passes it on.
+pub mod suit {
+    pub fn pack(paint: u8, helmet: u8) -> u8 {
+        (paint & 15) | (helmet & 15) << 4
+    }
+    pub fn unpack(byte: u8) -> (u8, u8) {
+        (byte & 15, byte >> 4)
+    }
+}
 
 /// Gun Game weapon order (weapon numbers): assault rifle, SMG, burst rifle,
 /// shotgun, machine gun, sniper, sidearm. `GUN_STEP` kills on each; a kill on the last one wins.
@@ -224,10 +242,19 @@ pub fn supply_spot(map: u8, index: usize) -> [f32; 2] {
         [14., -20.],
         [-14., 20.],
     ];
+    const GLACIER: [[f32; 2]; SUPPLY_COUNT] = [
+        [0., 20.],
+        [0., -20.],
+        [9., 0.],
+        [-9., 0.],
+        [18., -20.],
+        [-18., 20.],
+    ];
     let spots = match map {
         MAP_SKYREACH => &SKYREACH,
         MAP_FOUNDRY => &FOUNDRY,
         MAP_TIMBERLINE => &TIMBERLINE,
+        MAP_GLACIER => &GLACIER,
         _ => &SECTOR05,
     };
     spots[index % SUPPLY_COUNT]
@@ -333,6 +360,8 @@ pub enum ClientMsg {
         yaw: f32,
         pitch: f32,
         weapon: u8,
+        /// See `suit`.
+        suit: u8,
     },
     /// A tracer, relayed to everyone else.
     Shot {
@@ -536,6 +565,7 @@ pub struct PlayerState {
     pub yaw: f32,
     pub pitch: f32,
     pub weapon: u8,
+    pub suit: u8,
     /// Option voted for in the map vote, or `NONE`.
     pub vote: u8,
     /// Round trip to the server in ms (people only).
@@ -660,6 +690,7 @@ impl ClientMsg {
                 yaw,
                 pitch,
                 weapon,
+                suit,
             } => {
                 let mut w = Writer::new(2);
                 w.u16(*life);
@@ -668,6 +699,7 @@ impl ClientMsg {
                 w.f32(*yaw);
                 w.f32(*pitch);
                 w.u8(*weapon);
+                w.u8(*suit);
                 w
             }
             ClientMsg::Shot { from, to, silent } => {
@@ -746,6 +778,7 @@ impl ClientMsg {
                 yaw: r.f32()?,
                 pitch: r.f32()?,
                 weapon: r.u8()?,
+                suit: r.u8()?,
             },
             3 => ClientMsg::Shot {
                 from: r.v3()?,
@@ -836,6 +869,7 @@ impl ServerMsg {
                     w.f32(p.yaw);
                     w.f32(p.pitch);
                     w.u8(p.weapon);
+                    w.u8(p.suit);
                     w.u8(p.vote);
                     w.u16(p.ping);
                     w.u8(p.kind);
@@ -995,6 +1029,7 @@ impl ServerMsg {
                         yaw: r.f32()?,
                         pitch: r.f32()?,
                         weapon: r.u8()?,
+                        suit: r.u8()?,
                         vote: r.u8()?,
                         ping: r.u16()?,
                         kind: r.u8()?,
@@ -1075,6 +1110,7 @@ mod tests {
                 yaw: 1.5,
                 pitch: -0.2,
                 weapon: 4,
+                suit: 0x21,
             },
             ClientMsg::Shot {
                 from: [0.; 3],
@@ -1161,6 +1197,7 @@ mod tests {
                 yaw: 0.3,
                 pitch: 0.1,
                 weapon: 2,
+                suit: 0x13,
                 vote: 0,
                 ping: 37,
                 kind: KIND_AWAY,
@@ -1258,9 +1295,14 @@ mod tests {
     /// written without bumping `VERSION` would let them connect and then
     /// misread each other. When this fails: if the change is wanted, bump
     /// `VERSION` and add a line for it (old lines stay as a record).
-    const RELEASED: &[(u8, u64)] = &[(7, FINGERPRINT_V7), (8, FINGERPRINT_V8)];
+    const RELEASED: &[(u8, u64)] = &[
+        (7, FINGERPRINT_V7),
+        (8, FINGERPRINT_V8),
+        (9, FINGERPRINT_V9),
+    ];
     const FINGERPRINT_V7: u64 = 0x632b_21b8_24ad_374d;
     const FINGERPRINT_V8: u64 = 0x9cae_b04e_a740_80ef;
+    const FINGERPRINT_V9: u64 = 0x6959_0812_cc8a_9f33;
     #[test]
     fn the_wire_layout_matches_the_protocol_version() {
         let now = fingerprint();
@@ -1341,26 +1383,32 @@ mod tests {
         assert!((2..SUPPLY_COUNT).all(|i| supply_kind(i) == SUPPLY_AMMO));
     }
     #[test]
-    fn timberline_keeps_spawns_bases_hill_and_supplies_clear() {
+    fn layouts_keep_spawns_bases_hill_and_supplies_clear() {
         let mut points: Vec<V3> = (0..6).map(spawn_point).collect();
         points.extend([rules::base(0), rules::base(1)]);
         // The offline spawns (free for all, team) and the bots' probe.
         points.extend([[0., 0., 16.], [24., 0., 6.], [20., 0., 25.]]);
-        let blocks = arena::timberline_blocks();
-        for (pos, size, ground) in &blocks {
-            if pos[1] + size[1] * 0.5 < 0.1 || *ground == arena::Ground::Cliff {
+        for map in [MAP_TIMBERLINE, MAP_GLACIER] {
+            let blocks = arena::spawn_cover(map);
+            clear_and_symmetric(&blocks, &points);
+        }
+    }
+    fn clear_and_symmetric(blocks: &[(V3, V3)], points: &[V3]) {
+        for (pos, size) in blocks {
+            // The floor and the walls around the arena.
+            if pos[1] + size[1] * 0.5 < 0.1 || size[0].max(size[2]) > 60. {
                 continue;
             }
-            for p in &points {
+            for p in points {
                 let inside = (p[0] - pos[0]).abs() < size[0] * 0.5 + 0.8
                     && (p[2] - pos[2]).abs() < size[2] * 0.5 + 0.8;
                 assert!(!inside, "{p:?} is blocked by {pos:?} {size:?}");
             }
         }
         // Point-symmetric, and the hill stays below King of the Hill's limit.
-        for (pos, size, _) in &blocks {
+        for (pos, size) in blocks {
             let mirror = [-pos[0], pos[1], -pos[2]];
-            assert!(blocks.iter().any(|(p, s, _)| *p == mirror && s == size));
+            assert!(blocks.iter().any(|(p, s)| *p == mirror && s == size));
         }
         assert!(blocks[6].0[1] + blocks[6].1[1] * 0.5 < rules::HILL_TOP);
     }

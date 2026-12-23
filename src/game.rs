@@ -90,17 +90,26 @@ pub enum Map {
     /// A woodland clearing at golden hour: a rock outcrop, pines, boulders
     /// and fallen logs.
     Timberline,
+    /// A polar station at night, snowed in and ringed by ice.
+    Glacier,
     /// The practice range: only used with `Mode::Range`, so not in `ALL`.
     Range,
 }
 impl Map {
-    pub const ALL: [Map; 4] = [Map::Sector05, Map::Skyreach, Map::Foundry, Map::Timberline];
+    pub const ALL: [Map; 5] = [
+        Map::Sector05,
+        Map::Skyreach,
+        Map::Foundry,
+        Map::Timberline,
+        Map::Glacier,
+    ];
     pub fn name(self) -> &'static str {
         match self {
             Map::Sector05 => "SECTOR 05",
             Map::Skyreach => "SKYREACH",
             Map::Foundry => "FOUNDRY",
             Map::Timberline => "TIMBERLINE",
+            Map::Glacier => "GLACIER",
             Map::Range => "RANGE",
         }
     }
@@ -111,6 +120,7 @@ impl Map {
             Map::Skyreach => "skyreach",
             Map::Foundry => "foundry",
             Map::Timberline => "timberline",
+            Map::Glacier => "glacier",
             Map::Range => "range",
         }
     }

@@ -16,7 +16,7 @@ A Rust FPS project using Bevy 0.20.1 and Avian3D 0.8.0.
 3. **Presentation** — unique authored weapon meshes, rigged reload and firing animation, spatial audio, final music, centered loading branding and fades, scalable menu layouts, settings persistence and key rebinding.
 4. **Performance and multiplayer** — profile 1080p/1440p/4K on named hardware, quality presets and frame-time instrumentation; authoritative server, prediction, reconciliation, lag compensation and anti-cheat boundaries.
 
-This is a staged foundation, not a finished commercial shooter. Online play uses a small dedicated server (see Multiplayer); there are no accounts. The Sentinel is the animated character used for remote players and offline bots. The Loadout screen shows a preview. Crouching and sliding lower the collision capsule. Try the low passages in Sector 05. Release crouch to stand when there is enough overhead clearance. No 60 FPS claim is made before hardware profiling.
+This is a staged foundation, not a finished commercial shooter. Online play uses a small dedicated server (see Multiplayer); there are no accounts. The Sentinel is the animated character used for remote players and offline bots. The Loadout screen shows a live 3D view of yours. Crouching and sliding lower the collision capsule. Try the low passages in Sector 05. Release crouch to stand when there is enough overhead clearance. No 60 FPS claim is made before hardware profiling.
 
 ## Run
 
@@ -117,7 +117,7 @@ Every model is made for FivePlay in [Blender](https://www.blender.org) by the Py
 - `kit.py`: the modelling helpers and every material's colour. Materials with the same name are shared by all models in the game; weapon skins repaint the one called `paint`, and `team` takes the player's colour.
 - `guns.py`, `scenery.py`, `sentinel.py`: the models themselves, in metres.
 - `build.py`: writes `assets/models/*.glb`, and `art/*.blend` for looking at and trying things in Blender.
-- `render.py`: renders pictures of the models, including the Loadout's.
+- `render.py`: renders pictures of the models.
 
 ```sh
 blender --background --python tools/blender/build.py
@@ -166,6 +166,10 @@ Xbox, PlayStation (DualShock 4, DualSense), Nintendo Switch Pro and most generic
 
 **Weapon skins:** kills in matches unlock colours for your guns: Forest (25), Desert (75), Arctic (150), Crimson (300), Cobalt (500), Neon (750) and Gold (1000). Pick one per gun in the **Loadout**. Only you see them.
 
+**Armour and helmets:** your Sentinel has skins too. Kills unlock armour paint: Desert (50), Forest (100), Arctic (200), Midnight (400), Neon (600), Carbon (900) and Gold (1250). Wins unlock helmets: Recon (3), Heavy (10) and Commander (25). Pick them in the **Loadout**, which shows your soldier in 3D. Everyone sees them online; the glowing stripes keep the team's colour.
+
+**Sound tells you where:** gunfire, knives, grenades and footsteps come from their own direction, left or right, and fade with distance. Enemies' footsteps carry up to 24 m, teammates' are softer, and someone who crouches makes none.
+
 **Practice range:** **PRACTICE RANGE** on the main menu puts you in front of targets at 8 to 45 m (the one at 20 m walks) with endless ammo. A panel draws your gun's recoil pattern and your own shots over it, so you can see how well you pull against it. Nothing there counts for your stats or skins.
 
 **Languages:** English, Dutch, German, French, Spanish, Italian, Portuguese, Polish, Turkish, Russian and Ukrainian under **Settings → Language**. The texts are in `assets/lang/strings.txt`, one line each; a missing one shows in English.
@@ -210,7 +214,7 @@ Server settings (Dokploy **Environment** tab or `.env`):
 | `FIVEPLAY_NAME` | `FIVEPLAY SERVER` | Name shown in players' server browsers (letters, digits, spaces and `-_.!'#`, up to 24 characters) |
 | `FIVEPLAY_BOTS` | `4` | Bots fill each match up to this many combatants while anyone plays; `0` for none |
 | `FIVEPLAY_VOTE` | `1` | `1`: players vote on the next map and mode after each match; `0`: play `FIVEPLAY_ROTATION` in order |
-| `FIVEPLAY_ROTATION` | `sector05:ffa,skyreach:tdm,foundry:gun,foundry:ffa,sector05:tdm,skyreach:gun` | Maps (`sector05`, `skyreach`, `foundry`, `timberline`) and modes (`ffa`, `tdm`, `gun`, `ctf`, `koth`, `kc`) played in turn; with voting on, only the first match after the server starts comes from it |
+| `FIVEPLAY_ROTATION` | `sector05:ffa,skyreach:tdm,foundry:gun,foundry:ffa,sector05:tdm,skyreach:gun` | Maps (`sector05`, `skyreach`, `foundry`, `timberline`, `glacier`) and modes (`ffa`, `tdm`, `gun`, `ctf`, `koth`, `kc`) played in turn; with voting on, only the first match after the server starts comes from it |
 | `FIVEPLAY_MATCH_SECONDS` | `300` | Match length |
 | `FIVEPLAY_MAX_PLAYERS` | `6` | 1–6 |
 | `FIVEPLAY_THREADS` | `2` | Worker threads for parallel work (Rayon); never more than the CPU cores present |
@@ -261,6 +265,7 @@ Each match's map is chosen in the pre-match vote.
 - **Skyreach**: an open grass arena with stone walls, a floating cliff rim and trees. A two-step central hill, cover, sniper perches and patrol drones fill the arena.
 - **Foundry**: a container yard at dusk. A raised furnace deck in the middle (the hill), a 2 m gantry along each end wall reached by a 1 m step at either end, shipping containers (one stacked two high) and concrete pillars that break up long sightlines, smokestacks beyond the walls and warm work lights. The layout is mirrored, so neither side has an advantage.
 - **Timberline**: a woodland clearing at golden hour. A two-step rock outcrop in the middle (the hill), a 1 m stone ridge along each end, pines, boulders and fallen logs for cover, ringed by cliffs and forest. Its layout lives in the shared `net` crate (`arena::timberline_blocks`), so the client draws exactly what the server's bots walk on and see through; like Foundry it is point-symmetric and keeps every spawn, base, supply box and the hill clear (checked by a test).
+- **Glacier**: a polar station at night, under northern lights and light snow. A landing pad in the middle (the hill), station modules with warm windows whose roofs can be climbed from a crate, fuel tanks and blocks of ice for cover, ringed by the walls of a glacier. Its layout is `arena::glacier_blocks`, shared and tested like Timberline's.
 
 The vote card images in `assets/ui/maps/` are captured from the menu camera: `FIVEPLAY_THUMBNAIL=foundry cargo run` saves `foundry-thumbnail.png` with the UI hidden and exits; scale it to 640x360.
 
@@ -277,7 +282,7 @@ Settings has sliders for mouse sensitivity, field of view and audio volume (drag
 - `weapons.rs`: weapon definitions, ammo, reload, recoil, spread, wall-occluded hitscan and effects.
 - `ai.rs`: navigation grid, A* pathfinding and bot behaviour (targeting, strafing, cover, high ground, shooting).
 - `attachments.rs`, `streaks.rs`, `lang.rs`: weapon attachments, killstreaks and translations.
-- `practice.rs`, `skins.rs`: the practice range and weapon skins.
+- `practice.rs`, `skins.rs`, `suits.rs`: the practice range, weapon skins, and the Sentinel's armour and helmets.
 - `score.rs`: per-combatant standings, team scores, win conditions and the kill feed.
 - `objective.rs`: Capture the Flag, King of the Hill and Kill Confirmed rules, bot objective goals and the flag/hill/tag visuals.
 - `combat.rs`: bot state, soldier hit areas and effect cleanup.

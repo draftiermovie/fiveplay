@@ -365,14 +365,7 @@ pub fn update(
                     let f = state.flying.remove(i);
                     commands.entity(f.entity).despawn();
                 }
-                burst(
-                    &mut commands,
-                    &mut state,
-                    &settings,
-                    kind,
-                    at,
-                    camera.translation,
-                );
+                burst(&mut commands, &mut state, &settings, kind, at);
                 if kind == grenade::KIND_FLASH && playing {
                     let ally = owner
                         .is_some_and(|o| o != PLAYER && !score::enemies(session.mode, o, PLAYER));
@@ -411,14 +404,7 @@ pub fn update(
     }
     for g in blasts {
         let at = Vec3::from(g.pos);
-        burst(
-            &mut commands,
-            &mut state,
-            &settings,
-            g.kind,
-            at,
-            camera.translation,
-        );
+        burst(&mut commands, &mut state, &settings, g.kind, at);
         if g.kind == grenade::KIND_FLASH && playing {
             let owner = g.owner as usize;
             // The thrower and their enemies; teammates are spared.
@@ -529,14 +515,7 @@ fn dazzle(boxes: &[(V3, V3)], pos: V3, eye: Vec3, view: Vec3) -> f32 {
 }
 
 /// A frag's flash and bang, a flashbang, or a smoke cloud.
-fn burst(
-    commands: &mut Commands,
-    state: &mut Grenades,
-    settings: &Settings,
-    kind: u8,
-    at: Vec3,
-    listener: Vec3,
-) {
+fn burst(commands: &mut Commands, state: &mut Grenades, settings: &Settings, kind: u8, at: Vec3) {
     if kind == grenade::KIND_SMOKE {
         let looks = state.looks.as_ref().unwrap();
         let (puff, material) = (looks.puff.clone(), looks.puff_material.clone());
@@ -570,7 +549,9 @@ fn burst(
             left: grenade::SMOKE_TIME,
             entity,
         });
-        crate::audio::play(commands, settings, 0.35, |bank| bank.reload_start.clone());
+        crate::audio::play_at(commands, settings, at, (0.5, 30., 0.), |b| {
+            b.reload_start.clone()
+        });
         return;
     }
     if kind == grenade::KIND_FLASH {
@@ -584,8 +565,7 @@ fn burst(
             Transform::from_translation(at + Vec3::Y * 0.6),
             Effect(0.15),
         ));
-        let gain = (1. - at.distance(listener) / 50.).max(0.15);
-        crate::audio::play(commands, settings, gain, |bank| bank.flash.clone());
+        crate::audio::play_at(commands, settings, at, (1., 50., 0.15), |b| b.flash.clone());
         return;
     }
     let looks = state.looks.as_ref().unwrap();
@@ -605,8 +585,9 @@ fn burst(
         Transform::from_translation(at + Vec3::Y * 0.8),
         Effect(0.18),
     ));
-    let gain = (1. - at.distance(listener) / 60.).max(0.2);
-    crate::audio::play(commands, settings, gain, |bank| bank.explosion.clone());
+    crate::audio::play_at(commands, settings, at, (1., 60., 0.2), |b| {
+        b.explosion.clone()
+    });
 }
 
 /// Offline frag damage: everyone in range and in sight, the thrower at half

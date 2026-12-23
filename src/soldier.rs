@@ -133,6 +133,13 @@ fn prepare_avatar(
                 AvatarAnimation { owner, clip: 0 },
             ));
         }
+        crate::suits::mark(
+            &mut commands,
+            child,
+            owner,
+            names.get(child).ok(),
+            materials.get(child).ok(),
+        );
         // The suit's stripes carry the team and free-for-all colours.
         if materials.get(child).is_ok_and(|m| m.0 == "team") {
             commands.entity(child).insert(Paint(owner));
