@@ -203,6 +203,8 @@ impl Scoreboard {
             || match session.mode {
                 Mode::FreeForAll => self.kills.iter().any(|&k| k >= FFA_LIMIT),
                 Mode::GunGame => self.kills.iter().any(|&k| k >= GUN_GAME_LIMIT),
+                // Decided in `horde`.
+                Mode::Zombies => false,
                 mode => {
                     let limit = match mode {
                         Mode::CaptureTheFlag => crate::objective::CTF_LIMIT,
@@ -217,6 +219,9 @@ impl Scoreboard {
     /// Win: sole first place in Free For All, or more team kills in Team Deathmatch.
     pub fn outcome(&self, session: &Session) -> Outcome {
         match session.mode {
+            // Blue's score is the waves survived.
+            Mode::Zombies if session.blue >= fiveplay_net::horde::LAST_WAVE as u32 => Outcome::Win,
+            Mode::Zombies => Outcome::Loss,
             mode if !mode.teams() => {
                 let top = *self.kills.iter().max().unwrap_or(&0);
                 let tied = self.kills.iter().filter(|&&k| k == top).count() > 1;

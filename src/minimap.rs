@@ -55,7 +55,7 @@ pub fn setup(mut commands: Commands) {
             GlobalZIndex(3),
         ))
         .with_children(|p| {
-            for i in 0..BLIPS {
+            for i in 0..BLIPS + fiveplay_net::horde::MAX_ZOMBIES {
                 p.spawn((
                     Blip(i),
                     Node {
@@ -139,11 +139,12 @@ fn build(commands: &mut Commands, root: Entity, map: Map) {
 #[allow(clippy::too_many_arguments)]
 pub fn update(
     mut commands: Commands,
-    (settings, session, loaded, streaks): (
+    (settings, session, loaded, streaks, waves): (
         Res<Settings>,
         Res<Session>,
         Res<LoadedMap>,
         Res<crate::streaks::Streaks>,
+        Res<crate::horde::Waves>,
     ),
     mut built: Local<Option<Map>>,
     mut root: Single<(Entity, &mut Visibility), (With<Minimap>, Without<Blip>)>,
@@ -190,6 +191,19 @@ pub fn update(
 
     let eye = camera.translation;
     for (blip, mut node, mut colour, mut visibility) in &mut blips {
+        // After the combatants come the zombies, always shown.
+        if let Some(k) = blip.0.checked_sub(BLIPS) {
+            let Some(z) = waves.shown.get(k) else {
+                *visibility = Visibility::Hidden;
+                continue;
+            };
+            let pos = to_map(z.feet.x, z.feet.z);
+            node.left = px(pos.x - BLIP * 0.5);
+            node.top = px(pos.y - BLIP * 0.5);
+            colour.0 = settings.colour_mode.text(false);
+            *visibility = Visibility::Inherited;
+            continue;
+        }
         let Some((bot, tr, _)) = bots
             .iter()
             .find(|(b, _, v)| b.index == blip.0 && **v != Visibility::Hidden && b.health > 0.)

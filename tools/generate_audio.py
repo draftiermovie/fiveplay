@@ -222,6 +222,60 @@ def walking(steps=8, gap=0.405):
     return loop
 
 
+def growl(seed, duration, pitch, fall=0.25, rasp=0.5):
+    """A zombie's throat: a rough, wavering low tone through a mouth that
+    opens and closes, with breath over it."""
+    rng = random.Random(seed)
+    phase, wobble = 0.0, 0.0
+    breath = previous = 0.0
+    # Two resonances of the mouth (band-pass filters).
+    state = [[0.0, 0.0], [0.0, 0.0]]
+    for frame in range(round(RATE * duration)):
+        t = frame / RATE
+        k = t / duration
+        wobble += (rng.uniform(-1, 1) - wobble) * 0.01
+        phase += pitch * (1 - fall * k + 1.6 * wobble) / RATE
+        # Every other pulse is weaker: that is what makes it rattle.
+        pulse = 2 * (phase % 1) - 1
+        pulse *= 1 if int(phase) % 2 else 1 - rasp
+        white = rng.uniform(-1, 1)
+        breath += (white - breath) * 0.3
+        source = 0.8 * pulse + 0.45 * breath
+        mouth = math.sin(math.pi * min(1, k * 1.2)) ** 0.7
+        out = 0.0
+        for s, (centre, q, gain) in zip(state, ((330 + 360 * mouth, 5, 1.0), (1050 + 500 * mouth, 7, 0.5))):
+            f = 2 * math.sin(math.pi * centre / RATE)
+            s[0] += f * s[1]
+            s[1] += f * (source - s[0] - s[1] / q)
+            out += gain * s[1]
+        previous += (out - previous) * 0.6
+        yield previous * min(1, t / 0.06) * min(1, (duration - t) / 0.18) * (0.8 + 0.2 * math.sin(math.tau * 27 * t))
+
+
+def claw(duration=0.3):
+    """Claws tearing past: three quick scratches over a thud."""
+    rng = random.Random(83)
+    low = high = 0.0
+    for frame in range(round(RATE * duration)):
+        t = frame / RATE
+        low += (rng.uniform(-1, 1) - low) * 0.5
+        high += (low - high) * 0.12
+        scratch = sum(math.exp(-((t - at) / 0.014) ** 2) for at in (0.035, 0.07, 0.105))
+        thud = math.sin(math.tau * 85 * t * (1 - t)) * math.exp(-t * 26)
+        yield min(1, t / 0.003) * ((low - high) * (scratch + 0.25 * math.exp(-t * 18)) + 0.8 * thud) * min(1, (duration - t) / 0.03)
+
+
+def horn(duration=2.2):
+    """A new wave: two low horns, one a fifth under the other, swelling."""
+    for frame in range(round(RATE * duration)):
+        t = frame / RATE
+        swell = min(1, t / 0.35) * min(1, (duration - t) / 0.9)
+        sample = 0.0
+        for f in (73.4, 110.0, 110.9):
+            sample += sum(math.sin(math.tau * f * n * t) / n ** (2.1 - 0.8 * swell) for n in range(1, 9))
+        yield sample * swell
+
+
 for index, profile in enumerate(SHOTS):
     save(f"shot{index}.wav", report(index, profile))
 save("reload_start.wav", reload_cue(0.16, [(0, 610, 0.45), (0.055, 380, 0.4)]))
@@ -244,6 +298,12 @@ save("land.wav", level(footstep(random.Random(31), 0.16, 1.8), 0.16))
 # Other people's steps, one at a time (heard from where they are).
 for index in range(4):
     save(f"step{index}.wav", level(footstep(random.Random(60 + index), 0.2, 1), 0.5))
+# Zombies.
+for index, (length, pitch) in enumerate(((1.15, 74), (0.9, 92), (1.4, 61))):
+    save(f"growl{index}.wav", level(growl(70 + index, length, pitch), 0.8))
+save("groan.wav", level(growl(79, 0.75, 118, fall=0.65, rasp=0.7), 0.85))
+save("claw.wav", level(claw(), 0.8))
+save("wave.wav", level(horn(), 0.6))
 save("walking.wav", level(walking(), 0.125))
 save("menu.wav", [
     sum(math.sin(math.tau * f * i / RATE) * 0.045 for f in [55, 82.5, 110, 164.999])

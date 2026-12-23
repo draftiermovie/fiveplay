@@ -510,7 +510,11 @@ pub fn update(
     mouse: Res<ButtonInput<MouseButton>>,
     wheel: Res<bevy::input::mouse::AccumulatedMouseScroll>,
     mut session: ResMut<Session>,
-    (mut career, mut board): (ResMut<crate::save::Career>, ResMut<Scoreboard>),
+    (mut career, mut board, mut waves): (
+        ResMut<crate::save::Career>,
+        ResMut<Scoreboard>,
+        ResMut<crate::horde::Waves>,
+    ),
     settings: Res<Settings>,
     mut arsenal: ResMut<Arsenal>,
     mut player: Single<&mut Player>,
@@ -648,12 +652,14 @@ pub fn update(
         let reached = bots
             .iter()
             .filter(|(b, _)| b.health > 0. && score::enemies(session.mode, PLAYER, b.id()))
-            .filter_map(|(b, tr)| {
-                let to = tr.translation + Vec3::Y * 1.2 - eye;
+            .map(|(b, tr)| (b.index, tr.translation + Vec3::Y * 1.2, b.yaw))
+            .chain(waves.targets())
+            .filter_map(|(id, chest, yaw)| {
+                let to = chest - eye;
                 let d = to.length();
                 let ahead = forward.dot(to / d.max(0.01)) > 0.65;
                 (d < MELEE_RANGE && ahead && crate::ai::visible(&spatial, eye, eye + to))
-                    .then_some((d, b.index, eye + to, b.yaw))
+                    .then_some((d, id, chest, yaw))
             })
             .min_by(|a, b| a.0.total_cmp(&b.0));
         if let Some((_, id, at, facing)) = reached {
@@ -664,7 +670,7 @@ pub fn update(
             session.hit = 0.15;
             let mut killed = false;
             if net.active() {
-                if let Some(victim) = net.server_id(id) {
+                if let Some(victim) = crate::horde::zombie(id).or(net.server_id(id)) {
                     let tick = net.view_tick();
                     net.queue(ClientMsg::Hit {
                         victim,
@@ -673,6 +679,8 @@ pub fn update(
                         tick,
                     });
                 }
+            } else if crate::horde::zombie(id).is_some() {
+                killed = waves.hurt(id, damage, &mut session, &mut board);
             } else {
                 killed = strike(
                     &mut bots,
@@ -821,6 +829,12 @@ pub fn update(
                 }
             }
         }
+        if let Some((distance, mult, head, id)) = waves.hit(origin, direction)
+            && distance < nearest
+        {
+            nearest = distance;
+            victim = Some((id, mult, head));
+        }
         if let Some((id, mult, head)) = victim {
             dealt.add(id, weapon.damage * mult, head, origin + direction * nearest);
             headshot |= head;
@@ -829,7 +843,7 @@ pub fn update(
             && net.active()
         {
             // Online the server decides: report the hit and show the marker.
-            if let Some(server_id) = net.server_id(id) {
+            if let Some(server_id) = crate::horde::zombie(id).or(net.server_id(id)) {
                 let tick = net.view_tick();
                 net.queue(ClientMsg::Hit {
                     victim: server_id,
@@ -839,6 +853,18 @@ pub fn update(
                 });
                 hurt = true;
                 session.hit = 0.15;
+            }
+        } else if let Some((id, mult, head)) =
+            victim.filter(|v| crate::horde::zombie(v.0).is_some())
+        {
+            hurt = true;
+            session.hit = 0.15;
+            if waves.hurt(id, weapon.damage * mult, &mut session, &mut board) {
+                killed = true;
+                if head {
+                    session.notice = "HEADSHOT".into();
+                    session.notice_time = 1.2;
+                }
             }
         } else if let Some((id, mult, head)) = victim {
             hurt = true;

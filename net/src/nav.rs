@@ -1,10 +1,10 @@
-//! Walkable ground for server bots, built from the cover boxes the client and
+//! Walkable ground for server bots and zombies, built from the cover boxes the client and
 //! server share (`fiveplay_net::arena::spawn_cover`); the server has no
 //! physics world. A 1 m grid over the arena stores the floor height of each
 //! cell. Cells under a low roof or too close to a wall are blocked; bots
 //! take steps up to 1.05 m, pull themselves up ledges up to `CLIMB_MAX` and
 //! drop down any height, like the offline bots.
-use fiveplay_net::{
+use crate::{
     V3, arena,
     skill::{CLIMB_MAX, CLIMB_TOP},
 };
@@ -17,6 +17,8 @@ const ORIGIN: f32 = -29.5;
 pub const STEP: f32 = 1.05;
 /// Head room a bot needs.
 const HEADROOM: f32 = 1.9;
+/// Head room for crawling (a crouching player fits there too).
+const CRAWL: f32 = 1.05;
 /// How far a bot keeps its centre from a wall.
 const MARGIN: f32 = 0.35;
 /// The arena walls (every map is 60 m across, walls at ±30).
@@ -25,13 +27,15 @@ const INSIDE: f32 = 28.6;
 pub struct Nav {
     /// Floor height per cell; `None` where a bot cannot stand.
     height: Vec<Option<f32>>,
+    /// Cells with a roof too low to stand under.
+    low: Vec<bool>,
     /// Cover boxes, for line of sight.
     pub cover: Vec<(V3, V3)>,
 }
 
 pub type Cell = (usize, usize);
 
-fn index((i, j): Cell) -> usize {
+pub fn index((i, j): Cell) -> usize {
     j * CELLS + i
 }
 pub fn centre((i, j): Cell) -> [f32; 2] {
@@ -45,7 +49,15 @@ pub fn cell_of(x: f32, z: f32) -> Option<Cell> {
 }
 
 impl Nav {
+    /// The ground a bot can walk on, upright.
     pub fn new(map: u8) -> Self {
+        Self::with_headroom(map, HEADROOM)
+    }
+    /// The same, and everywhere one can crawl.
+    pub fn crawling(map: u8) -> Self {
+        Self::with_headroom(map, CRAWL)
+    }
+    fn with_headroom(map: u8, headroom: f32) -> Self {
         // Floor slabs and painted stripes (tops at or below 0.1 m) are not
         // obstacles.
         let cover: Vec<(V3, V3)> = arena::spawn_cover(map)
@@ -53,16 +65,21 @@ impl Nav {
             .filter(|(c, s)| c[1] + s[1] * 0.5 > 0.1)
             .collect();
         let mut height = vec![None; CELLS * CELLS];
+        let mut low = vec![false; CELLS * CELLS];
         for j in 0..CELLS {
             for i in 0..CELLS {
                 let [x, z] = centre((i, j));
                 if x.abs() > INSIDE || z.abs() > INSIDE {
                     continue;
                 }
-                height[index((i, j))] = floor_at(&cover, x, z);
+                let (floor, room) = floor_at(&cover, x, z);
+                if room >= headroom {
+                    height[index((i, j))] = Some(floor);
+                    low[index((i, j))] = room < HEADROOM;
+                }
             }
         }
-        Self { height, cover }
+        Self { height, low, cover }
     }
     pub fn height(&self, cell: Cell) -> Option<f32> {
         self.height[index(cell)]
@@ -70,6 +87,10 @@ impl Nav {
     /// Floor height under a point, if a bot can stand there.
     pub fn height_at(&self, x: f32, z: f32) -> Option<f32> {
         cell_of(x, z).and_then(|c| self.height(c))
+    }
+    /// Is the roof over a point too low to stand under?
+    pub fn low_at(&self, x: f32, z: f32) -> bool {
+        cell_of(x, z).is_some_and(|c| self.low[index(c)])
     }
     /// The nearest standable cell to a point (searching outwards).
     pub fn nearest(&self, x: f32, z: f32) -> Option<Cell> {
@@ -196,9 +217,9 @@ impl Nav {
 }
 
 /// Where a bot standing at (x, z) would have its feet: the top of whatever
-/// stack of boxes rises from the floor there (0 if none), or `None` when a
-/// low roof leaves no head room.
-fn floor_at(cover: &[(V3, V3)], x: f32, z: f32) -> Option<f32> {
+/// stack of boxes rises from the floor there (0 if none), and the head room
+/// above that.
+fn floor_at(cover: &[(V3, V3)], x: f32, z: f32) -> (f32, f32) {
     let here: Vec<(f32, f32)> = cover
         .iter()
         .filter(|(c, s)| {
@@ -220,19 +241,18 @@ fn floor_at(cover: &[(V3, V3)], x: f32, z: f32) -> Option<f32> {
         }
         floor = top;
     }
-    // Something overhead lower than a standing bot: no room.
     let ceiling = here
         .iter()
         .filter(|(bottom, _)| *bottom > floor + 0.05)
         .map(|(bottom, _)| *bottom)
         .fold(f32::INFINITY, f32::min);
-    (ceiling - floor >= HEADROOM).then_some(floor)
+    (floor, ceiling - floor)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fiveplay_net::*;
+    use crate::*;
 
     #[test]
     fn every_spawn_and_supply_box_is_reachable_from_every_spawn() {

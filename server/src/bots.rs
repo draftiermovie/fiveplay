@@ -10,7 +10,7 @@
 //! Their shots hit by chance (less at range and against moving targets) for a
 //! small amount of damage, and show as tracers. How well each bot does all
 //! that is its `fiveplay_net::skill::Skill`, dealt out anew every match.
-use crate::{game::Game, nav, objective::feet};
+use crate::{game::Game, objective::feet};
 use fiveplay_net::{
     combat::*,
     rules::*,
@@ -195,7 +195,8 @@ impl Game {
     /// anyone is playing, and none when nobody is.
     pub(crate) fn manage_bots(&mut self) {
         let slots = self.cfg.max_players.min(MAX_PLAYERS);
-        let want = if self.humans() == 0 {
+        // Against zombies people are on their own.
+        let want = if self.humans() == 0 || self.mode() == MODE_HORDE {
             0
         } else {
             self.cfg.bots.min(slots)
@@ -240,12 +241,14 @@ impl Game {
         };
         let playing = self.phase == PHASE_PLAYING;
         let now = self.now;
+        // Against zombies the dead wait for the end of the wave.
+        let respawns = self.mode() != MODE_HORDE;
         // Dead bots come back once the respawn delay is over.
         for &id in &bots {
             let ready = self.players[id]
                 .as_ref()
                 .is_some_and(|p| !p.alive && now - p.died_at >= RESPAWN_DELAY);
-            if ready && playing {
+            if ready && playing && respawns {
                 self.spawn(id);
             }
         }

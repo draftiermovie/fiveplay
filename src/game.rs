@@ -35,17 +35,20 @@ pub enum Mode {
     /// Teams; a kill only scores once a teammate picks up the dropped tag,
     /// and the victim's team can deny it (see `objective`).
     KillConfirmed,
+    /// Everyone together against waves of zombies (see `horde`).
+    Zombies,
     /// The practice range (see `practice`): not a match, so not in `ALL`.
     Range,
 }
 impl Mode {
-    pub const ALL: [Mode; 6] = [
+    pub const ALL: [Mode; 7] = [
         Mode::FreeForAll,
         Mode::TeamDeathmatch,
         Mode::CaptureTheFlag,
         Mode::KingOfTheHill,
         Mode::GunGame,
         Mode::KillConfirmed,
+        Mode::Zombies,
     ];
     pub fn name(self) -> &'static str {
         match self {
@@ -55,6 +58,7 @@ impl Mode {
             Mode::KingOfTheHill => "KING OF THE HILL",
             Mode::GunGame => "GUN GAME",
             Mode::KillConfirmed => "KILL CONFIRMED",
+            Mode::Zombies => "ZOMBIES",
             Mode::Range => "PRACTICE",
         }
     }
@@ -67,13 +71,14 @@ impl Mode {
             Mode::KingOfTheHill => "koth",
             Mode::GunGame => "gun",
             Mode::KillConfirmed => "kc",
+            Mode::Zombies => "zombies",
             Mode::Range => "range",
         }
     }
     pub fn from_key(key: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|m| m.key() == key)
     }
-    /// Blue against Red.
+    /// Blue against Red (with zombies, Blue against the dead).
     pub fn teams(self) -> bool {
         !matches!(self, Mode::FreeForAll | Mode::GunGame | Mode::Range)
     }
@@ -284,7 +289,9 @@ pub fn input(
     }
     // The match (clock, limits) keeps running while the player is dead.
     // Online, the server runs the clock and ends the match (see `net`).
-    if (locked || session.screen == Screen::Dead) && !net.active() && session.mode != Mode::Range {
+    // Zombies go by waves instead (see `horde`).
+    let clock = !matches!(session.mode, Mode::Range | Mode::Zombies);
+    if (locked || session.screen == Screen::Dead) && !net.active() && clock {
         session.remaining = (session.remaining - time.delta_secs()).max(0.);
         if board.finished(&session) {
             session.screen = Screen::Results;

@@ -426,7 +426,7 @@ pub fn bots(
     // practice range they are targets (see `practice`).
     if !matches!(session.screen, Screen::Playing | Screen::Dead)
         || net.active()
-        || session.mode == Mode::Range
+        || matches!(session.mode, Mode::Range | Mode::Zombies)
     {
         return;
     }

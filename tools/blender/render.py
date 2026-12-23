@@ -3,7 +3,8 @@
     python tools/blender/render.py <out folder> [name ...]
 
 Give .glb names (without .glb) to render just those; `sentinel:run:8` renders
-the Sentinel at frame 8 of a clip, and `portrait` the Loadout's picture."""
+the Sentinel at frame 8 of a clip (`zombie:claw:8` likewise), and `portrait`
+a picture of it holding a gun."""
 import math
 import os
 import sys
@@ -26,12 +27,15 @@ def light(at, energy, size, colour=(1, 1, 1), target=(0, 0, 0)):
 
 
 def load(name):
-    folder = MODELS / "characters" if name == "sentinel" else MODELS
+    folder = MODELS / "characters" if name in ("sentinel", "zombie") else MODELS
     bpy.ops.import_scene.gltf(filepath=str(folder / f"{name}.glb"))
     loaded = list(bpy.context.selected_objects)
     for o in loaded:
         # One helmet at a time: FIVEPLAY_HELMET=0..3.
         if o.name.startswith("helmet-") and o.name != f"helmet-{os.environ.get('FIVEPLAY_HELMET', '0')}":
+            bpy.data.objects.remove(o)
+        # One kind of zombie at a time: FIVEPLAY_KIND=0..2.
+        elif o.name.startswith("kind-") and not o.name.startswith(f"kind-{os.environ.get('FIVEPLAY_KIND', '0')}"):
             bpy.data.objects.remove(o)
     return [o for o in bpy.context.scene.objects if o.select_get()]
 
@@ -82,11 +86,12 @@ def render(name, out, size=(520, 400)):
         bpy.context.view_layer.update()
         aim((-0.75, -1, 0.22), (640, 732), True, 96, 1.03)
         size = (640, 732)
-    elif name.startswith("sentinel"):
-        _, clip, frame = (name.split(":") + ["idle", "0"])[:3]
-        load("sentinel")
+    elif name.startswith(("sentinel", "zombie")):
+        who, clip, frame = (name.split(":") + ["idle" if name[0] == "s" else "shamble", "0"])[:3]
+        load(who)
         for o in bpy.context.scene.objects:
             if o.animation_data:
+                o.animation_data.action = None
                 for t in o.animation_data.nla_tracks:
                     t.mute = t.name.split(".")[0] != clip
         bpy.context.scene.frame_set(int(frame))

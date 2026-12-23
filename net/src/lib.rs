@@ -40,7 +40,10 @@ pub const MODE_GUN: u8 = 2;
 pub const MODE_CTF: u8 = 3;
 pub const MODE_KOTH: u8 = 4;
 pub const MODE_KC: u8 = 5;
-/// Blue against Red (everything but Free For All and Gun Game).
+/// Everyone together against waves of zombies (see `horde`).
+pub const MODE_HORDE: u8 = 6;
+/// Blue against Red (everything but Free For All and Gun Game); against
+/// zombies everyone is Blue.
 pub const fn team_mode(mode: u8) -> bool {
     !matches!(mode, MODE_FFA | MODE_GUN)
 }
@@ -265,7 +268,9 @@ pub fn supply_spot(map: u8, index: usize) -> [f32; 2] {
 pub const VOTE_SECONDS: f32 = 12.;
 pub const VOTE_REVEAL: f32 = 3.;
 /// Modes a server can run (the objective modes are offline only).
-pub const ONLINE_MODES: [u8; 6] = [MODE_FFA, MODE_TDM, MODE_GUN, MODE_CTF, MODE_KOTH, MODE_KC];
+pub const ONLINE_MODES: [u8; 7] = [
+    MODE_FFA, MODE_TDM, MODE_GUN, MODE_CTF, MODE_KOTH, MODE_KC, MODE_HORDE,
+];
 
 /// Objective rules shared by the server and the offline game.
 pub mod skill;
@@ -342,6 +347,8 @@ pub type V3 = [f32; 3];
 pub mod arena;
 pub mod combat;
 pub mod grenade;
+pub mod horde;
+pub mod nav;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ClientMsg {
@@ -543,6 +550,8 @@ pub struct Snapshot {
     pub flags: [FlagState; 2],
     pub hill: u8,
     pub tags: Vec<(V3, u8)>,
+    /// Zombie waves only.
+    pub horde: Option<horde::HordeState>,
     pub players: Vec<PlayerState>,
 }
 
@@ -576,6 +585,11 @@ pub struct PlayerState {
 pub const KIND_PERSON: u8 = 0;
 pub const KIND_BOT: u8 = 1;
 pub const KIND_AWAY: u8 = 2;
+
+/// Steps per metre of a zombie's position on the wire, and the angle of one
+/// step of its heading.
+const FINE: f32 = 256.;
+const TURN: f32 = std::f32::consts::TAU / 256.;
 
 struct Writer(Vec<u8>);
 impl Writer {
@@ -853,6 +867,23 @@ impl ServerMsg {
                     w.v3(*pos);
                     w.u8(*team);
                 }
+                w.u8(s.horde.is_some() as u8);
+                if let Some(h) = &s.horde {
+                    w.u8(h.wave);
+                    w.u16(h.left);
+                    let count = h.zombies.len().min(horde::MAX_ZOMBIES);
+                    w.u8(count as u8);
+                    for z in &h.zombies[..count] {
+                        w.u8(z.id);
+                        w.u8(z.kind & 3 | (z.swing as u8) << 2);
+                        w.u8(z.health);
+                        // Small: there are many of them.
+                        for c in z.feet {
+                            w.u16((c * FINE).round() as i16 as u16);
+                        }
+                        w.u8((z.yaw / TURN).round() as i32 as u8);
+                    }
+                }
                 w.u8(s.players.len() as u8);
                 for p in &s.players {
                     w.u8(p.id);
@@ -991,6 +1022,7 @@ impl ServerMsg {
                     flags: Default::default(),
                     hill: 0,
                     tags: Vec::new(),
+                    horde: None,
                     players: Vec::new(),
                 };
                 for f in &mut s.flags {
@@ -1008,6 +1040,34 @@ impl ServerMsg {
                 }
                 for _ in 0..tags {
                     s.tags.push((r.v3()?, r.u8()?));
+                }
+                if r.u8()? != 0 {
+                    let (wave, left) = (r.u8()?, r.u16()?);
+                    let count = r.u8()? as usize;
+                    if count > horde::MAX_ZOMBIES {
+                        return None;
+                    }
+                    let mut zombies = Vec::with_capacity(count);
+                    for _ in 0..count {
+                        let (id, bits, health) = (r.u8()?, r.u8()?, r.u8()?);
+                        let mut feet = [0.; 3];
+                        for c in &mut feet {
+                            *c = r.u16()? as i16 as f32 / FINE;
+                        }
+                        zombies.push(horde::ZombieState {
+                            id,
+                            kind: bits & 3,
+                            swing: bits & 4 != 0,
+                            health,
+                            feet,
+                            yaw: r.u8()? as f32 * TURN,
+                        });
+                    }
+                    s.horde = Some(horde::HordeState {
+                        wave,
+                        left,
+                        zombies,
+                    });
                 }
                 let count = r.u8()? as usize;
                 if count > MAX_PLAYERS {
@@ -1182,6 +1242,28 @@ mod tests {
             ],
             hill: HILL_CONTESTED,
             tags: vec![([1., 0., 1.], 0), ([-7., 2., 3.], 1)],
+            horde: Some(horde::HordeState {
+                wave: 5,
+                left: 300,
+                zombies: vec![
+                    horde::ZombieState {
+                        id: 32,
+                        kind: horde::BRUTE,
+                        swing: true,
+                        health: 80,
+                        feet: [-28.25, 1.5, 0.125],
+                        yaw: 64. * TURN,
+                    },
+                    horde::ZombieState {
+                        id: 250,
+                        kind: horde::WALKER,
+                        swing: false,
+                        health: 1,
+                        feet: [3., 0., -29.],
+                        yaw: 200. * TURN,
+                    },
+                ],
+            }),
             players: vec![PlayerState {
                 id: 5,
                 name: "NOVA".into(),
@@ -1302,7 +1384,7 @@ mod tests {
     ];
     const FINGERPRINT_V7: u64 = 0x632b_21b8_24ad_374d;
     const FINGERPRINT_V8: u64 = 0x9cae_b04e_a740_80ef;
-    const FINGERPRINT_V9: u64 = 0x6959_0812_cc8a_9f33;
+    const FINGERPRINT_V9: u64 = 0x8e60_a75b_389f_d283;
     #[test]
     fn the_wire_layout_matches_the_protocol_version() {
         let now = fingerprint();

@@ -1162,7 +1162,7 @@ pub fn build(
     mut progress: ResMut<BuildProgress>,
     mut session: ResMut<Session>,
     loaded: Res<LoadedMap>,
-    soldiers: Res<crate::soldier::SoldierKit>,
+    (soldiers, zombies): (Res<crate::soldier::SoldierKit>, Res<crate::horde::Kit>),
     models: Res<Models>,
     assets: Res<AssetServer>,
     bank: Res<crate::audio::AudioBank>,
@@ -1178,7 +1178,8 @@ pub fn build(
         + crosshairs.handles().count()
         + ui_assets.handles().count()
         + models.handles().count()
-        + soldiers.handles().count();
+        + soldiers.handles().count()
+        + zombies.handles().count();
     match progress.built {
         // The arena is built by `switch_map` once the models have loaded.
         0 if loaded.0.is_none() => {}
@@ -1213,7 +1214,8 @@ pub fn build(
             .filter(|h| settled(h.id().into()))
             .count()
         + models.handles().filter(|id| settled(*id)).count()
-        + soldiers.handles().filter(|&id| settled(id)).count();
+        + soldiers.handles().filter(|&id| settled(id)).count()
+        + zombies.handles().filter(|&id| settled(id)).count();
     progress.done = progress.built + loaded_assets;
     if progress.done == progress.total {
         progress.ready_for += time.delta_secs();

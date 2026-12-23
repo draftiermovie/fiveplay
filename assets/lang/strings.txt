@@ -319,3 +319,23 @@ TROOPER | SOLDAAT | SOLDAT | SOLDAT | SOLDADO | SOLDATO | SOLDADO | ŻOŁNIERZ |
 RECON | VERKENNER | SPÄHER | ÉCLAIREUR | EXPLORADOR | ESPLORATORE | BATEDOR | ZWIADOWCA | KEŞİF | РАЗВЕДЧИК | РОЗВІДНИК
 HEAVY | ZWAAR | SCHWER | LOURD | PESADO | PESANTE | PESADO | CIĘŻKI | AĞIR | ТЯЖЁЛЫЙ | ВАЖКИЙ
 COMMANDER | COMMANDANT | KOMMANDANT | COMMANDANT | COMANDANTE | COMANDANTE | COMANDANTE | DOWÓDCA | KOMUTAN | КОМАНДИР | КОМАНДИР
+
+// Zombie waves.
+ZOMBIES | ZOMBIES | ZOMBIES | ZOMBIES | ZOMBIS | ZOMBI | ZUMBIS | ZOMBIE | ZOMBİLER | ЗОМБИ | ЗОМБІ
+survive {} waves | overleef {} golven | überlebe {} Wellen | survivre à {} vagues | sobrevive a {} oleadas | sopravvivi a {} ondate | sobreviva a {} ondas | przetrwaj {} fal | {} dalgada hayatta kal | пережить {} волн | пережити {} хвиль
+WAVE {} | GOLF {} | WELLE {} | VAGUE {} | OLEADA {} | ONDATA {} | ONDA {} | FALA {} | DALGA {} | ВОЛНА {} | ХВИЛЯ {}
+WAVE {} CLEARED | GOLF {} VERSLAGEN | WELLE {} GESCHAFFT | VAGUE {} REPOUSSÉE | OLEADA {} SUPERADA | ONDATA {} SUPERATA | ONDA {} VENCIDA | FALA {} POKONANA | {}. DALGA TEMİZLENDİ | ВОЛНА {} ОТБИТА | ХВИЛЮ {} ВІДБИТО
+{} LEFT | NOG {} | NOCH {} | {} RESTANTS | QUEDAN {} | NE RESTANO {} | RESTAM {} | ZOSTAŁO {} | {} KALDI | ОСТАЛОСЬ: {} | ЛИШИЛОСЯ: {}
+NEXT WAVE IN {} | VOLGENDE GOLF OVER {} | NÄCHSTE WELLE IN {} | PROCHAINE VAGUE DANS {} | PRÓXIMA OLEADA EN {} | PROSSIMA ONDATA TRA {} | PRÓXIMA ONDA EM {} | NASTĘPNA FALA ZA {} | SONRAKİ DALGA: {} | СЛЕДУЮЩАЯ ВОЛНА ЧЕРЕЗ {} | НАСТУПНА ХВИЛЯ ЧЕРЕЗ {}
+BEST WAVE {} | BESTE GOLF {} | BESTE WELLE {} | MEILLEURE VAGUE {} | MEJOR OLEADA {} | MIGLIORE ONDATA {} | MELHOR ONDA {} | NAJLEPSZA FALA {} | EN İYİ DALGA {} | ЛУЧШАЯ ВОЛНА {} | НАЙКРАЩА ХВИЛЯ {}
+All {} waves survived | Alle {} golven overleefd | Alle {} Wellen überlebt | Les {} vagues repoussées | Las {} oleadas superadas | Tutte le {} ondate superate | Todas as {} ondas vencidas | Wszystkie fale przetrwane: {} | {} dalganın hepsi atlatıldı | Все волны отбиты: {} | Усі хвилі відбито: {}
+You fell in wave {} | Je viel in golf {} | Gefallen in Welle {} | Tombé à la vague {} | Caíste en la oleada {} | Caduto nell'ondata {} | Você caiu na onda {} | Koniec na fali {} | {}. dalgada düştün | Вы пали в волне {} | Ви загинули у хвилі {}
+THE ZOMBIES GOT YOU | DE ZOMBIES HEBBEN JE | DIE ZOMBIES HABEN DICH | LES ZOMBIES VOUS ONT EU | LOS ZOMBIS TE ATRAPARON | GLI ZOMBI TI HANNO PRESO | OS ZUMBIS PEGARAM VOCÊ | ZOMBIE CIĘ DOPADŁY | ZOMBİLER SENİ YAKALADI | ЗОМБИ ДОБРАЛИСЬ ДО ВАС | ЗОМБІ ДІСТАЛИСЯ ДО ВАС
+THE ZOMBIES GOT {} | DE ZOMBIES HEBBEN {} | DIE ZOMBIES HABEN {} | LES ZOMBIES ONT EU {} | LOS ZOMBIS ATRAPARON A {} | GLI ZOMBI HANNO PRESO {} | OS ZUMBIS PEGARAM {} | ZOMBIE DOPADŁY: {} | ZOMBİLER YAKALADI: {} | ЗОМБИ ДОБРАЛИСЬ ДО {} | ЗОМБІ ДІСТАЛИСЯ ДО {}
+BACK WHEN THIS WAVE IS OVER | TERUG ALS DEZE GOLF VOORBIJ IS | ZURÜCK NACH DIESER WELLE | RETOUR À LA FIN DE CETTE VAGUE | VUELVES AL ACABAR ESTA OLEADA | TORNI ALLA FINE DI QUESTA ONDATA | VOCÊ VOLTA NO FIM DESTA ONDA | WRACASZ PO TEJ FALI | BU DALGA BİTİNCE DÖNERSİN | ВЕРНЁТЕСЬ ПОСЛЕ ЭТОЙ ВОЛНЫ | ПОВЕРНЕТЕСЯ ПІСЛЯ ЦІЄЇ ХВИЛІ
+THE ZOMBIES WIN | DE ZOMBIES WINNEN | DIE ZOMBIES GEWINNEN | LES ZOMBIES GAGNENT | GANAN LOS ZOMBIS | VINCONO GLI ZOMBI | OS ZUMBIS VENCERAM | ZOMBIE WYGRYWAJĄ | ZOMBİLER KAZANDI | ЗОМБИ ПОБЕДИЛИ | ЗОМБІ ПЕРЕМОГЛИ
+THE ZOMBIES ARE BEATEN | DE ZOMBIES ZIJN VERSLAGEN | DIE ZOMBIES SIND BESIEGT | LES ZOMBIES SONT VAINCUS | LOS ZOMBIS HAN SIDO DERROTADOS | GLI ZOMBI SONO SCONFITTI | OS ZUMBIS FORAM DERROTADOS | ZOMBIE POKONANE | ZOMBİLER YENİLDİ | ЗОМБИ ПОВЕРЖЕНЫ | ЗОМБІ ПЕРЕМОЖЕНО
+best zombie wave {} | beste zombiegolf {} | beste Zombiewelle {} | meilleure vague de zombies {} | mejor oleada de zombis {} | migliore ondata di zombi {} | melhor onda de zumbis {} | najlepsza fala zombie {} | en iyi zombi dalgası {} | лучшая волна зомби {} | найкраща хвиля зомбі {}
+{} matches | {} wedstrijden | {} Matches | {} parties | {} partidas | {} partite | {} partidas | mecze: {} | {} maç | матчей: {} | матчів: {}
+{}% win rate | {}% gewonnen | {}% gewonnen | {} % de victoires | {} % de victorias | {}% di vittorie | {}% de vitórias | {}% wygranych | %{} galibiyet | побед: {}% | перемог: {}%
+You against the zombies | Jij tegen de zombies | Du gegen die Zombies | Vous contre les zombies | Tú contra los zombis | Tu contro gli zombi | Você contra os zumbis | Ty kontra zombie | Zombilere karşı sen | Вы против зомби | Ви проти зомбі

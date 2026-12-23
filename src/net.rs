@@ -115,6 +115,14 @@ impl Timeline {
                 yaw: p.yaw,
                 pitch: p.pitch,
             })
+            // Zombies have ids of their own.
+            .chain(snap.horde.iter().flat_map(|h| &h.zombies).map(|z| Pose {
+                id: z.id,
+                life: 0,
+                feet: Vec3::from(z.feet),
+                yaw: z.yaw,
+                pitch: 0.,
+            }))
             .collect();
         self.frames.push_back((time, poses));
         while self.frames.front().is_some_and(|(t, _)| time - t > HISTORY) {
@@ -299,6 +307,16 @@ impl Net {
             || self.latest.as_ref().map_or(0, |s| s.tick),
             |t| (t.max(0.) * proto::TICK_RATE).round() as u32,
         )
+    }
+    /// The zombies in the latest snapshot.
+    pub fn horde(&self) -> Option<&proto::horde::HordeState> {
+        self.latest.as_ref()?.horde.as_ref()
+    }
+    /// Where zombie `id` is shown: (feet, yaw).
+    pub fn zombie_pose(&self, id: u8) -> Option<(Vec3, f32)> {
+        let time = self.timeline.view_time(self.clock)?;
+        let (feet, yaw, _) = self.timeline.sample(id, time)?;
+        Some((feet, yaw))
     }
     /// Queues a message for the server (hits, tracers, respawn requests).
     pub fn queue(&mut self, msg: ClientMsg) {
@@ -877,6 +895,7 @@ pub(crate) fn mode_of(id: u8) -> Mode {
         proto::MODE_CTF => Mode::CaptureTheFlag,
         proto::MODE_KOTH => Mode::KingOfTheHill,
         proto::MODE_KC => Mode::KillConfirmed,
+        proto::MODE_HORDE => Mode::Zombies,
         _ => Mode::FreeForAll,
     }
 }
@@ -1067,6 +1086,25 @@ pub fn update(
                         b.enemy_attack.clone()
                     });
                 }
+            }
+            ServerMsg::Kill {
+                killer,
+                victim,
+                headshot,
+                ..
+            } if proto::horde::is_zombie(victim) => {
+                // Only your own: there are far too many for the feed.
+                if killer == net.my_id {
+                    crate::feedback::kill_sound(&mut commands, &settings);
+                    if headshot {
+                        session.notice = "HEADSHOT".into();
+                        session.notice_time = 1.2;
+                    }
+                }
+            }
+            ServerMsg::Kill { killer, victim, .. } if proto::horde::is_zombie(killer) => {
+                let name = net.local_id(victim).map_or("?".into(), score::name);
+                board.announce(format!("THE ZOMBIES GOT {name}"));
             }
             ServerMsg::Kill {
                 killer,
@@ -1367,11 +1405,17 @@ fn apply(
     }
     session.kills = me.kills as u32;
     session.deaths = me.deaths as u32;
-    career.kills += me.kills.saturating_sub(net.seen.0) as u32;
-    career.deaths += me.deaths.saturating_sub(net.seen.1) as u32;
+    // The career counts fights against soldiers, not zombies.
+    if session.mode != Mode::Zombies {
+        career.kills += me.kills.saturating_sub(net.seen.0) as u32;
+        career.deaths += me.deaths.saturating_sub(net.seen.1) as u32;
+    }
     net.seen = (me.kills, me.deaths);
     let (mine, theirs) = if me.team == 0 { (0, 1) } else { (1, 0) };
-    if session.mode.teams() {
+    if let Some(horde) = &snap.horde {
+        session.blue = crate::horde::survived(horde) as u32;
+        session.red = 0;
+    } else if session.mode.teams() {
         session.blue = snap.team_score[mine] as u32;
         session.red = snap.team_score[theirs] as u32;
     } else {
@@ -1449,8 +1493,15 @@ fn apply(
         let health = me.health as f32;
         if health < p.health - 0.5 {
             session.damage = 0.45;
-            if let Some(from) = snap.players.iter().find(|o| o.id == me.attacker) {
-                let from = Vec3::from(from.pos) - tr.translation;
+            let zombies = snap.horde.iter().flat_map(|h| &h.zombies);
+            let attacker = snap
+                .players
+                .iter()
+                .map(|o| (o.id, o.pos))
+                .chain(zombies.map(|z| (z.id, z.feet)))
+                .find(|o| o.0 == me.attacker);
+            if let Some((_, from)) = attacker {
+                let from = Vec3::from(from) - tr.translation;
                 session.damage_angle = from.x.atan2(from.z) - p.yaw;
             }
         }

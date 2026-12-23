@@ -15,6 +15,7 @@ mod game;
 mod gamepad;
 mod graphics;
 mod grenades;
+mod horde;
 mod lang;
 mod minimap;
 mod models;
@@ -149,6 +150,7 @@ fn main() {
     .init_resource::<streaks::Streaks>()
     .init_resource::<touch::Touch>()
     .init_resource::<practice::Range>()
+    .init_resource::<horde::Waves>()
     .insert_resource(saved.career)
     .init_resource::<ui::Actions>()
     .add_observer(ui::activate)
@@ -181,6 +183,7 @@ fn main() {
             objective::setup,
             supply::setup,
             soldier::setup,
+            horde::setup,
             gamepad::setup,
             vote::setup,
             grenades::setup,
@@ -209,7 +212,12 @@ fn main() {
                 player::movement,
                 (weapons::update, grenades::update),
                 ai::bots,
-                (net::update, streaks::update, practice::update),
+                (
+                    net::update,
+                    streaks::update,
+                    practice::update,
+                    horde::update,
+                ),
                 objective::update,
                 supply::update,
                 spectate::camera,
@@ -217,7 +225,7 @@ fn main() {
                 .chain(),
             (
                 combat::effects,
-                soldier::animate,
+                (soldier::animate, horde::animate),
                 soldier::paint,
                 (
                     weapons::skins,
@@ -231,7 +239,7 @@ fn main() {
                     .chain(),
                 nameplates::spawn,
                 nameplates::update,
-                (ui::refresh, ui::hud_widgets, practice::panel),
+                (ui::refresh, ui::hud_widgets, practice::panel).chain(),
                 ui::fps,
                 gamepad::toast,
                 vote::fade,
@@ -378,7 +386,7 @@ fn smoke_test(
     let t = time.elapsed_secs();
     // FIVEPLAY_SOAK=<seconds> keeps the last match (Foundry) running that
     // long before the final capture, logging what the bots do (AI check).
-    // FIVEPLAY_SMOKE_MODE=<ffa|tdm|ctf|koth|gun|kc> picks the mode played.
+    // FIVEPLAY_SMOKE_MODE=<ffa|tdm|ctf|koth|gun|kc|zombies> picks the mode played.
     let soak: f32 = std::env::var("FIVEPLAY_SOAK")
         .ok()
         .and_then(|v| v.parse().ok())

@@ -57,6 +57,7 @@ pub fn parse_rotation(text: &str) -> Rotation {
                 "ctf" => MODE_CTF,
                 "koth" => MODE_KOTH,
                 "kc" => MODE_KC,
+                "zombies" => MODE_HORDE,
                 _ => return None,
             };
             Some((map, mode))
@@ -79,6 +80,7 @@ pub fn mode_name(mode: u8) -> &'static str {
         MODE_CTF => "ctf",
         MODE_KOTH => "koth",
         MODE_KC => "kc",
+        MODE_HORDE => "zombies",
         _ => "ffa",
     }
 }
@@ -134,6 +136,8 @@ pub struct Player {
     pub armour: f32,
 }
 
+/// Everyone's team against zombies.
+const HORDE_TEAM: u8 = 1;
 /// How far back hits are checked (ticks: half a second).
 pub const REWIND_TICKS: u32 = 15;
 /// Extra reach allowed on top of a weapon's range for a rewound hit.
@@ -160,7 +164,7 @@ pub struct Game {
     /// Flags, hill and tags of the objective modes.
     pub objective: crate::objective::Objective,
     /// The bots' navigation grid for the current map.
-    pub(crate) nav: Option<(u8, crate::nav::Nav)>,
+    pub(crate) nav: Option<(u8, fiveplay_net::nav::Nav)>,
     seed: u64,
     /// Datagrams waiting to be sent.
     pub outbox: Vec<(SocketAddr, ServerMsg)>,
@@ -175,9 +179,11 @@ pub struct Game {
     pub(crate) kill_weapon: u8,
     /// How good each bot is this match (see `skill::lineup`).
     pub(crate) lineup: [f32; skill::BOTS],
+    /// The zombies of a zombie match.
+    pub(crate) horde: Option<horde::Horde>,
 }
 
-fn distance(a: V3, b: V3) -> f32 {
+pub(crate) fn distance(a: V3, b: V3) -> f32 {
     ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
 }
 fn bucket(rule: &WeaponRule) -> f32 {
@@ -210,6 +216,7 @@ impl Game {
             cover: None,
             kill_weapon: NONE,
             lineup: [0.5; skill::BOTS],
+            horde: None,
             seed: 0x9e37_79b9_7f4a_7c15,
             outbox: Vec::new(),
             log: Vec::new(),
@@ -234,6 +241,9 @@ impl Game {
             .position(|p| p.as_ref().is_some_and(|p| p.addr == Some(addr)))
     }
     fn enemies(&self, a: usize, b: usize) -> bool {
+        if self.mode() == MODE_HORDE {
+            return false;
+        }
         match (&self.players[a], &self.players[b]) {
             (Some(pa), Some(pb)) => a != b && (!team_mode(self.mode()) || pa.team != pb.team),
             _ => false,
@@ -324,7 +334,8 @@ impl Game {
                 let ready = self.players[id]
                     .as_ref()
                     .is_some_and(|p| !p.alive && now - p.died_at >= RESPAWN_DELAY - 0.1);
-                if ready && self.phase == PHASE_PLAYING {
+                // Against zombies the dead wait for the end of the wave.
+                if ready && self.phase == PHASE_PLAYING && self.mode() != MODE_HORDE {
                     self.spawn(id);
                 }
             }
@@ -561,6 +572,9 @@ impl Game {
         });
     }
     pub(crate) fn smallest_team(&self) -> u8 {
+        if self.mode() == MODE_HORDE {
+            return HORDE_TEAM;
+        }
         let mut size = [0; 2];
         for p in self.players.iter().flatten() {
             size[p.team as usize & 1] += 1;
@@ -653,7 +667,7 @@ impl Game {
     pub(crate) fn clear_sight(&mut self, from: V3, to: V3) -> bool {
         let map = self.current().0;
         if self.nav.as_ref().is_none_or(|(m, _)| *m != map) {
-            self.nav = Some((map, crate::nav::Nav::new(map)));
+            self.nav = Some((map, fiveplay_net::nav::Nav::new(map)));
         }
         self.nav
             .as_ref()
@@ -664,6 +678,10 @@ impl Game {
     /// shooter saw (lag compensation): in range, in sight past the map's
     /// cover, within the weapon's fire rate.
     fn hit(&mut self, attacker: usize, victim: usize, weapon: u8, zone: u8, tick: u32) {
+        if horde::is_zombie(victim as u8) {
+            self.hit_zombie(attacker, victim as u8, weapon, zone);
+            return;
+        }
         let melee = weapon == WEAPON_MELEE;
         if self.phase != PHASE_PLAYING
             || victim >= MAX_PLAYERS
@@ -748,7 +766,7 @@ impl Game {
         }
     }
 
-    fn kill(&mut self, victim: usize, killer: Option<usize>, headshot: bool) {
+    pub(crate) fn kill(&mut self, victim: usize, killer: Option<usize>, headshot: bool) {
         let now = self.now;
         let mode = self.mode();
         let v = self.players[victim].as_mut().unwrap();
@@ -789,7 +807,7 @@ impl Game {
 
     /// Counts a kill towards the killer's streak and gives any reward it
     /// earns, people and bots alike.
-    fn streak(&mut self, id: usize) {
+    pub(crate) fn streak(&mut self, id: usize) {
         let Some(p) = self.players[id].as_mut() else {
             return;
         };
@@ -946,6 +964,7 @@ impl Game {
                 self.flash_bots(owner, centre);
                 continue;
             }
+            self.blast_zombies(owner, centre);
             for victim in 0..MAX_PLAYERS {
                 let Some(v) = self.players[victim].as_ref().filter(|v| v.alive) else {
                     continue;
@@ -981,6 +1000,9 @@ impl Game {
     }
 
     fn finished(&self) -> bool {
+        if let Some(horde) = &self.horde {
+            return horde.over.is_some();
+        }
         let limit = score_limit(self.mode());
         self.remaining <= 0.
             || if team_mode(self.mode()) {
@@ -1009,6 +1031,8 @@ impl Game {
         self.remaining = self.cfg.match_seconds;
         self.team_score = [0; 2];
         self.objective = Default::default();
+        let (map, mode) = self.current();
+        self.horde = (mode == MODE_HORDE).then(|| horde::Horde::new(map, self.random() as u64));
         self.deal_skills();
         // People alternate between the teams, then bots even them out.
         let mut n = 0;
@@ -1027,12 +1051,16 @@ impl Game {
                 size[p.team as usize] += 1;
             }
         }
+        if mode == MODE_HORDE {
+            for p in self.players.iter_mut().flatten() {
+                p.team = HORDE_TEAM;
+            }
+        }
         for i in 0..MAX_PLAYERS {
             if self.players[i].is_some() {
                 self.spawn(i);
             }
         }
-        let (map, mode) = self.current();
         self.log.push(format!(
             "match {} started: {} {}",
             self.match_id,
@@ -1082,6 +1110,7 @@ impl Game {
         }
         if self.phase == PHASE_PLAYING {
             self.objective_step(dt);
+            self.horde_step(dt);
         }
         self.step_bots(dt);
         self.step_grenades(dt);
@@ -1102,7 +1131,11 @@ impl Game {
         for t in &mut self.supplies {
             *t = (*t - dt).max(0.);
         }
-        self.remaining = (self.remaining - dt).max(0.);
+        self.remaining = match &self.horde {
+            // No clock: the time until the next wave.
+            Some(horde) if self.phase == PHASE_PLAYING => horde.pause,
+            _ => (self.remaining - dt).max(0.),
+        };
         match self.phase {
             PHASE_PLAYING => {
                 if self.finished() {
@@ -1162,6 +1195,7 @@ impl Game {
                 .iter()
                 .map(|&(pos, team, _)| (pos, team))
                 .collect(),
+            horde: self.horde.as_ref().map(|h| h.state()),
             players: self
                 .players
                 .iter()

@@ -21,7 +21,8 @@ services:
     environment:
       # Maps and modes played in turn: sector05 | skyreach | foundry | timberline |
       # glacier,
-      # ffa | tdm | gun (Gun Game) | ctf | koth | kc (Kill Confirmed).
+      # ffa | tdm | gun (Gun Game) | ctf | koth | kc (Kill Confirmed) |
+      # zombies (waves of zombies, everyone together).
       FIVEPLAY_ROTATION: ${FIVEPLAY_ROTATION:-sector05:ffa,skyreach:koth,foundry:ctf,sector05:kc,skyreach:tdm,foundry:gun}
       FIVEPLAY_MATCH_SECONDS: ${FIVEPLAY_MATCH_SECONDS:-300}
       FIVEPLAY_MAX_PLAYERS: ${FIVEPLAY_MAX_PLAYERS:-6}

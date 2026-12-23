@@ -243,16 +243,15 @@ def build():
     return objects
 
 
+def swing(x=0.0, y=0.0, z=0.0):
+    """Degrees about the game's axes: x pitches forward."""
+    q = Quaternion((1, 0, 0), math.radians(x))
+    q = Quaternion((0, 0, 1), math.radians(y)) @ q
+    return Quaternion((0, -1, 0), math.radians(z)) @ q
+
+
 def animate(objects, rest):
     """Three looping clips: 0 idle, 1 walk, 2 run (the game's order)."""
-    fps = bpy.context.scene.render.fps = 30
-
-    def swing(x=0.0, y=0.0, z=0.0):
-        """Degrees about the game's axes: x pitches forward."""
-        q = Quaternion((1, 0, 0), math.radians(x))
-        q = Quaternion((0, 0, 1), math.radians(y)) @ q
-        return Quaternion((0, -1, 0), math.radians(z)) @ q
-
     def pose(clip, t):
         a = math.tau * t
         out = {}
@@ -280,7 +279,14 @@ def animate(objects, rest):
         return out
 
     names = ["root", "torso", "head", "leg-right", "leg-left", "shin-right", "shin-left"]
-    for clip, seconds, steps in (("idle", 3.2, 8), ("walk", 0.9, 12), ("run", 0.62, 12)):
+    bake(objects, rest, names, (("idle", 3.2, 8), ("walk", 0.9, 12), ("run", 0.62, 12)), pose)
+
+
+def bake(objects, rest, names, clips, pose):
+    """Keys `pose(clip, t)` (part -> offset, turn) for each clip: (name,
+    seconds, steps)."""
+    fps = bpy.context.scene.render.fps = 30
+    for clip, seconds, steps in clips:
         for n in names:
             o = objects[n]
             o.rotation_mode = "QUATERNION"

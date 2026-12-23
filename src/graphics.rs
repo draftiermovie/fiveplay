@@ -29,7 +29,11 @@ use bevy::{
     camera::{ImageRenderTarget, RenderTarget},
     light::DirectionalLightShadowMap,
     prelude::*,
-    render::{render_resource::TextureFormat, view::Msaa},
+    render::{
+        render_resource::{TextureFormat, WgpuFeatures},
+        renderer::{RenderAdapter, RenderDevice},
+        view::Msaa,
+    },
     window::PrimaryWindow,
 };
 use std::time::Duration;
@@ -61,10 +65,13 @@ impl Quality {
     pub fn from_key(key: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|q| q.key() == key)
     }
-    fn msaa(self) -> Msaa {
+    /// Edge smoothing. `twice`: whether the graphics chip can do 2x; many
+    /// can only do 4x, and asking those for 2x would stop the game.
+    fn msaa(self, twice: bool) -> Msaa {
         match self {
             Quality::Low => Msaa::Off,
-            Quality::Medium => Msaa::Sample2,
+            Quality::Medium if twice => Msaa::Sample2,
+            Quality::Medium => Msaa::Sample4,
             Quality::High => Msaa::Sample4,
         }
     }
@@ -272,8 +279,28 @@ pub fn fps_cap_name(cap: u32) -> String {
 }
 
 /// Applies the preset whenever the settings change.
+/// Can this graphics chip do 2x edge smoothing? Only 4x is guaranteed.
+fn smooths_twice(adapter: &RenderAdapter, device: &RenderDevice) -> bool {
+    device
+        .features()
+        .contains(WgpuFeatures::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES)
+        && [
+            TextureFormat::Rgba8UnormSrgb,
+            TextureFormat::Bgra8UnormSrgb,
+            TextureFormat::Rgba16Float,
+            TextureFormat::Depth32Float,
+        ]
+        .into_iter()
+        .all(|format| {
+            adapter
+                .get_texture_format_features(format)
+                .flags
+                .sample_count_supported(2)
+        })
+}
 pub fn apply(
     mut commands: Commands,
+    chip: (Option<Res<RenderAdapter>>, Option<Res<RenderDevice>>),
     settings: Res<Settings>,
     mut lights: Query<&mut DirectionalLight>,
     cameras: Query<Entity, Or<(With<ArenaCamera>, With<ScreenCamera>)>>,
@@ -292,8 +319,12 @@ pub fn apply(
     if shadow_map.size != quality.shadow_size() {
         shadow_map.size = quality.shadow_size();
     }
+    let twice = match chip {
+        (Some(adapter), Some(device)) => smooths_twice(&adapter, &device),
+        _ => false,
+    };
     for camera in &cameras {
-        commands.entity(camera).insert(quality.msaa());
+        commands.entity(camera).insert(quality.msaa(twice));
     }
 }
 
@@ -319,6 +350,12 @@ pub fn frame_cap(settings: Res<Settings>, mut last: Local<Option<Instant>>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn medium_only_asks_for_what_the_chip_can_do() {
+        assert_eq!(Quality::Medium.msaa(true), Msaa::Sample2);
+        assert_eq!(Quality::Medium.msaa(false), Msaa::Sample4);
+        assert_eq!(Quality::Low.msaa(false), Msaa::Off);
+    }
     #[test]
     fn presets_cycle_and_low_drops_shadows() {
         assert_eq!(

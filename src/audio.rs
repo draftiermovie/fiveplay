@@ -22,6 +22,11 @@ pub struct AudioBank {
     pub walking: Handle<AudioSource>,
     /// Someone else's single footsteps.
     pub steps: [Handle<AudioSource>; 4],
+    /// Zombies: growls, a claw's blow, one dying, and the horn of a new wave.
+    pub growls: [Handle<AudioSource>; 3],
+    pub claw: Handle<AudioSource>,
+    pub groan: Handle<AudioSource>,
+    pub wave: Handle<AudioSource>,
     pub music: Handle<AudioSource>,
 }
 impl AudioBank {
@@ -42,10 +47,14 @@ impl AudioBank {
             &self.land,
             &self.walking,
             &self.music,
+            &self.claw,
+            &self.groan,
+            &self.wave,
         ]
         .into_iter()
         .chain(self.jumps.iter())
         .chain(self.steps.iter())
+        .chain(self.growls.iter())
         .chain(self.shots.iter())
     }
 }

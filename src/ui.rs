@@ -614,6 +614,7 @@ fn mode_goal(mode: Mode) -> String {
         Mode::KingOfTheHill => format!("first to {} s on the hill", crate::objective::KOTH_LIMIT),
         Mode::GunGame => "a kill with every weapon".into(),
         Mode::KillConfirmed => format!("first to {} tags", crate::objective::KC_LIMIT),
+        Mode::Zombies => format!("survive {} waves", fiveplay_net::horde::LAST_WAVE),
         Mode::Range => String::new(),
     }
 }
@@ -780,7 +781,12 @@ fn main_menu(
                     })
                     .with_children(|t| {
                         heading(t, ui, "SINGLEPLAYER", 38., Color::WHITE);
-                        body(t, &format!("You + {} bots  /  offline", score::COMBATANTS - 1), 13., Color::WHITE);
+                        let against = if session.mode == Mode::Zombies {
+                            "You against the zombies  /  offline".into()
+                        } else {
+                            format!("You + {} bots  /  offline", score::COMBATANTS - 1)
+                        };
+                        body(t, &against, 13., Color::WHITE);
                     });
                     text(b, "->", 30., Color::WHITE);
                 });
@@ -1027,9 +1033,15 @@ fn main_menu(
                         body(
                             cap,
                             &format!(
-                                "{}  /  {}  /  5 min",
+                                "{}  /  {}{}",
                                 session.mode.name(),
-                                mode_goal(session.mode)
+                                mode_goal(session.mode),
+                                // Zombies have no clock.
+                                if session.mode == Mode::Zombies {
+                                    ""
+                                } else {
+                                    "  /  5 min"
+                                }
                             ),
                             14.,
                             Color::srgb(0.77, 0.78, 0.82),
@@ -1666,9 +1678,10 @@ fn menu_screen(
                     body(
                         col,
                         &format!(
-                            "{} matches  /  {:.0}% win rate",
+                            "{} matches  /  {:.0}% win rate  /  best zombie wave {}",
                             career.matches,
-                            career.wins as f32 * 100. / career.matches.max(1) as f32
+                            career.wins as f32 * 100. / career.matches.max(1) as f32,
+                            career.best_wave
                         ),
                         14.,
                         theme::TEXT_MUTED,
@@ -1737,6 +1750,10 @@ fn menu_screen(
                 );
                 heading(p, ui, &title, 64., colour);
                 let summary = match session.mode {
+                    Mode::Zombies if outcome == Outcome::Win => {
+                        format!("All {} waves survived", session.blue)
+                    }
+                    Mode::Zombies => format!("You fell in wave {}", session.blue + 1),
                     mode if !mode.teams() => format!(
                         "You placed {}  /  winner {}",
                         score::ordinal(board.place(PLAYER)),
@@ -1945,7 +1962,7 @@ fn score_overlay(root: &mut ChildSpawnerCommands) {
 }
 /// While dead: who killed you, the spectator line, and redeploy controls.
 /// The view stays visible behind it (kill-cam, then chase camera).
-fn death_hud(root: &mut ChildSpawnerCommands, ui: &UiAssets, title: &str) {
+fn death_hud(root: &mut ChildSpawnerCommands, ui: &UiAssets, title: &str, mode: Mode) {
     root.spawn(Node {
         width: percent(100),
         flex_direction: FlexDirection::Column,
@@ -1968,14 +1985,14 @@ fn death_hud(root: &mut ChildSpawnerCommands, ui: &UiAssets, title: &str) {
                     label(p, "", 14., theme::TEXT, 7);
                 });
             });
+        // Notices and the objective, when there is anything to say.
+        let node = Node {
+            padding: UiRect::axes(px(18), px(7)),
+            ..default()
+        };
         let plate = Color::srgba(0.4, 0.48, 0.56, 0.94);
-        p.spawn(panel(plate, Node::default())).with_children(|p| {
-            p.spawn(Node {
-                padding: UiRect::axes(px(18), px(7)),
-                ..default()
-            })
+        p.spawn((StatusPlate, panel(plate, node), Visibility::Hidden))
             .with_children(|p| label(p, "", 15., theme::ONLINE_TEXT, 4));
-        });
     });
     kill_feed(root);
     chat_box(root);
@@ -2008,7 +2025,9 @@ fn death_hud(root: &mut ChildSpawnerCommands, ui: &UiAssets, title: &str) {
                 }
             });
             label(p, "", 14., theme::ONLINE_TEXT, 9);
-            primary_button(p, ui, "REDEPLOY", Action::Respawn);
+            if mode != Mode::Zombies {
+                primary_button(p, ui, "REDEPLOY", Action::Respawn);
+            }
             button(p, ui, "MAIN MENU", Action::Back);
         });
     });
@@ -2138,6 +2157,7 @@ fn mode_short(mode: Mode) -> &'static str {
         Mode::KingOfTheHill => "KOTH",
         Mode::GunGame => "GUN GAME",
         Mode::KillConfirmed => "KC",
+        Mode::Zombies => "ZOMBIES",
         Mode::Range => "PRACTICE",
     }
 }
@@ -2790,7 +2810,7 @@ fn hud(
                 hud_label(bar, 22., 800, HUD_TEXT, 21);
             });
         });
-        if session.mode.teams() {
+        if session.mode.teams() && session.mode != Mode::Zombies {
             // BLUE 12 | TO 30 | 09 RED
             p.spawn(Node {
                 flex_direction: FlexDirection::Row,
@@ -3121,6 +3141,10 @@ pub fn setup(mut commands: Commands, assets: Res<AssetServer>, mut images: ResMu
         land: assets.load("audio/land.wav"),
         walking: assets.load("audio/walking.wav"),
         steps: std::array::from_fn(|i| assets.load(format!("audio/step{i}.wav"))),
+        growls: std::array::from_fn(|i| assets.load(format!("audio/growl{i}.wav"))),
+        claw: assets.load("audio/claw.wav"),
+        groan: assets.load("audio/groan.wav"),
+        wave: assets.load("audio/wave.wav"),
         music: assets.load("audio/menu.wav"),
     });
 }
@@ -3142,7 +3166,7 @@ pub fn refresh(
         Query<(&mut ImageNode, &mut UiTransform), With<Crosshair>>,
         Single<&Window, With<bevy::window::PrimaryWindow>>,
     ),
-    (board, rebind, objective, spectate, pad, vote, net, updater, browser, streaks, range): (
+    (board, rebind, objective, spectate, pad, vote, net, updater, browser, streaks, range, waves): (
         Res<Scoreboard>,
         Res<Rebind>,
         Res<crate::objective::Objective>,
@@ -3154,6 +3178,7 @@ pub fn refresh(
         Res<crate::browser::Browser>,
         Res<crate::streaks::Streaks>,
         Res<crate::practice::Range>,
+        Res<crate::horde::Waves>,
     ),
 ) {
     let screen = session.screen;
@@ -3167,6 +3192,7 @@ pub fn refresh(
                 21 if session.mode == Mode::Range => {
                     format!("HEADSHOTS {}", range.heads)
                 }
+                21 if session.mode == Mode::Zombies => format!("WAVE {}", waves.wave()),
                 21 => format!(
                     "{:02}:{:02}",
                     session.remaining as u32 / 60,
@@ -3229,6 +3255,13 @@ pub fn refresh(
                     let part = tag.0 - 27;
                     if session.mode == Mode::Range {
                         crate::practice::status(&range, part)
+                    } else if session.mode == Mode::Zombies {
+                        waves.status(
+                            part,
+                            session.remaining,
+                            board.kills[PLAYER],
+                            career.best_wave,
+                        )
                     } else if session.mode.teams() {
                         match part {
                             0 => format!("BLUE {:02}", session.blue),
@@ -3314,8 +3347,15 @@ pub fn refresh(
                     .collect::<Vec<_>>()
                     .join("\n")
                 }
+                7 if session.mode == Mode::Zombies => "THE ZOMBIES GOT YOU".into(),
                 7 => spectate.killer_line(),
                 8 => spectate.focus_line(&settings, &pad),
+                9 if session.mode == Mode::Zombies => if net.active() {
+                    "BACK WHEN THIS WAVE IS OVER"
+                } else {
+                    "THE ZOMBIES WIN"
+                }
+                .into(),
                 9 => spectate.redeploy_line(&settings, &pad),
                 11 => vote.status(&pad),
                 12 => net.status.clone(),
@@ -3387,7 +3427,12 @@ pub fn refresh(
             if playing {
                 hud(root, &ui, &crosshairs, &settings, &session);
             } else if dead {
-                death_hud(root, &ui, &screen_title(screen, &session, &board));
+                death_hud(
+                    root,
+                    &ui,
+                    &screen_title(screen, &session, &board),
+                    session.mode,
+                );
             } else {
                 menu_screen(
                     root,
@@ -3432,6 +3477,7 @@ pub fn interact(
         mut browser,
         mut range,
         career,
+        mut waves,
     ): (
         ResMut<Scoreboard>,
         ResMut<Rebind>,
@@ -3444,6 +3490,7 @@ pub fn interact(
         ResMut<crate::browser::Browser>,
         ResMut<crate::practice::Range>,
         Res<Career>,
+        ResMut<crate::horde::Waves>,
     ),
 ) {
     for action in actions.0.drain(..) {
@@ -3541,6 +3588,7 @@ pub fn interact(
                 }
                 objective.reset();
                 supplies.reset();
+                waves.launch();
                 *spectate = default();
                 session.notice_time = 0.;
                 session.damage = 0.;
@@ -3564,6 +3612,11 @@ pub fn interact(
                     bot.revive();
                     transform.translation = crate::world::spawn_point(bot.index);
                     *visibility = Visibility::Inherited;
+                    // Only the player and the dead.
+                    if session.mode == Mode::Zombies {
+                        bot.health = 0.;
+                        *visibility = Visibility::Hidden;
+                    }
                 }
             }
             Action::Loadout => session.screen = Screen::Loadout,
@@ -3607,7 +3660,8 @@ pub fn interact(
             Action::NextTarget => spectate.cycle += 1,
             Action::Respawn => {
                 // Not before the kill-cam and countdown are over.
-                if !spectate.ready() {
+                // Among zombies, only the end of a wave brings you back.
+                if !spectate.ready() || session.mode == Mode::Zombies {
                     continue;
                 }
                 if net.active() {
@@ -3865,7 +3919,10 @@ pub fn standings(
     mut cells: Query<(&ScoreCell, &mut Text, &mut TextColor)>,
     mut panels: Query<&mut Visibility, With<ScorePanel>>,
 ) {
-    let order = board.standings();
+    // Empty places (named `-`) stay empty rows at the bottom.
+    let empty = |id: usize| score::name(id) == "-";
+    let mut order = board.standings();
+    order.sort_by_key(|&id| empty(id));
     for (cell, mut text, mut color) in &mut cells {
         let value = if cell.row == 0 {
             color.0 = theme::TEXT_MUTED;
@@ -3880,6 +3937,7 @@ pub fn standings(
                 Color::WHITE
             };
             match cell.col {
+                _ if empty(id) => String::new(),
                 0 => format!("{}  {}", board.place(id), score::name(id)),
                 1 => board.kills[id].to_string(),
                 2 => board.deaths[id].to_string(),

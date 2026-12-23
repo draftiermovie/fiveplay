@@ -6,8 +6,8 @@
 //!   check (default 8080, `0` disables it)
 //! - `FIVEPLAY_ROTATION`        maps and modes played in turn, e.g.
 //!   `sector05:ffa,skyreach:tdm,foundry:gun`; maps `sector05`, `skyreach`,
-//!   `foundry`, `timberline`, `glacier`, modes `ffa`, `tdm`, `gun`, `ctf`, `koth`, `kc` (default
-//!   `sector05:ffa,skyreach:ffa`);
+//!   `foundry`, `timberline`, `glacier`, modes `ffa`, `tdm`, `gun`, `ctf`,
+//!   `koth`, `kc`, `zombies` (default `sector05:ffa,skyreach:ffa`);
 //!   with voting on, only the first match comes from the rotation
 //! - `FIVEPLAY_MATCH_SECONDS`   match length (default 300)
 //! - `FIVEPLAY_VOTE`            `1` (default): players vote on the next map
@@ -23,7 +23,7 @@
 //! server answers (used by the container health check).
 mod bots;
 mod game;
-mod nav;
+mod horde;
 mod objective;
 mod update;
 mod workers;

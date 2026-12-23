@@ -16,6 +16,7 @@ import glacier
 import guns
 import scenery
 import sentinel
+import zombie
 from kit import export
 
 MODELS = ROOT / "assets" / "models"
@@ -58,6 +59,14 @@ print("sentinel:", sum(len(p.vertices) - 2 for o in parts.values() if o.data for
 for i in range(1, len(sentinel.HELMETS)):
     parts[f"helmet-{i}"].hide_set(True)
 save("sentinel.blend")
+fresh()
+parts = zombie.build()
+export(list(parts.values()), MODELS / "characters" / "zombie.glb", animations=True)
+print("zombie:", sum(len(p.vertices) - 2 for o in parts.values() if o.data for p in o.data.polygons), "triangles")
+for name, o in parts.items():
+    if name.startswith("kind-") and not name.startswith("kind-0"):
+        o.hide_set(True)
+save("zombie.blend")
 family(guns, "guns.blend")
 family(scenery, "scenery.blend")
 family(glacier, "glacier.blend")

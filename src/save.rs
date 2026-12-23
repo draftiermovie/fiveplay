@@ -20,6 +20,8 @@ pub struct Career {
     pub deaths: u32,
     pub matches: u32,
     pub wins: u32,
+    /// The furthest wave of zombies reached.
+    pub best_wave: u32,
 }
 
 /// Everything the save file holds.
@@ -126,7 +128,7 @@ impl SaveData {
         let s = &self.settings;
         let c = &self.career;
         let mut out = format!(
-            "version=1\nsensitivity={}\nfov={}\nvolume={}\nshadows={}\ncrosshair={}\nfps={}\nweapon={}\nmode={}\nmap={}\nkills={}\ndeaths={}\nmatches={}\nwins={}\n",
+            "version=1\nsensitivity={}\nfov={}\nvolume={}\nshadows={}\ncrosshair={}\nfps={}\nweapon={}\nmode={}\nmap={}\nkills={}\ndeaths={}\nmatches={}\nwins={}\nbest_wave={}\n",
             s.sensitivity,
             s.fov,
             s.volume,
@@ -140,6 +142,7 @@ impl SaveData {
             c.deaths,
             c.matches,
             c.wins,
+            c.best_wave,
         );
         out.push_str(&format!("fullscreen={}\n", s.fullscreen));
         out.push_str(&format!(
@@ -324,6 +327,7 @@ name={}
                 "deaths" => data.career.deaths = u().unwrap_or(data.career.deaths),
                 "matches" => data.career.matches = u().unwrap_or(data.career.matches),
                 "wins" => data.career.wins = u().unwrap_or(data.career.wins),
+                "best_wave" => data.career.best_wave = u().unwrap_or(data.career.best_wave),
                 _ => {}
             }
         }
@@ -521,6 +525,7 @@ mod tests {
                 deaths: 45,
                 matches: 9,
                 wins: 6,
+                best_wave: 11,
             },
             server: "play.example.com:7777".into(),
             name: "ACE".into(),

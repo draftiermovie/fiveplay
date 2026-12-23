@@ -178,7 +178,12 @@ pub fn update(
     camera: Single<&Transform, With<ArenaCamera>>,
     mut bots: Query<(&mut Bot, &Transform), (Without<ArenaCamera>, Without<SmokePuff>)>,
     mut net: ResMut<crate::net::Net>,
-    (mut board, mut career, mut spectate): (ResMut<Scoreboard>, ResMut<Career>, ResMut<Spectate>),
+    (mut board, mut career, mut spectate, mut waves): (
+        ResMut<Scoreboard>,
+        ResMut<Career>,
+        ResMut<Spectate>,
+        ResMut<crate::horde::Waves>,
+    ),
     (mut meshes, mut materials, models): (
         ResMut<Assets<Mesh>>,
         ResMut<Assets<StandardMaterial>>,
@@ -422,6 +427,22 @@ pub fn update(
             }
         }
         if g.kind == grenade::KIND_FRAG && playing {
+            // Zombies in range and in sight.
+            let centre = [g.pos[0], g.pos[1] + 0.3, g.pos[2]];
+            let hit: Vec<(usize, f32)> = waves
+                .targets()
+                .map(|(id, chest, _)| (id, chest, chest.distance(Vec3::from(centre))))
+                .filter(|(_, chest, _)| clear(&boxes, centre, chest.to_array()))
+                .map(|(id, _, d)| (id, grenade::frag_damage(d)))
+                .filter(|(_, damage)| *damage > 0.)
+                .collect();
+            let mut killed = false;
+            for (id, damage) in hit {
+                killed |= waves.hurt(id, damage, &mut session, &mut board);
+            }
+            if killed {
+                crate::feedback::kill_sound(&mut commands, &settings);
+            }
             frag_damage(
                 g,
                 &boxes,
