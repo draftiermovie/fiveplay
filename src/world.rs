@@ -191,6 +191,26 @@ fn fit_model(commands: &mut Commands, models: &Models, model: Model, centre: Vec
         size / model.size(),
     );
 }
+/// The same for a model that lies along X: turned for boxes longer in Z.
+fn fit_along(commands: &mut Commands, models: &Models, model: Model, centre: Vec3, size: Vec3) {
+    let across = size.z > size.x;
+    prop(
+        commands,
+        models,
+        model,
+        centre - Vec3::Y * size.y * 0.5,
+        if across {
+            std::f32::consts::FRAC_PI_2
+        } else {
+            0.
+        },
+        if across {
+            Vec3::new(size.z, size.y, size.x)
+        } else {
+            size
+        } / model.size(),
+    );
+}
 
 fn sector05(
     commands: &mut Commands,
@@ -362,7 +382,7 @@ fn skyreach(commands: &mut Commands, meshes: &mut Assets<Mesh>, models: &Models)
             prop(
                 commands,
                 models,
-                Model::PlatformLargeGrass,
+                Model::GroundTile,
                 Vec3::new(x, -1., z),
                 0.,
                 Vec3::splat(S),
@@ -379,8 +399,8 @@ fn skyreach(commands: &mut Commands, meshes: &mut Assets<Mesh>, models: &Models)
     // seams so the sky never shows through the floor.
     commands.spawn((
         Mesh3d(meshes.add(Cuboid::new(tile * 6., 0.2, tile * 6.))),
-        MeshMaterial3d(models.material(Model::PlatformLargeGrass)),
-        Transform::from_xyz(0., -0.25, 0.),
+        MeshMaterial3d(models.material("grass")),
+        Transform::from_xyz(0., -0.112, 0.),
         MapPiece,
     ));
     // Perimeter: high walls with a tall invisible barrier behind them so the
@@ -590,14 +610,39 @@ fn foundry_blocks() -> impl Iterator<Item = (Vec3, Vec3, Paint)> {
         .into_iter()
         .map(|(centre, size, paint)| (Vec3::from(centre), Vec3::from(size), paint))
 }
-/// Boxes from a shared layout, each in its paint.
+/// The model that stands for a painted box, going by its shape.
+fn dressing(size: Vec3, paint: Paint) -> Option<Model> {
+    let (long, short) = (size.x.max(size.z), size.x.min(size.z));
+    if size.y < 0.5 || long > 20. {
+        return None;
+    }
+    match paint {
+        Paint::Hazard if short < 0.5 => Some(Model::YardBarricade),
+        Paint::Hazard => Some(Model::CrateHazard),
+        Paint::Rust if size.y > 2.5 => Some(Model::ContainerRust),
+        Paint::Teal if size.y > 2.5 => Some(Model::ContainerTeal),
+        Paint::Rust => Some(Model::CrateRust),
+        Paint::Teal => Some(Model::CrateTeal),
+        Paint::Wall => Some(Model::YardPillar),
+        Paint::Metal if short >= 3. => Some(Model::YardDeck),
+        _ => None,
+    }
+}
+/// Boxes from a shared layout, each as its model or in its paint.
 fn painted(
     commands: &mut Commands,
     meshes: &mut Assets<Mesh>,
     palette: &Palette,
+    models: &Models,
     blocks: impl IntoIterator<Item = ([f32; 3], [f32; 3], Paint)>,
 ) {
     for (pos, size, paint) in blocks {
+        let (centre, bounds) = (Vec3::from(pos), Vec3::from(size));
+        if let Some(model) = dressing(bounds, paint).filter(|m| models.available(*m)) {
+            barrier(commands, centre, bounds, 0.);
+            fit_along(commands, models, model, centre, bounds);
+            continue;
+        }
         let material = match paint {
             Paint::Concrete => palette.concrete.clone(),
             Paint::Wall => palette.wall.clone(),
@@ -612,24 +657,18 @@ fn painted(
 }
 /// Dusk-lit container yard: a furnace deck in the middle, raised gantries at
 /// both ends, containers and pillars for cover.
-fn foundry(commands: &mut Commands, meshes: &mut Assets<Mesh>, palette: &Palette) {
-    painted(commands, meshes, palette, shared_foundry_blocks());
+fn foundry(commands: &mut Commands, meshes: &mut Assets<Mesh>, palette: &Palette, models: &Models) {
+    painted(commands, meshes, palette, models, shared_foundry_blocks());
     // Smokestacks outside the walls, seen from the yard and the menu camera.
-    let stack = meshes.add(Cylinder::new(2.2, 26.));
-    let rim = meshes.add(Cylinder::new(2.5, 0.6));
     for (x, z) in [(-38., -18.), (38., 20.), (-24., 40.), (22., -40.)] {
-        commands.spawn((
-            Mesh3d(stack.clone()),
-            MeshMaterial3d(palette.wall.clone()),
-            Transform::from_xyz(x, 13., z),
-            MapPiece,
-        ));
-        commands.spawn((
-            Mesh3d(rim.clone()),
-            MeshMaterial3d(palette.lamp.clone()),
-            Transform::from_xyz(x, 25.6, z),
-            MapPiece,
-        ));
+        prop(
+            commands,
+            models,
+            Model::Smokestack,
+            Vec3::new(x, 0., z),
+            0.,
+            Vec3::ONE,
+        );
     }
     // Warm work lights over the gantries and the furnace deck.
     for (pos, intensity, range) in [
@@ -671,14 +710,16 @@ fn timberline(
         let (centre, size) = (Vec3::from(centre), Vec3::from(size));
         match ground {
             Ground::Earth => solid(commands, meshes, palette.earth.clone(), centre, size),
-            Ground::Stone | Ground::Log => {
-                let material = if ground == Ground::Log {
-                    palette.bark.clone()
-                } else {
-                    palette.stone.clone()
-                };
-                solid(commands, meshes, material, centre, size);
+            Ground::Stone if models.available(Model::StoneBlock) => {
+                barrier(commands, centre, size, 0.);
+                fit_model(commands, models, Model::StoneBlock, centre, size);
             }
+            Ground::Stone => solid(commands, meshes, palette.stone.clone(), centre, size),
+            Ground::Log if models.available(Model::Log) => {
+                barrier(commands, centre, size, 0.);
+                fit_along(commands, models, Model::Log, centre, size);
+            }
+            Ground::Log => solid(commands, meshes, palette.bark.clone(), centre, size),
             Ground::Boulder if rocks => {
                 barrier(commands, centre, size, 0.);
                 fit_model(commands, models, Model::SkyRocks, centre, size);
@@ -731,7 +772,7 @@ fn timberline(
             for index in 0..7 {
                 let lane = (index as f32 - 3.) * 9.1;
                 let height = 6. + ((index + face) % 3) as f32 * 1.5;
-                let pos = rotation * Vec3::new(lane, 0., 31.8);
+                let pos = rotation * Vec3::new(lane, -0.1, 31.35);
                 prop(
                     commands,
                     models,
@@ -828,7 +869,7 @@ pub fn switch_map(
             });
         }
         Map::Foundry => {
-            foundry(&mut commands, &mut meshes, &palette);
+            foundry(&mut commands, &mut meshes, &palette, &models);
             // Dusk: a low warm sun and cool sky light, so the lamps and
             // container paints stand out against grey concrete.
             clear.0 = Color::srgb(0.16, 0.13, 0.2);
@@ -841,7 +882,13 @@ pub fn switch_map(
             });
         }
         Map::Range => {
-            painted(&mut commands, &mut meshes, &palette, range_blocks());
+            painted(
+                &mut commands,
+                &mut meshes,
+                &palette,
+                &models,
+                range_blocks(),
+            );
             // Plain daylight, so targets and marks are easy to see.
             clear.0 = Color::srgb(0.42, 0.55, 0.7);
             sun.illuminance = 8000.;

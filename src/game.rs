@@ -83,7 +83,7 @@ pub enum Map {
     /// The original enclosed concrete arena.
     #[default]
     Sector05,
-    /// Open grass platforms built from the Kenney Platformer Kit.
+    /// Open grass platforms with stone walls, high in the sky.
     Skyreach,
     /// A dusk-lit container yard with raised gantries at both ends.
     Foundry,

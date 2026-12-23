@@ -65,7 +65,7 @@ echo "--- server log"
 cat "$work/server.log"
 for name in alpha bravo; do
   echo "--- $name"
-  grep -a "online test\|panicked\|ERROR" "$work/$name.log" | grep -v colormap |
+  grep -a "online test\|panicked\|ERROR" "$work/$name.log" |
     sed 's/\x1b\[[0-9;]*m//g' | cut -c1-200
 done
 

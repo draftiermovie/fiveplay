@@ -1,20 +1,20 @@
-//! Static meshes from Kenney's environment packs and the first-person blasters.
+//! FivePlay's 3D models: the maps' pieces, guns, supplies and the drone.
 //!
-//! The original Platformer Kit models use the optional shared colour map.
-//! The newer arena GLBs carry their own materials and textures.
+//! They are made in Blender by the scripts in `tools/blender`, which write
+//! `assets/models/*.glb`. Every file carries its own materials; ones with the
+//! same name (see `MATERIALS` in `tools/blender/kit.py`) are shared here.
 use bevy::{
     asset::{LoadState, RecursiveDependencyLoadState, UntypedAssetId},
     gltf::{Gltf, GltfMaterial, GltfMesh, GltfNode},
     pbr::gltf::standard_material_from_gltf_material,
-    platform::collections::HashSet,
+    platform::collections::{HashMap, HashSet},
     prelude::*,
 };
-
-const TEXTURE: &str = "models/Textures/colormap.png";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Model {
     PlatformLargeGrass,
+    GroundTile,
     Platform,
     WallHigh,
     WallLow,
@@ -22,21 +22,49 @@ pub enum Model {
     GrassSmall,
     Cloud,
     EnemyFlying,
-    Blaster,
-    BlasterRepeater,
     SectorWall,
     SectorRoof,
     SectorDeck,
     SectorGenerator,
     SectorCrate,
+    ContainerRust,
+    ContainerTeal,
+    CrateRust,
+    CrateTeal,
+    CrateHazard,
+    YardPillar,
+    YardBarricade,
+    YardDeck,
+    Smokestack,
     SkyCliff,
     SkyTree,
     SkyPine,
     SkyRocks,
+    Log,
+    StoneBlock,
+    GunAssault,
+    GunSmg,
+    GunSniper,
+    GunShotgun,
+    GunSidearm,
+    GunMachine,
+    GunBurst,
+    Scope,
+    Silencer,
+    Magazine,
+    Knife,
+    RightArm,
+    LeftArm,
+    Frag,
+    Smoke,
+    Flash,
+    SupplyHealth,
+    SupplyAmmo,
 }
 impl Model {
-    pub const ALL: [Model; 19] = [
+    pub const ALL: [Model; 47] = [
         Model::PlatformLargeGrass,
+        Model::GroundTile,
         Model::Platform,
         Model::WallHigh,
         Model::WallLow,
@@ -44,21 +72,49 @@ impl Model {
         Model::GrassSmall,
         Model::Cloud,
         Model::EnemyFlying,
-        Model::Blaster,
-        Model::BlasterRepeater,
         Model::SectorWall,
         Model::SectorRoof,
         Model::SectorDeck,
         Model::SectorGenerator,
         Model::SectorCrate,
+        Model::ContainerRust,
+        Model::ContainerTeal,
+        Model::CrateRust,
+        Model::CrateTeal,
+        Model::CrateHazard,
+        Model::YardPillar,
+        Model::YardBarricade,
+        Model::YardDeck,
+        Model::Smokestack,
         Model::SkyCliff,
         Model::SkyTree,
         Model::SkyPine,
         Model::SkyRocks,
+        Model::Log,
+        Model::StoneBlock,
+        Model::GunAssault,
+        Model::GunSmg,
+        Model::GunSniper,
+        Model::GunShotgun,
+        Model::GunSidearm,
+        Model::GunMachine,
+        Model::GunBurst,
+        Model::Scope,
+        Model::Silencer,
+        Model::Magazine,
+        Model::Knife,
+        Model::RightArm,
+        Model::LeftArm,
+        Model::Frag,
+        Model::Smoke,
+        Model::Flash,
+        Model::SupplyHealth,
+        Model::SupplyAmmo,
     ];
-    fn path(self) -> &'static str {
+    pub fn path(self) -> &'static str {
         match self {
             Model::PlatformLargeGrass => "models/platform-large-grass.glb",
+            Model::GroundTile => "models/ground-tile.glb",
             Model::Platform => "models/platform.glb",
             Model::WallHigh => "models/wall-high.glb",
             Model::WallLow => "models/wall-low.glb",
@@ -66,75 +122,58 @@ impl Model {
             Model::GrassSmall => "models/grass-small.glb",
             Model::Cloud => "models/cloud.glb",
             Model::EnemyFlying => "models/enemy-flying.glb",
-            Model::Blaster => "models/blaster.glb",
-            Model::BlasterRepeater => "models/blaster-repeater.glb",
             Model::SectorWall => "models/sector-corridor-wall.glb",
             Model::SectorRoof => "models/sector-corridor-roof.glb",
             Model::SectorDeck => "models/sector-platform-large.glb",
             Model::SectorGenerator => "models/sector-machine-generator.glb",
             Model::SectorCrate => "models/sector-crate.glb",
+            Model::ContainerRust => "models/container-rust.glb",
+            Model::ContainerTeal => "models/container-teal.glb",
+            Model::CrateRust => "models/crate-rust.glb",
+            Model::CrateTeal => "models/crate-teal.glb",
+            Model::CrateHazard => "models/crate-hazard.glb",
+            Model::YardPillar => "models/yard-pillar.glb",
+            Model::YardBarricade => "models/yard-barricade.glb",
+            Model::YardDeck => "models/yard-deck.glb",
+            Model::Smokestack => "models/yard-smokestack.glb",
             Model::SkyCliff => "models/skyreach-cliff.glb",
             Model::SkyTree => "models/skyreach-tree.glb",
             Model::SkyPine => "models/skyreach-pine.glb",
             Model::SkyRocks => "models/skyreach-rocks.glb",
+            Model::Log => "models/log.glb",
+            Model::StoneBlock => "models/stone-block.glb",
+            Model::GunAssault => "models/gun-assault.glb",
+            Model::GunSmg => "models/gun-smg.glb",
+            Model::GunSniper => "models/gun-sniper.glb",
+            Model::GunShotgun => "models/gun-shotgun.glb",
+            Model::GunSidearm => "models/gun-sidearm.glb",
+            Model::GunMachine => "models/gun-machinegun.glb",
+            Model::GunBurst => "models/gun-burst.glb",
+            Model::Scope => "models/attach-scope.glb",
+            Model::Silencer => "models/attach-silencer.glb",
+            Model::Magazine => "models/attach-magazine.glb",
+            Model::Knife => "models/knife.glb",
+            Model::RightArm => "models/view-arm-right.glb",
+            Model::LeftArm => "models/view-arm-left.glb",
+            Model::Frag => "models/grenade-frag.glb",
+            Model::Smoke => "models/grenade-smoke.glb",
+            Model::Flash => "models/grenade-flash.glb",
+            Model::SupplyHealth => "models/supply-health.glb",
+            Model::SupplyAmmo => "models/supply-ammo.glb",
         }
     }
-    fn uses_native_materials(self) -> bool {
-        matches!(
-            self,
-            Model::SectorWall
-                | Model::SectorRoof
-                | Model::SectorDeck
-                | Model::SectorGenerator
-                | Model::SectorCrate
-                | Model::SkyCliff
-                | Model::SkyTree
-                | Model::SkyPine
-                | Model::SkyRocks
-        )
-    }
-    /// Where the bottom centre sits in a source GLB with an off-centre origin.
-    fn origin(self) -> Vec3 {
-        match self {
-            Model::SectorWall => Vec3::new(2.45, 0., 1.5),
-            Model::SectorRoof | Model::SectorDeck => Vec3::new(2., 0., 1.5),
-            Model::SectorGenerator => Vec3::new(1.95, 0., 1.4375),
-            Model::SkyCliff => Vec3::new(0., -0.05, 0.),
-            _ => Vec3::ZERO,
-        }
-    }
-    /// Unscaled bounds for models fitted to arena collision geometry.
+    /// Unscaled bounds for models fitted to arena collision geometry. The
+    /// Blender scripts stretch the models to exactly these.
     pub fn size(self) -> Vec3 {
         match self {
-            Model::PlatformLargeGrass => Vec3::new(5.2, 0.5, 5.2),
+            Model::PlatformLargeGrass | Model::GroundTile => Vec3::new(5.2, 0.5, 5.2),
             Model::Platform => Vec3::new(2.2, 0.5, 2.2),
             Model::WallHigh => Vec3::new(1.5, 1.7, 0.7),
             Model::WallLow => Vec3::new(2.2, 0.8, 0.7),
             Model::SectorRoof => Vec3::new(1., 0.24142136, 1.),
             Model::SectorCrate => Vec3::splat(0.5),
+            Model::SkyRocks => Vec3::new(0.654, 0.4, 0.661),
             _ => Vec3::ONE,
-        }
-    }
-    /// Fallback colour used when the kit texture is missing.
-    fn flat(self) -> StandardMaterial {
-        let (r, g, b) = match self {
-            Model::PlatformLargeGrass => (0.36, 0.66, 0.29),
-            Model::Platform => (0.62, 0.55, 0.47),
-            Model::WallHigh => (0.78, 0.71, 0.6),
-            Model::WallLow => (0.7, 0.62, 0.5),
-            Model::Grass => (0.42, 0.78, 0.3),
-            Model::GrassSmall => (0.5, 0.82, 0.34),
-            Model::Cloud => (0.96, 0.98, 1.),
-            Model::EnemyFlying => (0.5, 0.52, 0.58),
-            Model::Blaster => (0.34, 0.38, 0.45),
-            Model::BlasterRepeater => (0.26, 0.3, 0.36),
-            _ => (0.46, 0.49, 0.48),
-        };
-        StandardMaterial {
-            base_color: Color::srgb(r, g, b),
-            perceptual_roughness: 0.85,
-            unlit: self == Model::Cloud,
-            ..default()
         }
     }
 }
@@ -142,35 +181,31 @@ impl Model {
 #[derive(Resource)]
 pub struct Models {
     files: Vec<Handle<Gltf>>,
-    texture: Option<Handle<Image>>,
     /// Per model: every mesh primitive with its transform inside the model.
     parts: Vec<Vec<ModelPart>>,
-    materials: Vec<Handle<StandardMaterial>>,
+    /// The models' materials by name.
+    materials: HashMap<String, Handle<StandardMaterial>>,
 }
 struct ModelPart {
     mesh: Handle<Mesh>,
     transform: Transform,
-    material: Option<Handle<StandardMaterial>>,
+    material: Handle<StandardMaterial>,
 }
 impl Models {
     pub fn load(assets: &AssetServer) -> Self {
-        let texture = texture_present().then(|| assets.load(TEXTURE));
         Self {
             files: Model::ALL.iter().map(|m| assets.load(m.path())).collect(),
-            texture,
             parts: Vec::new(),
-            materials: Vec::new(),
+            materials: default(),
         }
     }
     /// Every file the loading screen waits on.
     pub fn handles(&self) -> impl Iterator<Item = UntypedAssetId> + '_ {
-        self.files
-            .iter()
-            .map(|h| h.id().untyped())
-            .chain(self.texture.iter().map(|h| h.id().untyped()))
+        self.files.iter().map(|h| h.id().untyped())
     }
-    pub fn material(&self, model: Model) -> Handle<StandardMaterial> {
-        self.materials[model as usize].clone()
+    /// The shared material called `name`; Bevy's plain one if no model has it.
+    pub fn material(&self, name: &str) -> Handle<StandardMaterial> {
+        self.materials.get(name).cloned().unwrap_or_default()
     }
     pub fn ready(&self) -> bool {
         !self.parts.is_empty()
@@ -182,24 +217,18 @@ impl Models {
     }
     /// Spawns the meshes of `model` as children of the entity being built.
     pub fn add(&self, parent: &mut ChildSpawnerCommands, model: Model) {
-        let fallback = &self.materials[model as usize];
-        for part in &self.parts[model as usize] {
+        for part in self.parts.get(model as usize).into_iter().flatten() {
             parent.spawn((
                 Mesh3d(part.mesh.clone()),
-                MeshMaterial3d(part.material.as_ref().unwrap_or(fallback).clone()),
+                MeshMaterial3d(part.material.clone()),
                 part.transform,
             ));
         }
     }
 }
 
-/// Checked up front so a missing optional texture is not requested at all.
-fn texture_present() -> bool {
-    crate::embedded::exists(TEXTURE)
-}
-
 /// A file counts as settled once it and its dependencies finished loading, or
-/// failed; a missing texture inside a glTF must not hang the loading screen.
+/// failed; a broken file must not hang the loading screen.
 pub fn settled(assets: &AssetServer, id: UntypedAssetId) -> bool {
     assets.is_loaded_with_dependencies(id)
         || matches!(assets.get_load_state(id), Some(LoadState::Failed(_)))
@@ -223,14 +252,23 @@ pub fn resolve(
     if models.ready() || !models.handles().all(|id| settled(&assets, id)) {
         return;
     }
-    let texture = models
-        .texture
-        .clone()
-        .filter(|t| assets.is_loaded_with_dependencies(t.id()));
+    let mut shared: HashMap<String, Handle<StandardMaterial>> = default();
     let mut parts = Vec::new();
     for (model, file) in Model::ALL.iter().zip(&models.files) {
         let mut list = Vec::new();
         if let Some(gltf) = gltfs.get(file) {
+            let mut own: HashMap<_, _> = default();
+            for (name, handle) in &gltf.named_materials {
+                if let Some(source) = gltf_materials.get(handle) {
+                    let material = shared
+                        .entry(name.to_string())
+                        .or_insert_with(|| {
+                            materials.add(standard_material_from_gltf_material(source))
+                        })
+                        .clone();
+                    own.insert(handle.id(), material);
+                }
+            }
             let children: HashSet<_> = gltf
                 .nodes
                 .iter()
@@ -238,15 +276,7 @@ pub fn resolve(
                 .flat_map(|n| n.children.iter().map(|c| c.id()))
                 .collect();
             for root in gltf.nodes.iter().filter(|n| !children.contains(&n.id())) {
-                collect(
-                    root,
-                    Transform::from_translation(-model.origin()),
-                    &nodes,
-                    &meshes,
-                    model.uses_native_materials().then_some(&*gltf_materials),
-                    &mut materials,
-                    &mut list,
-                );
+                collect(root, Transform::IDENTITY, &nodes, &meshes, &own, &mut list);
             }
         }
         if list.is_empty() {
@@ -254,26 +284,7 @@ pub fn resolve(
         }
         parts.push(list);
     }
-    let material = |base: StandardMaterial| match &texture {
-        Some(image) => StandardMaterial {
-            base_color: Color::WHITE,
-            base_color_texture: Some(image.clone()),
-            ..base
-        },
-        None => base,
-    };
-    let built: Vec<_> = Model::ALL
-        .iter()
-        .map(|m| {
-            let base = m.flat();
-            materials.add(if m.uses_native_materials() {
-                base
-            } else {
-                material(base)
-            })
-        })
-        .collect();
-    models.materials = built;
+    models.materials = shared;
     models.parts = parts;
 }
 
@@ -282,8 +293,7 @@ fn collect(
     parent: Transform,
     nodes: &Assets<GltfNode>,
     meshes: &Assets<GltfMesh>,
-    gltf_materials: Option<&Assets<GltfMaterial>>,
-    materials: &mut Assets<StandardMaterial>,
+    materials: &HashMap<AssetId<GltfMaterial>, Handle<StandardMaterial>>,
     out: &mut Vec<ModelPart>,
 ) {
     let Some(node) = nodes.get(node) else {
@@ -292,9 +302,12 @@ fn collect(
     let transform = parent.mul_transform(node.transform);
     if let Some(mesh) = node.mesh.as_ref().and_then(|m| meshes.get(m)) {
         for primitive in &mesh.primitives {
-            let material = gltf_materials
-                .and_then(|gltfs| gltfs.get(primitive.material.as_ref()?))
-                .map(|gltf| materials.add(standard_material_from_gltf_material(gltf)));
+            let material = primitive
+                .material
+                .as_ref()
+                .and_then(|m| materials.get(&m.id()))
+                .cloned()
+                .unwrap_or_default();
             out.push(ModelPart {
                 mesh: primitive.mesh.clone(),
                 transform,
@@ -303,14 +316,6 @@ fn collect(
         }
     }
     for child in &node.children {
-        collect(
-            child,
-            transform,
-            nodes,
-            meshes,
-            gltf_materials,
-            materials,
-            out,
-        );
+        collect(child, transform, nodes, meshes, materials, out);
     }
 }

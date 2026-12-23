@@ -329,17 +329,95 @@ pub struct ViewGun;
 /// The first-person model for one weapon slot.
 #[derive(Component)]
 pub struct GunSkin(pub usize);
-/// Kit model and scale for each weapon, so every slot reads differently:
-/// repeaters for the automatics, a stretched blaster for the sniper, a bulky
-/// one for the shotgun and a compact one for the sidearm.
-const VIEW_MODELS: [(Model, Vec3); WEAPONS.len()] = [
-    (Model::BlasterRepeater, Vec3::new(0.3, 0.3, 0.3)),
-    (Model::BlasterRepeater, Vec3::new(0.26, 0.26, 0.22)),
-    (Model::Blaster, Vec3::new(0.27, 0.27, 0.46)),
-    (Model::Blaster, Vec3::new(0.36, 0.32, 0.34)),
-    (Model::Blaster, Vec3::new(0.23, 0.23, 0.23)),
-    (Model::BlasterRepeater, Vec3::new(0.37, 0.34, 0.4)),
-    (Model::BlasterRepeater, Vec3::new(0.24, 0.29, 0.36)),
+/// Each weapon's first-person model, in metres. Its origin is the top of the
+/// grip and it faces +Z; the other points are (height, distance ahead).
+struct ViewModel {
+    model: Model,
+    /// Where the grip is, seen from the usual spot.
+    at: Vec3,
+    /// The underside of the handguard, where the left hand goes.
+    guard: (f32, f32),
+    /// Where a silencer, scope and magazine are fitted.
+    muzzle: (f32, f32),
+    rail: (f32, f32),
+    well: (f32, f32),
+}
+const fn view(
+    model: Model,
+    at: Vec3,
+    guard: (f32, f32),
+    muzzle: (f32, f32),
+    rail: (f32, f32),
+    well: (f32, f32),
+) -> ViewModel {
+    ViewModel {
+        model,
+        at,
+        guard,
+        muzzle,
+        rail,
+        well,
+    }
+}
+/// Where a gun's grip is, seen from `ViewGun`.
+const GUN_AT: Vec3 = Vec3::new(-0.085, 0.03, 0.26);
+const VIEW_MODELS: [ViewModel; WEAPONS.len()] = [
+    view(
+        Model::GunAssault,
+        Vec3::ZERO,
+        (0.044, 0.27),
+        (0.078, 0.546),
+        (0.117, 0.02),
+        (-0.01, 0.112),
+    ),
+    view(
+        Model::GunSmg,
+        Vec3::new(-0.01, 0., -0.04),
+        (0.043, 0.195),
+        (0.07, 0.34),
+        (0.109, 0.02),
+        (0.01, 0.09),
+    ),
+    view(
+        Model::GunSniper,
+        Vec3::new(0., -0.01, 0.),
+        (0.02, 0.22),
+        (0.082, 0.637),
+        (0.158, 0.035),
+        (0., 0.125),
+    ),
+    view(
+        Model::GunShotgun,
+        Vec3::ZERO,
+        (0.026, 0.265),
+        (0.092, 0.49),
+        (0.121, 0.03),
+        (0.01, 0.12),
+    ),
+    view(
+        Model::GunSidearm,
+        Vec3::new(-0.02, 0., -0.12),
+        (-0.06, 0.012),
+        (0.052, 0.155),
+        (0.072, 0.03),
+        (-0.085, -0.03),
+    ),
+    view(
+        Model::GunMachine,
+        Vec3::new(0., -0.02, 0.02),
+        (0.044, 0.29),
+        (0.078, 0.605),
+        (0.141, 0.02),
+        (-0.02, 0.12),
+    ),
+    view(
+        Model::GunBurst,
+        Vec3::new(0., 0., -0.02),
+        (-0.006, 0.17),
+        (0.068, 0.46),
+        (0.138, 0.01),
+        (-0.04, -0.125),
+    ),
 ];
 /// A scope, silencer or magazine on a first-person gun: (gun, attachment).
 #[derive(Component)]
@@ -347,59 +425,22 @@ pub struct AttachmentPart(usize, Attachment);
 /// The knife hand, shown while it swings.
 #[derive(Component)]
 pub struct Knife;
-/// Adds the attachment models to gun `i`, in the kit model's own space
-/// (it faces +Z, about 1.6 long and 0.9 high).
-fn attachment_parts(
-    gun: &mut ChildSpawnerCommands,
-    i: usize,
-    meshes: &mut Assets<Mesh>,
-    palette: &Palette,
-) {
-    let muzzle = if VIEW_MODELS[i].0 == Model::BlasterRepeater {
-        1.18
-    } else {
-        0.9
-    };
-    let along = Quat::from_rotation_x(std::f32::consts::FRAC_PI_2);
-    let mut part = |kind, mesh: Mesh, glow: bool, tr: Transform| {
-        gun.spawn((
-            AttachmentPart(i, kind),
-            Mesh3d(meshes.add(mesh)),
-            MeshMaterial3d(if glow {
-                palette.blue.clone()
-            } else {
-                palette.wall.clone()
-            }),
-            tr,
-            Visibility::Hidden,
-        ));
-    };
-    part(
-        Attachment::Scope,
-        Cylinder::new(0.13, 0.75).into(),
-        false,
-        Transform::from_xyz(0., 0.94, 0.05).with_rotation(along),
-    );
-    // The eyepiece, towards the player.
-    part(
-        Attachment::Scope,
-        Cylinder::new(0.1, 0.02).into(),
-        true,
-        Transform::from_xyz(0., 0.94, -0.34).with_rotation(along),
-    );
-    part(
-        Attachment::Silencer,
-        Cylinder::new(0.13, 0.6).into(),
-        false,
-        Transform::from_xyz(0., 0.55, muzzle + 0.28).with_rotation(along),
-    );
-    part(
-        Attachment::Magazine,
-        Cuboid::new(0.24, 0.62, 0.34).into(),
-        false,
-        // Out on the side the player sees.
-        Transform::from_xyz(0.42, 0.2, 0.55).with_rotation(Quat::from_rotation_x(0.15)),
-    );
+/// Adds the hands holding gun `i`, and the attachments it can have.
+fn gun_parts(gun: &mut ChildSpawnerCommands, models: &Models, i: usize) {
+    let view = &VIEW_MODELS[i];
+    models.add(gun, view.model);
+    models.add(gun, Model::RightArm);
+    let on = |(y, z): (f32, f32)| Transform::from_xyz(0., y, z);
+    gun.spawn((on(view.guard), Visibility::Inherited))
+        .with_children(|p| models.add(p, Model::LeftArm));
+    for (kind, model, at) in [
+        (Attachment::Scope, Model::Scope, view.rail),
+        (Attachment::Silencer, Model::Silencer, view.muzzle),
+        (Attachment::Magazine, Model::Magazine, view.well),
+    ] {
+        gun.spawn((AttachmentPart(i, kind), on(at), Visibility::Hidden))
+            .with_children(|p| models.add(p, model));
+    }
 }
 /// Shows only the selected weapon's model, with what is fitted to it.
 pub fn skins(
@@ -473,10 +514,9 @@ pub fn update(
     mut bots: Query<(&mut Bot, &Transform), Without<ArenaCamera>>,
     spatial: SpatialQuery,
     // Grouped: Bevy systems accept at most 16 parameters.
-    (palette, models, soldiers, pad, mut rumble, mut net, mut range): (
+    (palette, models, pad, mut rumble, mut net, mut range): (
         Res<Palette>,
         Res<Models>,
-        Res<crate::soldier::SoldierKit>,
         Res<crate::gamepad::Pad>,
         MessageWriter<bevy::input::gamepad::GamepadRumbleRequest>,
         ResMut<crate::net::Net>,
@@ -507,28 +547,19 @@ pub fn update(
                 Visibility::Inherited,
             ))
             .with_children(|g| {
-                crate::soldier::view_arms(g, &soldiers);
-                // One blaster per weapon; `skins` shows the selected one. The glTF
-                // models are authored facing +Z; they are turned to face -Z.
-                for (i, (model, scale)) in VIEW_MODELS.iter().enumerate() {
+                // One gun per weapon; `skins` shows the selected one. The
+                // models face +Z and are turned to face -Z.
+                for (i, view) in VIEW_MODELS.iter().enumerate() {
                     g.spawn((
                         GunSkin(i),
-                        // Pushed forward and angled slightly inward so the
-                        // barrel, not the back of the gun, fills the view.
-                        Transform::from_xyz(0.06, -0.08, -0.2)
-                            .with_rotation(Quat::from_euler(
-                                EulerRot::YXZ,
-                                std::f32::consts::PI + 0.32,
-                                0.03,
-                                0.,
-                            ))
-                            .with_scale(*scale),
+                        // Angled slightly inward, so the barrel points at
+                        // what the crosshair is on.
+                        Transform::from_translation(GUN_AT + view.at).with_rotation(
+                            Quat::from_euler(EulerRot::YXZ, std::f32::consts::PI + 0.1, -0.05, 0.),
+                        ),
                         Visibility::Hidden,
                     ))
-                    .with_children(|g| {
-                        models.add(g, *model);
-                        attachment_parts(g, i, &mut meshes, &palette);
-                    });
+                    .with_children(|g| gun_parts(g, &models, i));
                 }
             });
             // The knife, out of view until it swings.
@@ -538,29 +569,14 @@ pub fn update(
                 Visibility::Hidden,
             ))
             .with_children(|k| {
-                for (size, at, blade) in [
-                    (
-                        Vec3::new(0.014, 0.055, 0.32),
-                        Vec3::new(0., 0., -0.24),
-                        true,
-                    ),
-                    (Vec3::new(0.03, 0.04, 0.13), Vec3::ZERO, false),
-                    (
-                        Vec3::new(0.05, 0.075, 0.018),
-                        Vec3::new(0., 0., -0.07),
-                        false,
-                    ),
-                ] {
-                    k.spawn((
-                        Mesh3d(meshes.add(Cuboid::from_size(size))),
-                        MeshMaterial3d(if blade {
-                            palette.concrete.clone()
-                        } else {
-                            palette.wall.clone()
-                        }),
-                        Transform::from_translation(at),
-                    ));
-                }
+                k.spawn((
+                    Transform::from_rotation(Quat::from_rotation_y(std::f32::consts::PI)),
+                    Visibility::Inherited,
+                ))
+                .with_children(|k| {
+                    models.add(k, Model::Knife);
+                    models.add(k, Model::RightArm);
+                });
             });
         });
     }

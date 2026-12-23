@@ -1,4 +1,5 @@
-//! The Kenney Sentinel avatar for remote players and offline bots.
+//! The Sentinel avatar for remote players and offline bots, made in Blender by
+//! `tools/blender/sentinel.py`.
 use crate::{
     combat::Bot,
     game::Session,
@@ -6,17 +7,16 @@ use crate::{
 };
 use bevy::{
     asset::UntypedAssetId,
-    gltf::{Gltf, GltfAssetLabel},
+    gltf::{Gltf, GltfAssetLabel, GltfMaterialName},
     prelude::*,
     world_serialization::{WorldAsset, WorldInstanceReady},
 };
-use std::{
-    f32::consts::{FRAC_PI_2, PI},
-    time::Duration,
-};
+use std::{f32::consts::PI, time::Duration};
 
 const SENTINEL: &str = "models/characters/sentinel.glb";
-const POSE_SCALE: Vec3 = Vec3::new(0.54, 0.69, 0.64);
+/// The rifle's grip, seen from the right shoulder (`GRIP` - `SHOULDER` in the
+/// Blender script). The arms are modelled holding it level.
+const GRIP: Vec3 = Vec3::new(0.095, -0.09, 0.30);
 
 #[derive(Component)]
 struct AvatarOwner(Entity);
@@ -39,12 +39,6 @@ pub struct SoldierKit {
     scene: Handle<WorldAsset>,
     graph: Handle<AnimationGraph>,
     clips: [AnimationNodeIndex; 3],
-    box_mesh: Handle<Mesh>,
-    sphere: Handle<Mesh>,
-    forearm: Handle<Mesh>,
-    fabric: Handle<StandardMaterial>,
-    glove: Handle<StandardMaterial>,
-    cuff: Handle<StandardMaterial>,
     colours: [Handle<StandardMaterial>; 8],
 }
 
@@ -79,22 +73,11 @@ pub fn setup(
     mut commands: Commands,
     assets: Res<AssetServer>,
     mut graphs: ResMut<Assets<AnimationGraph>>,
-    mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
     let (graph, clips) = AnimationGraph::from_clips(
         [0, 1, 2].map(|i| assets.load(GltfAssetLabel::Animation(i).from_asset(SENTINEL))),
     );
-    let mut flat = |r, g, b, roughness| {
-        materials.add(StandardMaterial {
-            base_color: Color::srgb(r, g, b),
-            perceptual_roughness: roughness,
-            ..default()
-        })
-    };
-    let fabric = flat(0.18, 0.19, 0.22, 0.9);
-    let glove = flat(0.07, 0.08, 0.09, 0.8);
-    let cuff = flat(0.51, 0.14, 0.13, 0.62);
     let colours = COLOURS.map(|(r, g, b)| {
         materials.add(StandardMaterial {
             base_color: Color::srgb(r, g, b),
@@ -107,12 +90,6 @@ pub fn setup(
         scene: assets.load(GltfAssetLabel::Scene(0).from_asset(SENTINEL)),
         graph: graphs.add(graph),
         clips: [clips[0], clips[1], clips[2]],
-        box_mesh: meshes.add(Cuboid::new(1., 1., 1.)),
-        sphere: meshes.add(Sphere::new(1.).mesh().uv(16, 10)),
-        forearm: meshes.add(Capsule3d::new(0.05, 0.2)),
-        fabric,
-        glove,
-        cuff,
         colours,
     });
 }
@@ -124,7 +101,7 @@ pub fn spawn(parent: &mut ChildSpawnerCommands, kit: &SoldierKit) {
         .spawn((
             AvatarOwner(owner),
             WorldAssetRoot(kit.scene.clone()),
-            Transform::from_rotation(Quat::from_rotation_y(PI)).with_scale(POSE_SCALE),
+            Transform::from_rotation(Quat::from_rotation_y(PI)),
             Visibility::Inherited,
         ))
         .observe(prepare_avatar);
@@ -136,6 +113,7 @@ fn prepare_avatar(
     owners: Query<&AvatarOwner>,
     children: Query<&Children>,
     names: Query<&Name>,
+    materials: Query<&GltfMaterialName>,
     kit: Res<SoldierKit>,
     models: Res<Models>,
     mut players: Query<&mut AnimationPlayer>,
@@ -155,75 +133,25 @@ fn prepare_avatar(
                 AvatarAnimation { owner, clip: 0 },
             ));
         }
+        // The suit's stripes carry the team and free-for-all colours.
+        if materials.get(child).is_ok_and(|m| m.0 == "team") {
+            commands.entity(child).insert(Paint(owner));
+        }
         match names.get(child).map(Name::as_str) {
             Ok("arm-right") => {
                 commands
                     .entity(child)
                     .insert(AimArm(owner))
                     .with_children(|arm| {
-                        arm.spawn((
-                            Transform::from_xyz(-0.18, -0.70, -0.11)
-                                .with_rotation(Quat::from_rotation_x(FRAC_PI_2))
-                                .with_scale(Vec3::splat(0.56)),
-                            Visibility::Inherited,
-                        ))
-                        .with_children(|gun| models.add(gun, Model::Blaster));
+                        arm.spawn((Transform::from_translation(GRIP), Visibility::Inherited))
+                            .with_children(|gun| models.add(gun, Model::GunAssault));
                     });
             }
             Ok("arm-left") => {
                 commands.entity(child).insert(AimArm(owner));
             }
-            Ok("torso") => {
-                commands.entity(child).with_children(|torso| {
-                    // The suit keeps its textures. Small front and rear bars
-                    // carry the existing team and free-for-all colours.
-                    for side in [-1., 1.] {
-                        torso.spawn((
-                            Paint(owner),
-                            Mesh3d(kit.box_mesh.clone()),
-                            MeshMaterial3d(kit.colours[1].clone()),
-                            Transform::from_xyz(0., 0.92, side * 0.305)
-                                .with_scale(Vec3::new(0.36, 0.085, 0.024)),
-                        ));
-                    }
-                });
-            }
             _ => {}
         }
-    }
-}
-
-fn limb(from: Vec3, to: Vec3) -> Transform {
-    let d = to - from;
-    Transform::from_translation((from + to) * 0.5)
-        .with_rotation(Quat::from_rotation_arc(Vec3::Y, d.normalize()))
-}
-
-/// First-person gloves and sleeves match the Sentinel suit.
-pub fn view_arms(parent: &mut ChildSpawnerCommands, kit: &SoldierKit) {
-    let arms = [
-        (Vec3::new(0.1, -0.1, -0.05), Vec3::new(0.3, -0.27, 0.34)),
-        (Vec3::new(0.0, -0.07, -0.36), Vec3::new(-0.3, -0.28, 0.08)),
-    ];
-    for (hand, elbow) in arms {
-        let along = (elbow - hand).normalize();
-        let length = hand.distance(elbow);
-        parent.spawn((
-            Mesh3d(kit.forearm.clone()),
-            MeshMaterial3d(kit.fabric.clone()),
-            limb(hand + along * 0.03, elbow).with_scale(Vec3::new(0.9, length / 0.3, 0.9)),
-        ));
-        let cuff = hand + along * 0.09;
-        parent.spawn((
-            Mesh3d(kit.box_mesh.clone()),
-            MeshMaterial3d(kit.cuff.clone()),
-            limb(cuff, cuff + along * 0.06).with_scale(Vec3::new(0.105, 0.06, 0.105)),
-        ));
-        parent.spawn((
-            Mesh3d(kit.sphere.clone()),
-            MeshMaterial3d(kit.glove.clone()),
-            Transform::from_translation(hand).with_scale(Vec3::new(0.045, 0.04, 0.06)),
-        ));
     }
 }
 
@@ -258,7 +186,7 @@ pub fn animate(
     }
     for (&AimArm(owner), mut transform) in &mut arms {
         if let Ok(bot) = bots.get(owner) {
-            let pitch = -FRAC_PI_2 - bot.aim_pitch * 0.8 - bot.kick * 0.55;
+            let pitch = -bot.aim_pitch * 0.8 - bot.kick * 0.55;
             transform.rotation = Quat::from_rotation_x(pitch);
         }
     }

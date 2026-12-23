@@ -42,6 +42,7 @@ pub fn install(app: &mut App) {
 }
 
 /// Whether an asset path exists in the active source.
+#[cfg(test)]
 pub fn exists(path: &str) -> bool {
     if FROM_DISK.load(Ordering::Relaxed) {
         let root = std::env::var_os("BEVY_ASSET_ROOT")
@@ -70,7 +71,6 @@ mod tests {
             "audio/shot4.wav",
             "audio/reload_start.wav",
             "audio/reload_ready.wav",
-            "models/blaster.glb",
             "models/characters/sentinel.glb",
             "models/sector-corridor-wall.glb",
             "models/skyreach-cliff.glb",
@@ -79,6 +79,9 @@ mod tests {
             "ui/maps/skyreach.png",
         ] {
             assert!(exists(path), "{path} missing");
+        }
+        for model in crate::models::Model::ALL {
+            assert!(exists(model.path()), "{model:?} missing");
         }
         for (_, bytes) in FILES {
             assert!(!bytes.is_empty());

@@ -16,7 +16,7 @@ A Rust FPS project using Bevy 0.20.1 and Avian3D 0.8.0.
 3. **Presentation** — unique authored weapon meshes, rigged reload and firing animation, spatial audio, final music, centered loading branding and fades, scalable menu layouts, settings persistence and key rebinding.
 4. **Performance and multiplayer** — profile 1080p/1440p/4K on named hardware, quality presets and frame-time instrumentation; authoritative server, prediction, reconciliation, lag compensation and anti-cheat boundaries.
 
-This is a staged foundation, not a finished commercial shooter. Online play uses a small dedicated server (see Multiplayer); there are no accounts. The Sentinel is an animated Kenney character used for remote players and offline bots. The Loadout screen shows a preview. Crouching and sliding lower the collision capsule. Try the low passages in Sector 05. Release crouch to stand when there is enough overhead clearance. No 60 FPS claim is made before hardware profiling.
+This is a staged foundation, not a finished commercial shooter. Online play uses a small dedicated server (see Multiplayer); there are no accounts. The Sentinel is the animated character used for remote players and offline bots. The Loadout screen shows a preview. Crouching and sliding lower the collision capsule. Try the low passages in Sector 05. Release crouch to stand when there is enough overhead clearance. No 60 FPS claim is made before hardware profiling.
 
 ## Run
 
@@ -108,9 +108,24 @@ The easiest way is the [browser version](https://draftiermovie.github.io/fivepla
 
 On the first start the game sets graphics quality, render scale and FPS limit from the GPU it finds (Low, 70% and 60 FPS when ChromeOS gives Linux only a virtual GPU or OpenGL; 50% without graphics acceleration). They can be changed in **Settings**. If the game is slow, lower **Render scale**, check that GPU acceleration for Linux is on (newer Chromebooks have it on; on some older ones it is `chrome://flags#crostini-gpu-support`), set **FPS limit** to 30 and play in a window. Clicking into the window captures the mouse for looking around; Esc releases it. Online play works as on any other computer; updates are installed by downloading the new `.deb` the same way.
 
-## Model credits
+## 3D models
 
-The Sentinel is adapted from Kenney’s [Blocky Characters](https://kenney.nl/assets/blocky-characters) with a FivePlay aiming pose. Sector 05 and Skyreach use Kenney’s [Space Kit](https://kenney.nl/assets/space-kit), [Prototype Kit](https://kenney.nl/assets/prototype-kit), [Platformer Kit](https://kenney.nl/assets/platformer-kit) and [Nature Kit](https://kenney.nl/assets/nature-kit). These models are CC0 and are bundled with the game. The GLB conversions came from the [TGE Assets mirror](https://github.com/Hidencod/tge-assets).
+Every model is made for FivePlay in [Blender](https://www.blender.org) by the Python scripts in `tools/blender`: the Sentinel with its idle, walk and run animations, the seven guns and their attachments, the first-person arms, knife, grenades, supply boxes, the drone and the pieces the maps are built from.
+
+![Some of the models](docs/models.png)
+
+- `kit.py`: the modelling helpers and every material's colour. Materials with the same name are shared by all models in the game; weapon skins repaint the one called `paint`, and `team` takes the player's colour.
+- `guns.py`, `scenery.py`, `sentinel.py`: the models themselves, in metres.
+- `build.py`: writes `assets/models/*.glb`, and `art/*.blend` for looking at and trying things in Blender.
+- `render.py`: renders pictures of the models, including the Loadout's.
+
+```sh
+blender --background --python tools/blender/build.py
+# or, without installing Blender:
+pip install bpy && python tools/blender/build.py
+```
+
+The models are embedded when the game is built, so rebuild it afterwards, or run with `FIVEPLAY_ASSETS=disk`. A model changed by hand in Blender can also be exported straight over its `.glb` (glTF Binary, +Y up); running `build.py` again overwrites it. Pieces that stand for a collision box must keep the size in `src/models.rs`.
 
 ## Interface
 
@@ -242,14 +257,12 @@ Shots are tested against hit areas matching the model: head (2.5× damage, heads
 
 Each match's map is chosen in the pre-match vote.
 
-- **Sector 05**: the original enclosed concrete arena with pillar rows and central cover. Kenney station panels, deck plates and cargo models dress the arena.
-- **Skyreach**: an open grass arena with Kenney Platformer and Nature Kit models, including a floating cliff rim and trees. A two-step central hill, cover, sniper perches and patrol drones fill the arena.
+- **Sector 05**: the original enclosed concrete arena with pillar rows and central cover, dressed with station panels, deck plates and cargo containers. A power plant stands beyond the walls.
+- **Skyreach**: an open grass arena with stone walls, a floating cliff rim and trees. A two-step central hill, cover, sniper perches and patrol drones fill the arena.
 - **Foundry**: a container yard at dusk. A raised furnace deck in the middle (the hill), a 2 m gantry along each end wall reached by a 1 m step at either end, shipping containers (one stacked two high) and concrete pillars that break up long sightlines, smokestacks beyond the walls and warm work lights. The layout is mirrored, so neither side has an advantage.
 - **Timberline**: a woodland clearing at golden hour. A two-step rock outcrop in the middle (the hill), a 1 m stone ridge along each end, pines, boulders and fallen logs for cover, ringed by cliffs and forest. Its layout lives in the shared `net` crate (`arena::timberline_blocks`), so the client draws exactly what the server's bots walk on and see through; like Foundry it is point-symmetric and keeps every spawn, base, supply box and the hill clear (checked by a test).
 
 The vote card images in `assets/ui/maps/` are captured from the menu camera: `FIVEPLAY_THUMBNAIL=foundry cargo run` saves `foundry-thumbnail.png` with the UI hidden and exits; scale it to 640x360.
-
-The original Platformer Kit models reference a shared `Textures/colormap.png`, which is not included. Without it those models use a flat colour, and Bevy logs one `Path not found` error for the texture on startup. To use the original look, copy `Textures/colormap.png` from the Platformer Kit download into `assets/models/Textures/` and rebuild (assets are embedded at build time), or run with `FIVEPLAY_ASSETS=disk`.
 
 Settings has sliders for mouse sensitivity, field of view and audio volume (drag, click the rail, or use the arrow keys), and toggles for fullscreen (borderless), shadows and the FPS counter, plus crosshair and 1080p/1440p/4K window size. Everything is saved. Settings is also reachable from the pause menu without leaving the match; Back or Escape returns to the pause menu. The FPS counter (top right, on by default) shows the smoothed frame rate and frame time: green at 60+ FPS, amber at 30+, red below. The selected resolution is requested from the window manager; desktop limits may affect its actual size. PLAY starts a five-minute match. Health regenerates after five seconds without damage. Bots respawn after three seconds; the player redeploys from the spectator screen after three seconds.
 
@@ -259,7 +272,7 @@ Settings has sliders for mouse sensitivity, field of view and audio volume (drag
 - `gamepad.rs`: controller input, button names per controller type, menu navigation, rumble and connection notices.
 - `controls.rs`: rebindable key bindings and the key names used on screen and in the save file.
 - `world.rs`: map construction and switching (Sector 05, Skyreach, Foundry), static physics, lighting and menu camera.
-- `models.rs`: loads the glTF kit models, flattens them to meshes and supplies their materials.
+- `models.rs`: loads the glTF models, flattens them to meshes and shares their materials.
 - `player.rs`: acceleration, gravity, capsule sweeps, sprint, slide and aiming camera.
 - `weapons.rs`: weapon definitions, ammo, reload, recoil, spread, wall-occluded hitscan and effects.
 - `ai.rs`: navigation grid, A* pathfinding and bot behaviour (targeting, strafing, cover, high ground, shooting).

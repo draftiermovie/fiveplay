@@ -10,6 +10,7 @@ use crate::{
     combat::{Bot, Effect},
     controls::Bind,
     game::*,
+    models::{Model, Models},
     player::Player,
     save::Career,
     score::{self, PLAYER, Scoreboard},
@@ -125,10 +126,6 @@ pub fn white_out(
     overlay.0.0 = Color::srgba(0.95, 0.96, 0.98, (state.blind / 1.5).min(1.) * 0.97);
 }
 struct Looks {
-    ball: Handle<Mesh>,
-    frag: Handle<StandardMaterial>,
-    smoke_ball: Handle<StandardMaterial>,
-    flash_ball: Handle<StandardMaterial>,
     puff: Handle<Mesh>,
     puff_material: Handle<StandardMaterial>,
     flash: Handle<StandardMaterial>,
@@ -182,7 +179,11 @@ pub fn update(
     mut bots: Query<(&mut Bot, &Transform), (Without<ArenaCamera>, Without<SmokePuff>)>,
     mut net: ResMut<crate::net::Net>,
     (mut board, mut career, mut spectate): (ResMut<Scoreboard>, ResMut<Career>, ResMut<Spectate>),
-    (mut meshes, mut materials): (ResMut<Assets<Mesh>>, ResMut<Assets<StandardMaterial>>),
+    (mut meshes, mut materials, models): (
+        ResMut<Assets<Mesh>>,
+        ResMut<Assets<StandardMaterial>>,
+        Res<Models>,
+    ),
     mut transforms: Query<
         &mut Transform,
         (
@@ -197,22 +198,6 @@ pub fn update(
     if state.looks.is_none() {
         state.seed = 0x5eed_1234_abcd;
         state.looks = Some(Looks {
-            ball: meshes.add(Sphere::new(0.09).mesh().uv(12, 8)),
-            frag: materials.add(StandardMaterial {
-                base_color: Color::srgb(0.22, 0.3, 0.18),
-                perceptual_roughness: 0.6,
-                ..default()
-            }),
-            smoke_ball: materials.add(StandardMaterial {
-                base_color: Color::srgb(0.6, 0.62, 0.66),
-                perceptual_roughness: 0.6,
-                ..default()
-            }),
-            flash_ball: materials.add(StandardMaterial {
-                base_color: Color::srgb(0.75, 0.7, 0.35),
-                perceptual_roughness: 0.4,
-                ..default()
-            }),
             puff: meshes.add(Sphere::new(1.).mesh().uv(16, 10)),
             puff_material: materials.add(StandardMaterial {
                 base_color: Color::srgba(0.72, 0.74, 0.78, 0.9),
@@ -284,6 +269,7 @@ pub fn update(
             );
             spawn_flying(
                 &mut commands,
+                &models,
                 &mut state,
                 kind as u8,
                 PLAYER as u8,
@@ -343,6 +329,7 @@ pub fn update(
             let (pos, vel) = grenade::launch(eye.to_array(), yaw, pitch, [0.; 3]);
             spawn_flying(
                 &mut commands,
+                &models,
                 &mut state,
                 grenade::KIND_FRAG,
                 id as u8,
@@ -358,7 +345,7 @@ pub fn update(
     for event in events {
         match event {
             Event::Throw { kind, pos, vel } => {
-                spawn_flying(&mut commands, &mut state, kind, 0, pos, vel, false)
+                spawn_flying(&mut commands, &models, &mut state, kind, 0, pos, vel, false)
             }
             Event::Blast { owner, kind, pos } => {
                 // Drop the drawn grenade nearest to where it went off.
@@ -406,6 +393,9 @@ pub fn update(
         let done = f.g.advance(dt, &boxes);
         if let Ok(mut tr) = transforms.get_mut(f.entity) {
             tr.translation = Vec3::from(f.g.pos);
+            // Tumbling, slower as it comes to rest.
+            let speed = Vec3::from(f.g.vel).length();
+            tr.rotate_local_x(speed * dt * 0.9);
         }
         // Online the server says when it goes off; keep drawing until then
         // (or a little past the fuse, if the message was lost).
@@ -489,8 +479,10 @@ pub fn update(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn spawn_flying(
     commands: &mut Commands,
+    models: &Models,
     state: &mut Grenades,
     kind: u8,
     owner: u8,
@@ -498,17 +490,18 @@ fn spawn_flying(
     vel: V3,
     local: bool,
 ) {
-    let looks = state.looks.as_ref().unwrap();
+    let model = match kind {
+        grenade::KIND_FRAG => Model::Frag,
+        grenade::KIND_SMOKE => Model::Smoke,
+        _ => Model::Flash,
+    };
     let entity = commands
         .spawn((
-            Mesh3d(looks.ball.clone()),
-            MeshMaterial3d(match kind {
-                grenade::KIND_FRAG => looks.frag.clone(),
-                grenade::KIND_SMOKE => looks.smoke_ball.clone(),
-                _ => looks.flash_ball.clone(),
-            }),
-            Transform::from_translation(Vec3::from(pos)),
+            // A little larger than life, so it is seen in time.
+            Transform::from_translation(Vec3::from(pos)).with_scale(Vec3::splat(1.35)),
+            Visibility::Inherited,
         ))
+        .with_children(|g| models.add(g, model))
         .id();
     state.flying.push(Flying {
         g: Grenade {

@@ -234,7 +234,7 @@ fn main() {
                 ),
                 ui::sliders,
                 objective::visuals,
-                supply::visuals,
+                (supply::dress, supply::visuals),
                 world::animate,
                 audio::music,
                 audio::footsteps,

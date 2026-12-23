@@ -64,7 +64,8 @@ pub fn from_key(key: &str) -> Option<usize> {
 #[derive(Default)]
 pub struct Paints(Vec<Handle<StandardMaterial>>);
 
-/// Paints each first-person gun with its skin.
+/// Paints each first-person gun with its skin: the parts that have the
+/// models' "paint" material. Grips, barrels and hands keep their own.
 pub fn paint(
     arsenal: Res<Arsenal>,
     models: Res<crate::models::Models>,
@@ -76,7 +77,7 @@ pub fn paint(
     if guns.is_empty() {
         return;
     }
-    let plain = models.material(crate::models::Model::Blaster);
+    let plain = models.material("paint");
     if paints.0.is_empty() {
         let Some(base) = materials.get(&plain).cloned() else {
             return;
@@ -100,6 +101,7 @@ pub fn paint(
         for child in children.iter() {
             if let Ok(mut material) = parts.get_mut(child)
                 && material.0 != *want
+                && paints.0.contains(&material.0)
             {
                 material.0 = want.clone();
             }

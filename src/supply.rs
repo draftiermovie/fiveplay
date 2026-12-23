@@ -9,9 +9,10 @@
 use crate::{
     combat::Bot,
     game::*,
+    models::{Model, Models},
     player::Player,
     weapons::Arsenal,
-    world::{ArenaCamera, LoadedMap, Palette},
+    world::{ArenaCamera, LoadedMap},
 };
 use avian3d::prelude::*;
 use bevy::prelude::*;
@@ -178,57 +179,32 @@ pub fn update(
 #[derive(Component)]
 pub struct SupplyModel(usize);
 
-pub fn setup(
-    mut commands: Commands,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-    palette: Res<Palette>,
-) {
-    let glow = |materials: &mut Assets<StandardMaterial>, r: f32, g: f32, b: f32| {
-        materials.add(StandardMaterial {
-            base_color: Color::srgb(r, g, b),
-            emissive: LinearRgba::rgb(r * 2.5, g * 2.5, b * 2.5),
-            ..default()
-        })
-    };
-    let medkit = glow(&mut materials, 0.15, 0.85, 0.35);
-    let ammo = glow(&mut materials, 1., 0.62, 0.12);
-    let white = glow(&mut materials, 1., 1., 1.);
-    let body = meshes.add(Cuboid::new(0.62, 0.42, 0.62));
-    let bar_x = meshes.add(Cuboid::new(0.42, 0.06, 0.12));
-    let bar_z = meshes.add(Cuboid::new(0.12, 0.06, 0.42));
-    let band = meshes.add(Cuboid::new(0.66, 0.08, 0.66));
+pub fn setup(mut commands: Commands) {
     for i in 0..SUPPLY_COUNT {
-        let health = proto::supply_kind(i) == SUPPLY_HEALTH;
-        commands
-            .spawn((
-                SupplyModel(i),
-                Mesh3d(body.clone()),
-                MeshMaterial3d(if health { medkit.clone() } else { ammo.clone() }),
-                Transform::default(),
-                Visibility::Hidden,
-            ))
-            .with_children(|b| {
-                if health {
-                    // A white cross on the lid.
-                    for bar in [&bar_x, &bar_z] {
-                        b.spawn((
-                            Mesh3d(bar.clone()),
-                            MeshMaterial3d(white.clone()),
-                            Transform::from_xyz(0., 0.22, 0.),
-                        ));
-                    }
-                } else {
-                    // Dark metal bands around the crate.
-                    for y in [-0.1, 0.1] {
-                        b.spawn((
-                            Mesh3d(band.clone()),
-                            MeshMaterial3d(palette.metal.clone()),
-                            Transform::from_xyz(0., y, 0.),
-                        ));
-                    }
-                }
-            });
+        commands.spawn((SupplyModel(i), Transform::default(), Visibility::Hidden));
+    }
+}
+
+/// Gives the boxes their models once those have loaded.
+pub fn dress(
+    mut commands: Commands,
+    models: Res<Models>,
+    boxes: Query<(Entity, &SupplyModel), Without<Children>>,
+) {
+    if !models.ready() {
+        return;
+    }
+    for (entity, supply) in &boxes {
+        let model = if proto::supply_kind(supply.0) == SUPPLY_HEALTH {
+            Model::SupplyHealth
+        } else {
+            Model::SupplyAmmo
+        };
+        if models.available(model) {
+            commands
+                .entity(entity)
+                .with_children(|b| models.add(b, model));
+        }
     }
 }
 
