@@ -63,7 +63,7 @@ mod tests {
         assert!(FILES.len() > 30);
         for path in [
             "audio/menu.wav",
-            "audio/blaster.ogg",
+            "audio/walking.wav",
             "audio/shot0.wav",
             "audio/shot1.wav",
             "audio/shot2.wav",
@@ -75,7 +75,7 @@ mod tests {
             "models/sector-corridor-wall.glb",
             "models/skyreach-cliff.glb",
             "ui/sentinel-preview.png",
-            "ui/adventure/panel.png",
+            "ui/crosshairs/standard.png",
             "ui/maps/skyreach.png",
         ] {
             assert!(exists(path), "{path} missing");

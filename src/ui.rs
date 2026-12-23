@@ -152,8 +152,8 @@ fn help(settings: &Settings) -> String {
         b.name(Bind::Scoreboard),
     )
 }
-/// Curated Kenney crosshairs, in selection order. Outline variants stay legible
-/// on both the dark arena floor and bright emissive trim.
+/// Crosshairs, in selection order (drawn by `tools/make_crosshairs.py`). The
+/// dark outline keeps them legible on dark floors and bright trim alike.
 pub const CROSSHAIRS: [(&str, &str); 9] = [
     ("CROSS", "ui/crosshairs/cross.png"),
     ("CROSS + DOT", "ui/crosshairs/cross_dot.png"),
@@ -177,26 +177,15 @@ impl Crosshairs {
         self.images.iter()
     }
 }
-/// Nine-slice pieces from the Kenney adventure UI pack.
+/// The interface's pictures and heading font.
 #[derive(Resource)]
 pub struct UiAssets {
-    pub panel: Handle<Image>,
-    pub panel_dark: Handle<Image>,
-    pub panel_blue: Handle<Image>,
-    pub panel_danger: Handle<Image>,
-    pub button: Handle<Image>,
-    pub button_danger: Handle<Image>,
-    pub check_on: Handle<Image>,
-    pub check_off: Handle<Image>,
-    pub bar_track: Handle<Image>,
-    pub bar_fill: Handle<Image>,
     /// The FivePlay logo and word mark.
     pub banner: Handle<Image>,
     /// Montserrat (headings).
     pub display_font: Handle<Font>,
     /// Slanted HUD shapes (HP bar, match bar).
     pub hud: HudShapes,
-    pub hexagon: Handle<Image>,
     pub player_preview: Handle<Image>,
     /// Vote card images.
     pub map_sector05: Handle<Image>,
@@ -208,18 +197,7 @@ impl UiAssets {
     /// Every texture the loading screen waits on.
     pub fn handles(&self) -> impl Iterator<Item = &Handle<Image>> {
         [
-            &self.panel,
-            &self.panel_dark,
-            &self.panel_blue,
-            &self.panel_danger,
-            &self.button,
-            &self.button_danger,
-            &self.check_on,
-            &self.check_off,
-            &self.bar_track,
-            &self.bar_fill,
             &self.banner,
-            &self.hexagon,
             &self.player_preview,
             &self.map_sector05,
             &self.map_skyreach,
@@ -231,7 +209,7 @@ impl UiAssets {
 }
 use crate::theme::{self, Kind};
 /// A flat panel: surface fill with a 1 px border (FivePlay UI v0.13).
-fn panel(_image: &Handle<Image>, _border: f32, tint: Color, mut node: Node) -> impl Bundle {
+fn panel(tint: Color, mut node: Node) -> impl Bundle {
     if node.border == UiRect::DEFAULT {
         node.border = UiRect::all(px(1));
     }
@@ -250,18 +228,14 @@ fn panel(_image: &Handle<Image>, _border: f32, tint: Color, mut node: Node) -> i
 /// A column of rows on a flat panel.
 fn column_panel(
     parent: &mut ChildSpawnerCommands,
-    image: &Handle<Image>,
-    border: f32,
     padding: f32,
     children: impl FnOnce(&mut ChildSpawnerCommands),
 ) {
-    sized_panel(parent, image, border, padding, 520., children);
+    sized_panel(parent, padding, 520., children);
 }
 /// A `column_panel` of another width (the server browser's is wide).
 fn sized_panel(
     parent: &mut ChildSpawnerCommands,
-    _image: &Handle<Image>,
-    _border: f32,
     padding: f32,
     width: f32,
     children: impl FnOnce(&mut ChildSpawnerCommands),
@@ -1937,7 +1911,7 @@ fn menu_screen(
     }
 }
 /// Full standings, shown while the scoreboard key is held.
-fn score_overlay(root: &mut ChildSpawnerCommands, ui: &UiAssets) {
+fn score_overlay(root: &mut ChildSpawnerCommands) {
     root.spawn((
         ScorePanel,
         Node {
@@ -1951,7 +1925,7 @@ fn score_overlay(root: &mut ChildSpawnerCommands, ui: &UiAssets) {
         Visibility::Hidden,
     ))
     .with_children(|p| {
-        p.spawn(panel(&ui.panel_dark, 18., Color::WHITE, Node::default()))
+        p.spawn(panel(Color::WHITE, Node::default()))
             .with_children(|p| {
                 p.spawn(Node {
                     padding: UiRect::axes(px(26), px(18)),
@@ -1973,7 +1947,7 @@ fn death_hud(root: &mut ChildSpawnerCommands, ui: &UiAssets, title: &str) {
         ..default()
     })
     .with_children(|p| {
-        p.spawn(panel(&ui.panel_danger, 18., Color::WHITE, Node::default()))
+        p.spawn(panel(Color::WHITE, Node::default()))
             .with_children(|p| {
                 p.spawn(Node {
                     padding: UiRect::axes(px(28), px(12)),
@@ -1988,18 +1962,17 @@ fn death_hud(root: &mut ChildSpawnerCommands, ui: &UiAssets, title: &str) {
                 });
             });
         let plate = Color::srgba(0.4, 0.48, 0.56, 0.94);
-        p.spawn(panel(&ui.panel_dark, 18., plate, Node::default()))
-            .with_children(|p| {
-                p.spawn(Node {
-                    padding: UiRect::axes(px(18), px(7)),
-                    ..default()
-                })
-                .with_children(|p| label(p, "", 15., theme::ONLINE_TEXT, 4));
-            });
+        p.spawn(panel(plate, Node::default())).with_children(|p| {
+            p.spawn(Node {
+                padding: UiRect::axes(px(18), px(7)),
+                ..default()
+            })
+            .with_children(|p| label(p, "", 15., theme::ONLINE_TEXT, 4));
+        });
     });
     kill_feed(root);
     chat_box(root);
-    score_overlay(root, ui);
+    score_overlay(root);
     root.spawn(Node {
         width: percent(100),
         flex_direction: FlexDirection::Column,
@@ -2007,7 +1980,7 @@ fn death_hud(root: &mut ChildSpawnerCommands, ui: &UiAssets, title: &str) {
         ..default()
     })
     .with_children(|p| {
-        column_panel(p, &ui.panel_dark, 18., 22., |p| {
+        column_panel(p, 22., |p| {
             label(p, "", 15., Color::WHITE, 8);
             p.spawn(Node {
                 width: percent(100),
@@ -2827,7 +2800,7 @@ fn hud(
     });
     kill_feed(root);
     chat_box(root);
-    score_overlay(root, ui);
+    score_overlay(root);
     // Crosshair.
     let standard = settings.crosshair == STANDARD_CROSSHAIR;
     root.spawn(Node {
@@ -3029,20 +3002,9 @@ fn hud(
 pub fn setup(mut commands: Commands, assets: Res<AssetServer>, mut images: ResMut<Assets<Image>>) {
     commands.insert_resource(UiState(Screen::Results));
     commands.insert_resource(UiAssets {
-        panel: assets.load("ui/adventure/panel.png"),
-        panel_dark: assets.load("ui/adventure/panel_dark.png"),
-        panel_blue: assets.load("ui/adventure/panel_blue.png"),
-        panel_danger: assets.load("ui/adventure/panel_danger.png"),
-        button: assets.load("ui/adventure/button.png"),
-        button_danger: assets.load("ui/adventure/button_danger.png"),
-        check_on: assets.load("ui/adventure/check_on.png"),
-        check_off: assets.load("ui/adventure/check_off.png"),
-        bar_track: assets.load("ui/adventure/bar_track.png"),
-        bar_fill: assets.load("ui/adventure/bar_fill.png"),
         banner: assets.load("ui/banner.png"),
         display_font: assets.load("fonts/Montserrat.ttf"),
         hud: hud_shapes(&mut images),
-        hexagon: assets.load("ui/adventure/hexagon.png"),
         player_preview: assets.load("ui/sentinel-preview.png"),
         map_sector05: assets.load("ui/maps/sector05.png"),
         map_skyreach: assets.load("ui/maps/skyreach.png"),
@@ -3061,8 +3023,7 @@ pub fn setup(mut commands: Commands, assets: Res<AssetServer>, mut images: ResMu
         shots: std::array::from_fn(|index| assets.load(format!("audio/shot{index}.wav"))),
         reload_start: assets.load("audio/reload_start.wav"),
         reload_ready: assets.load("audio/reload_ready.wav"),
-        enemy_attack: assets.load("audio/enemy_attack.ogg"),
-        enemy_hurt: assets.load("audio/enemy_hurt.ogg"),
+        enemy_attack: assets.load("audio/enemy_attack.wav"),
         hit: assets.load("audio/hit.wav"),
         kill: assets.load("audio/kill.wav"),
         headshot: assets.load("audio/headshot.wav"),
@@ -3072,12 +3033,12 @@ pub fn setup(mut commands: Commands, assets: Res<AssetServer>, mut images: ResMu
         knife: assets.load("audio/knife.wav"),
         streak: assets.load("audio/streak.wav"),
         jumps: [
-            assets.load("audio/jump_a.ogg"),
-            assets.load("audio/jump_b.ogg"),
-            assets.load("audio/jump_c.ogg"),
+            assets.load("audio/jump_a.wav"),
+            assets.load("audio/jump_b.wav"),
+            assets.load("audio/jump_c.wav"),
         ],
-        land: assets.load("audio/land.ogg"),
-        walking: assets.load("audio/walking.ogg"),
+        land: assets.load("audio/land.wav"),
+        walking: assets.load("audio/walking.wav"),
         music: assets.load("audio/menu.wav"),
     });
 }

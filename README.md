@@ -56,7 +56,7 @@ This produces `dist/FivePlay.exe`: everything (models, audio, UI images) is insi
 
 **Downloads:** each [GitHub release](https://github.com/draftiermovie/fiveplay/releases) has `FivePlay.exe` (the single file above), `FivePlay.msi`, a macOS `.dmg` and Linux AppImage, `.deb`, `.rpm`, `.apk` and `.xbps` packages for Intel/AMD (x86_64, amd64) and ARM (aarch64, arm64; ARM Chromebooks). The MSI is a setup wizard: choose where to install and whether to add a desktop shortcut, and tick "Launch FivePlay" at the end; it adds a Start menu shortcut, shows the game's icon and links in Apps & Features (where Modify adds or removes the desktop shortcut), and a newer MSI upgrades an older install in place. The icon, the installer artwork and the exe's version details come from `packaging/icon.png`: after changing it run `python tools/make_icons.py` (needs Pillow) to rebuild `packaging/windows/fiveplay.ico`, `banner.bmp` and `dialog.bmp`.
 
-Original WAV assets are included. Run `python tools/generate_audio.py` to regenerate the five firing sounds, reload start and ready cues, and menu music.
+All sounds are original and made by `python tools/generate_audio.py`: guns, reloads, footsteps, jumps, hits, grenades and the menu music. The crosshairs are drawn by `python tools/make_crosshairs.py` (needs Pillow).
 
 ### Linux
 

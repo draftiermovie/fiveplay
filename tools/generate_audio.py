@@ -156,6 +156,72 @@ def flashbang(duration=1.6):
         yield 0.8 * min(1, t / 0.001) * (crack + ring) * min(1, (duration - t) / 0.1)
 
 
+def level(samples, peak):
+    """Scales a sound so its loudest point is `peak` (of `save`'s full scale)."""
+    samples = list(samples)
+    top = max(abs(s) for s in samples)
+    return [s * peak / top for s in samples]
+
+
+def enemy_shot(duration=0.42):
+    """Someone else's gun: a dull crack with the arena answering."""
+    rng = random.Random(17)
+    low = 0.0
+    dry = []
+    for frame in range(round(RATE * duration)):
+        t = frame / RATE
+        low += (rng.uniform(-1, 1) - low) * (0.2 + 0.5 * math.exp(-t * 90))
+        body = math.sin(math.tau * 135 * (t - t * t * 0.9))
+        dry.append(min(1, t / 0.0015) * (low * math.exp(-t * 34) + 0.45 * body * math.exp(-t * 26)))
+    for frame, sample in enumerate(dry):
+        for delay, gain in ((0.061, 0.16), (0.104, 0.1), (0.163, 0.06)):
+            back = frame - round(delay * RATE)
+            if back >= 0:
+                sample += gain * dry[back]
+        yield sample * min(1, (len(dry) - frame) / RATE / 0.05)
+
+
+def jump(seed, duration, pitch):
+    """Pushing off: a scuff, then clothing and gear moving through the air."""
+    rng = random.Random(seed)
+    low = high = 0.0
+    for frame in range(round(RATE * duration)):
+        t = frame / RATE
+        k = t / duration
+        low += (rng.uniform(-1, 1) - low) * (0.1 + 0.22 * k) * pitch
+        high += (low - high) * 0.05
+        scuff = 1.5 * math.exp(-t * 55)
+        swish = 0.8 * math.sin(math.pi * min(1, k * 1.15)) ** 2
+        rustle = 0.75 + 0.25 * math.sin(math.tau * (19 * pitch) * t + seed)
+        yield min(1, t / 0.004) * (low - high) * (scuff + swish * rustle) * min(1, (duration - t) / 0.03)
+
+
+def footstep(rng, duration, weight):
+    """A boot on a hard floor: the heel, then the sole rolling down."""
+    low = 0.0
+    tone = 78 * rng.uniform(0.9, 1.1)
+    roll = rng.uniform(0.045, 0.06)
+    for frame in range(round(RATE * duration)):
+        t = frame / RATE
+        low += (rng.uniform(-1, 1) - low) * 0.17
+        heel = math.exp(-t * 70)
+        sole = 0.55 * math.exp(-max(0, t - roll) * 60) * min(1, t / roll) ** 3
+        thud = 0.5 * math.sin(math.tau * tone * t) * math.exp(-t * 48)
+        yield min(1, t / 0.0025) * (weight * thud + low * (heel + sole)) * min(1, (duration - t) / 0.02)
+
+
+def walking(steps=8, gap=0.405):
+    """A loop of steps, no two alike."""
+    rng = random.Random(23)
+    loop = [0.0] * round(RATE * gap * steps)
+    for step in range(steps):
+        start = round(RATE * (gap * step + 0.05 + rng.uniform(-0.008, 0.008)))
+        gain = rng.uniform(0.8, 1) * (0.9 if step % 2 else 1)
+        for i, sample in enumerate(level(footstep(rng, 0.2, 1), gain)):
+            loop[start + i] += sample
+    return loop
+
+
 for index, profile in enumerate(SHOTS):
     save(f"shot{index}.wav", report(index, profile))
 save("reload_start.wav", reload_cue(0.16, [(0, 610, 0.45), (0.055, 380, 0.4)]))
@@ -170,6 +236,12 @@ save("streak.wav", chime(0.6, [(0, 659.3, 0.4), (0.09, 880, 0.4), (0.18, 1318.5,
 save("explosion.wav", explosion())
 save("headshot.wav", bell(0.5, 1567.98, [(1, 0.5), (2.0, 0.18), (2.76, 0.16), (5.4, 0.06)], 7.5))
 save("kill.wav", chime(0.42, [(0, 880, 0.42), (0.09, 1318.5, 0.5)]))
+save("enemy_attack.wav", level(enemy_shot(), 1))
+save("jump_a.wav", level(jump(1, 0.40, 1.0), 0.40))
+save("jump_b.wav", level(jump(2, 0.36, 1.15), 0.36))
+save("jump_c.wav", level(jump(3, 0.31, 0.88), 0.40))
+save("land.wav", level(footstep(random.Random(31), 0.16, 1.8), 0.16))
+save("walking.wav", level(walking(), 0.125))
 save("menu.wav", [
     sum(math.sin(math.tau * f * i / RATE) * 0.045 for f in [55, 82.5, 110, 164.999])
     * min(1, i / RATE) * min(1, (RATE * 8 - i) / RATE)
