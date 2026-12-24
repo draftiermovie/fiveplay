@@ -2,16 +2,23 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <title>FivePlay</title>
   <link rel="icon" href="icon.png">
   <style>
     :root { color-scheme: dark; }
-    html, body { margin: 0; height: 100%; background: #02040a; overflow: hidden; }
+    html, body { margin: 0; height: 100%; background: #02040a; overflow: hidden; overscroll-behavior: none; }
     body { font: 15px/1.5 ui-monospace, Menlo, Consolas, monospace; color: #cfe3f5; }
     /* Bevy sizes the canvas to fill this box. */
     #game { position: fixed; inset: 0; }
+    /* Fingers belong to the game: otherwise the browser takes a thumb on the
+       stick for scrolling or zooming and cancels it after a few pixels. */
+    #game, canvas { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
     canvas { display: block; outline: none; }
+    #turn { display: none; }
+    @media (orientation: portrait) and (pointer: coarse) and (max-width: 600px) {
+      #turn { position: fixed; inset: 0; display: grid; place-items: center; text-align: center; background: #02040a; padding: 16px; }
+    }
     #cover {
       position: fixed; inset: 0; display: grid; place-items: center; text-align: center;
       background: #02040a; padding: 16px; transition: opacity .4s;
@@ -38,7 +45,12 @@
       <p class="note" id="error"></p>
     </div>
   </div>
+  <div id="turn"><div><h1>FIVEPLAY</h1>Turn your phone sideways to play.</div></div>
   <script type="module">
+    // Safari on iPhones: no page zoom from two thumbs, no menu on a long press.
+    const game = document.getElementById('game');
+    for (const name of ['touchmove', 'gesturestart', 'contextmenu'])
+      game.addEventListener(name, (e) => e.preventDefault(), { passive: false });
     const cover = document.getElementById('cover');
     const fail = (text) => {
       document.getElementById('status').textContent = 'THE GAME COULD NOT START';
@@ -51,8 +63,8 @@
       // Starting the game runs its main loop; once it is running the game
       // shows its own loading screen, so the cover goes.
       try {
-        const game = await import('./fiveplay.js');
-        await game.default();
+        const wasm = await import('./fiveplay.js');
+        await wasm.default();
         cover.classList.add('gone');
       } catch (e) {
         // Bevy's event loop leaves start-up by throwing on purpose.

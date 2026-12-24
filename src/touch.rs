@@ -85,9 +85,43 @@ impl TouchButton {
     }
 }
 
-/// How far the stick reaches (interface px) and how fast dragging looks.
+/// How far the stick reaches (interface px), but never less than a thumb
+/// needs on a phone, where the interface is small (window px).
 const STICK: f32 = 64.;
+const STICK_MIN: f32 = 50.;
+/// Movement below this part of the reach is a resting thumb; from `FULL` on
+/// it is full walking speed, and from `SPRINT` on sprinting.
+const DEAD: f32 = 0.12;
+const FULL: f32 = 0.8;
+const SPRINT: f32 = 0.95;
+/// Where the stick rests (interface px from the left and bottom edges).
+const REST: Vec2 = Vec2::new(230., 300.);
+const PANEL: Color = Color::srgb(0.031, 0.035, 0.051);
+/// How fast dragging looks.
 const LOOK: f32 = 0.0055;
+
+/// The stick's reach in interface px.
+fn reach(scale: f32) -> f32 {
+    STICK.max(STICK_MIN / scale)
+}
+/// A thumb at `now` on a stick centred on `origin`: where the centre goes
+/// (it follows a thumb that slides past the edge, so turning back works at
+/// once), the movement (y down) and whether it sprints.
+fn push(origin: Vec2, now: Vec2, reach: f32) -> (Vec2, Vec2, bool) {
+    let offset = (now - origin) / reach;
+    let len = offset.length();
+    if len < DEAD {
+        return (origin, Vec2::ZERO, false);
+    }
+    let dir = offset / len;
+    let centre = if len > 1.1 {
+        now - dir * reach * 1.1
+    } else {
+        origin
+    };
+    let amount = ((len - DEAD) / (FULL - DEAD)).min(1.);
+    (centre, dir * amount, len > SPRINT)
+}
 
 #[derive(Resource, Default)]
 pub struct Touch {
@@ -167,7 +201,6 @@ pub fn setup(mut commands: Commands) {
                 },
                 BackgroundColor(Color::srgba(0.031, 0.035, 0.051, 0.3)),
                 BorderColor::all(Color::srgba(1., 1., 1., 0.3)),
-                Visibility::Hidden,
             ));
             root.spawn((
                 StickKnob,
@@ -179,7 +212,6 @@ pub fn setup(mut commands: Commands) {
                     ..default()
                 },
                 BackgroundColor(crate::theme::BRAND.with_alpha(0.7)),
-                Visibility::Hidden,
             ));
         });
 }
@@ -262,10 +294,16 @@ pub fn read(
     let scale = ui_scale.0.max(0.01);
     let size = Vec2::new(window.width(), window.height()) / scale;
     let hit = |at: Vec2| {
-        TouchButton::ALL.into_iter().find(|b| {
-            let (c, r) = b.centre(size);
-            at.distance(c) <= r * 1.15
-        })
+        // The nearest one, with room around it for a thumb.
+        TouchButton::ALL
+            .into_iter()
+            .map(|b| {
+                let (c, r) = b.centre(size);
+                (b, at.distance(c) / r)
+            })
+            .filter(|(_, d)| *d <= 1.3)
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(b, _)| b)
     };
     // New fingers: a button, the stick (left side) or looking.
     for (id, position) in started {
@@ -317,17 +355,21 @@ pub fn read(
     {
         let now = position / scale;
         touch.stick_now = now;
-        let offset = (now - origin) / STICK;
-        let v = offset.clamp_length_max(1.);
+        let (centre, v, sprint) = push(origin, now, reach(scale));
+        touch.stick = Some((id, centre));
         pad.moving = Vec2::new(v.x, -v.y);
-        if offset.length() > 0.95 && !pad.aim {
-            pad.sprint = true;
-        }
+        pad.sprint |= sprint && !pad.aim;
     }
     // Dragging looks around (slower while aiming).
     let aim = if pad.aim { 0.5 } else { 1. };
     let invert = if settings.pad_invert { -1. } else { 1. };
-    for id in &touch.look {
+    // A thumb on fire or aim turns the view too, to track while shooting.
+    let holding = touch
+        .held
+        .iter()
+        .filter(|(_, b)| matches!(b, TouchButton::Fire | TouchButton::Aim))
+        .map(|(id, _)| id);
+    for id in touch.look.iter().chain(holding) {
         if let Some(delta) = moved.get(id) {
             let d = *delta / scale;
             player.yaw -= d.x * LOOK * settings.pad_sensitivity * aim;
@@ -351,11 +393,11 @@ pub fn draw(
         (Without<StickBase>, Without<StickKnob>),
     >,
     mut base: Single<
-        (&mut Node, &mut Visibility),
+        (&mut Node, &mut BackgroundColor),
         (With<StickBase>, Without<TouchButton>, Without<StickKnob>),
     >,
     mut knob: Single<
-        (&mut Node, &mut Visibility),
+        (&mut Node, &mut BackgroundColor),
         (With<StickKnob>, Without<TouchButton>, Without<StickBase>),
     >,
     mut labels: Query<(&TouchLabel, &mut Text)>,
@@ -390,28 +432,54 @@ pub fn draw(
             Color::srgba(0.031, 0.035, 0.051, 0.45)
         };
     }
-    let stick = touch.stick.map(|(_, origin)| origin);
-    let vis = if stick.is_some() {
-        Visibility::Inherited
+    // Without a thumb on it the stick rests, fainter, where one fits.
+    let reach = reach(ui_scale.0.max(0.01));
+    let held = touch.stick.is_some();
+    let origin = touch
+        .stick
+        .map_or(Vec2::new(REST.x, size.y - REST.y), |(_, origin)| origin);
+    let knob_at = if held {
+        origin + (touch.stick_now - origin).clamp_length_max(reach)
     } else {
-        Visibility::Hidden
+        origin
     };
-    if *base.1 != vis {
-        *base.1 = vis;
-        *knob.1 = vis;
-    }
-    if let Some(origin) = stick {
-        base.0.left = px(origin.x - STICK);
-        base.0.top = px(origin.y - STICK);
-        let knob_at = origin + (touch.stick_now - origin).clamp_length_max(STICK);
-        knob.0.left = px(knob_at.x - 26.);
-        knob.0.top = px(knob_at.y - 26.);
-    }
+    let (base, base_fill) = &mut *base;
+    base.left = px(origin.x - reach);
+    base.top = px(origin.y - reach);
+    base.width = px(reach * 2.);
+    base.height = px(reach * 2.);
+    base_fill.0 = PANEL.with_alpha(if held { 0.3 } else { 0.15 });
+    let r = reach * 0.4;
+    let (knob, knob_fill) = &mut *knob;
+    knob.left = px(knob_at.x - r);
+    knob.top = px(knob_at.y - r);
+    knob.width = px(r * 2.);
+    knob.height = px(r * 2.);
+    knob_fill.0 = crate::theme::BRAND.with_alpha(if held { 0.7 } else { 0.25 });
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn the_stick_follows_the_thumb() {
+        let o = Vec2::new(200., 500.);
+        // A resting thumb does not creep; a small push walks slowly.
+        assert_eq!(push(o, o + Vec2::X * 5., 64.).1, Vec2::ZERO);
+        let slow = push(o, o + Vec2::X * 25., 64.);
+        assert!(slow.1.x > 0.1 && slow.1.x < 0.6 && !slow.2);
+        // Full walking speed comes before sprinting.
+        let walk = push(o, o + Vec2::X * 55., 64.);
+        assert!(walk.1.x > 0.99 && !walk.2);
+        // Far past the edge the centre comes along, so a short pull back
+        // the other way already turns around.
+        let far = push(o, o + Vec2::X * 300., 64.);
+        assert!(far.2 && far.0.x > o.x + 200.);
+        let back = push(far.0, o + Vec2::X * 200., 64.);
+        assert!(back.1.x < 0.);
+        // On a phone the reach stays a thumb's size.
+        assert!(reach(0.55) * 0.55 >= STICK_MIN - 0.01);
+    }
     #[test]
     fn buttons_do_not_overlap() {
         let size = Vec2::new(1600., 900.);
