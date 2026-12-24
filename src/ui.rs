@@ -3367,6 +3367,8 @@ pub fn refresh(
                     let key = settings.bindings.name(Bind::Hook);
                     if player.hook_wait > 0. {
                         format!("{key}  HOOK {:.0}", player.hook_wait.ceil())
+                    } else if !player.hook_hold {
+                        format!("{key}  HOOK TOO FAR")
                     } else {
                         format!("{key}  HOOK READY")
                     }

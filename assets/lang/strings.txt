@@ -445,3 +445,4 @@ ARMOUR PLATE | PANTSERPLAAT | PANZERPLATTE | PLAQUE DE BLINDAGE | PLACA DE BLIND
 +{} ARMOUR | +{} PANTSER | +{} PANZERUNG | +{} BLINDAGE | +{} BLINDAJE | +{} CORAZZA | +{} BLINDAGEM | +{} PANCERZA | +{} ZIRH | +{} БРОНИ | +{} БРОНІ
 GRENADES | GRANATEN | GRANATEN | GRENADES | GRANADAS | GRANATE | GRANADAS | GRANATY | EL BOMBALARI | ГРАНАТЫ | ГРАНАТИ
 {}  DIVE | {}  DUIKEN | {}  STURZFLUG | {}  PIQUER | {}  PICAR | {}  PICCHIATA | {}  MERGULHAR | {}  NURKUJ | {}  DALIŞ | {}  ПИКИРОВАТЬ | {}  ПІКІРУВАТИ
+{}  HOOK TOO FAR | {}  HAAK TE VER | {}  HAKEN ZU WEIT | {}  GRAPPIN TROP LOIN | {}  GANCHO LEJOS | {}  RAMPINO LONTANO | {}  GANCHO LONGE | {}  HAK ZA DALEKO | {}  KANCA UZAK | {}  КРЮК ДАЛЕКО | {}  ГАК ДАЛЕКО

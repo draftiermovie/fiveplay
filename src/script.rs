@@ -174,11 +174,12 @@ pub fn play(
             "log" => {
                 let health: Vec<i32> = bots.iter().map(|b| b.health as i32).collect();
                 info!(
-                    "script {rest}: at {:.1} vel {:.1} wall {} hook {} hp {:.0} ammo {}/{} kills {} bots {health:?}",
+                    "script {rest}: at {:.1} vel {:.1} wall {} hook {} hold {} hp {:.0} ammo {}/{} kills {} bots {health:?}",
                     player.1.translation,
                     player.0.velocity,
                     player.0.wall.is_some(),
                     player.0.hook.is_some(),
+                    player.0.hook_hold,
                     player.0.health,
                     arsenal.ammo[arsenal.selected],
                     arsenal.reserve[arsenal.selected],

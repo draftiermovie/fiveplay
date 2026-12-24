@@ -29,6 +29,8 @@ pub struct Player {
     /// The grappling hook while it pulls, and seconds until the next.
     pub hook: Option<Hook>,
     pub hook_wait: f32,
+    /// The crosshair is on something the hook can grab from here.
+    pub hook_hold: bool,
     /// Seconds left of flying on with little say in the direction, after a
     /// wall jump or letting go of the hook.
     pub fling: f32,
@@ -177,6 +179,7 @@ impl Default for Player {
             last_wall: Vec3::ZERO,
             hook: None,
             hook_wait: 0.,
+            hook_hold: false,
             fling: 0.,
             tilt: 0.,
             shield: false,
@@ -385,6 +388,20 @@ pub fn movement(
     let half = fiveplay_net::arena_half(crate::supply::map_id(session.map)) - 0.7;
     // The grappling hook: grabs what the crosshair is on and pulls there.
     let throw = (binds.just_pressed(&keys, Bind::Hook) || pad.hook) && !net.chat_open && !p.gliding;
+    let hold = if p.hook.is_none() && p.hook_wait == 0. && !p.gliding {
+        let eye = camera.0.translation;
+        let ahead = camera.0.forward();
+        spatial
+            .cast_ray(eye, ahead, HOOK_REACH, true, &filter)
+            .map(|h| eye + *ahead * h.distance)
+            .filter(|at| {
+                let edge = at.x.abs().max(at.z.abs()) > half;
+                at.distance(tr.translation) > 2.5 && !(edge && at.y > SKY)
+            })
+    } else {
+        None
+    };
+    p.hook_hold = hold.is_some();
     let mut let_go = false;
     if let Some(mut hook) = p.hook {
         hook.age += dt;
@@ -405,15 +422,6 @@ pub fn movement(
             p.hook = Some(hook);
         }
     } else if throw && p.hook_wait == 0. && p.climb.is_none() {
-        let eye = camera.0.translation;
-        let ahead = camera.0.forward();
-        let hold = spatial
-            .cast_ray(eye, ahead, HOOK_REACH, true, &filter)
-            .map(|h| eye + *ahead * h.distance)
-            .filter(|at| {
-                let edge = at.x.abs().max(at.z.abs()) > half;
-                at.distance(tr.translation) > 2.5 && !(edge && at.y > SKY)
-            });
         match hold {
             Some(at) => {
                 p.hook = Some(Hook { at, age: 0. });
