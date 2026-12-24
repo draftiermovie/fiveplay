@@ -16,6 +16,9 @@ pub struct AudioBank {
     /// Silenced shot, knife swing and killstreak reward.
     pub silenced: Handle<AudioSource>,
     pub knife: Handle<AudioSource>,
+    /// A shot stopped by a riot shield, and the grappling hook going out.
+    pub shield: Handle<AudioSource>,
+    pub hook: Handle<AudioSource>,
     pub streak: Handle<AudioSource>,
     pub jumps: [Handle<AudioSource>; 3],
     pub land: Handle<AudioSource>,
@@ -43,6 +46,8 @@ impl AudioBank {
             &self.flash,
             &self.silenced,
             &self.knife,
+            &self.shield,
+            &self.hook,
             &self.streak,
             &self.land,
             &self.walking,
@@ -277,7 +282,9 @@ pub fn footsteps(
     existing: Query<Entity, With<Footsteps>>,
 ) {
     let speed = Vec2::new(player.velocity.x, player.velocity.z).length();
-    let moving = session.screen == crate::game::Screen::Playing && player.grounded && speed > 1.;
+    let moving = session.screen == crate::game::Screen::Playing
+        && (player.grounded || player.wall.is_some())
+        && speed > 1.;
     let volume = if moving { settings.volume * 0.45 } else { 0. };
     if existing.is_empty() {
         if moving {

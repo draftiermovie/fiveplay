@@ -17,6 +17,73 @@ pub struct Player {
     pub armour: f32,
     /// Pulling up onto a ledge.
     pub climb: Option<Climb>,
+    /// Running along a wall, and the last wall run on since the ground (its
+    /// normal): not the same one twice.
+    pub wall: Option<WallRun>,
+    pub last_wall: Vec3,
+    /// The grappling hook while it pulls, and seconds until the next.
+    pub hook: Option<Hook>,
+    pub hook_wait: f32,
+    /// Seconds left of flying on with little say in the direction, after a
+    /// wall jump or letting go of the hook.
+    pub fling: f32,
+    /// The view's lean while running on a wall.
+    pub tilt: f32,
+    /// Holding the riot shield (set by `weapons`).
+    pub shield: bool,
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WallRun {
+    /// Out of the wall.
+    pub normal: Vec3,
+    /// The wall is on the player's right.
+    pub right: bool,
+    pub age: f32,
+}
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Hook {
+    pub at: Vec3,
+    pub age: f32,
+}
+/// Seconds a wall run lasts, how fast, and how near the wall has to be.
+const WALL_TIME: f32 = 1.4;
+const WALL_SPEED: f32 = 9.5;
+const WALL_REACH: f32 = 0.8;
+/// The grappling hook: reach (m), pull (m/s), longest pull and wait (s).
+const HOOK_REACH: f32 = 32.;
+const HOOK_SPEED: f32 = 20.;
+const HOOK_TIME: f32 = 1.8;
+pub const HOOK_WAIT: f32 = 6.;
+/// No hold for the hook above the outer walls (only the sky is there).
+const SKY: f32 = 6.2;
+
+/// A wall beside the player at `centre` looking along `yaw`, tall enough to
+/// run on: (its normal, is it on the right).
+fn wall_beside(spatial: &SpatialQuery, centre: Vec3, yaw: f32) -> Option<(Vec3, bool)> {
+    let filter = SpatialQueryFilter::default();
+    let right = Quat::from_rotation_y(yaw) * Vec3::X;
+    [(right, true), (-right, false)]
+        .into_iter()
+        .filter_map(|(side, is_right)| {
+            let dir = Dir3::new(side).ok()?;
+            let hit =
+                |up: f32| spatial.cast_ray(centre + Vec3::Y * up, dir, WALL_REACH, true, &filter);
+            // Chest and head height: not a low crate.
+            hit(0.6)?;
+            let h = hit(-0.2)?;
+            (h.normal.y.abs() < 0.2 && h.distance > 0.).then_some((h.distance, h.normal, is_right))
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, normal, is_right)| (normal, is_right))
+}
+/// The way along a wall for someone looking along `ahead`.
+fn along_wall(ahead: Vec3, normal: Vec3) -> Vec3 {
+    let flat = Vec3::new(ahead.x, 0., ahead.z);
+    (flat - normal * flat.dot(normal)).normalize_or_zero()
+}
+/// Up at first, then sinking: a wall run ends about as high as it began.
+fn wall_rise(age: f32) -> f32 {
+    2.2 * (1. - 2. * age / WALL_TIME)
 }
 /// A pull-up onto a ledge: straight up, then over the edge.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -99,6 +166,13 @@ impl Default for Player {
             grenades: fiveplay_net::grenade::CARRY,
             armour: 0.,
             climb: None,
+            wall: None,
+            last_wall: Vec3::ZERO,
+            hook: None,
+            hook_wait: 0.,
+            fling: 0.,
+            tilt: 0.,
+            shield: false,
         }
     }
 }
@@ -129,6 +203,32 @@ impl Player {
         } else {
             1.
         }
+    }
+    /// Is the riot shield between the player at `at` and `from`?
+    pub fn shielded(&self, at: Vec3, from: Vec3) -> bool {
+        self.shield && fiveplay_net::combat::shield_blocks(self.yaw, [at.x, at.z], [from.x, from.z])
+    }
+    /// What others see the player do (`fiveplay_net::pose`).
+    pub fn pose(&self, reloading: bool) -> u8 {
+        use fiveplay_net::pose;
+        let doing = if self.climb.is_some() {
+            pose::CLIMB
+        } else if let Some(wall) = self.wall {
+            if wall.right {
+                pose::WALL_RIGHT
+            } else {
+                pose::WALL_LEFT
+            }
+        } else if self.slide > 0. {
+            pose::SLIDE
+        } else if !self.grounded {
+            pose::AIR
+        } else if self.crouched {
+            pose::CROUCH
+        } else {
+            pose::STAND
+        };
+        doing | if reloading { pose::RELOADING } else { 0 }
     }
     pub fn eye_height(&self) -> f32 {
         if self.crouched { 0.22 } else { 0.65 }
@@ -253,10 +353,61 @@ pub fn movement(
     + Vec3::new(pad.moving.x, 0., -pad.moving.y);
     let axis = axis.clamp_length_max(1.);
     let desired = Quat::from_rotation_y(p.yaw) * axis * speed;
-    let blend = 1. - (-14. * dt).exp();
-    if p.slide <= 0. {
+    p.fling = (p.fling - dt).max(0.);
+    p.hook_wait = (p.hook_wait - dt).max(0.);
+    if p.grounded {
+        p.last_wall = Vec3::ZERO;
+        p.fling = p.fling.min(0.1);
+    }
+    let blend = 1. - (-if p.fling > 0. { 1.6 } else { 14. } * dt).exp();
+    if p.slide <= 0. && p.hook.is_none() {
         p.velocity.x = p.velocity.x.lerp(desired.x, blend);
         p.velocity.z = p.velocity.z.lerp(desired.z, blend);
+    }
+    let jump_now = binds.just_pressed(&keys, Bind::Jump) || pad.jump;
+    let half = fiveplay_net::arena_half(crate::supply::map_id(session.map)) - 0.7;
+    // The grappling hook: grabs what the crosshair is on and pulls there.
+    let throw = (binds.just_pressed(&keys, Bind::Hook) || pad.hook) && !net.chat_open;
+    let mut let_go = false;
+    if let Some(mut hook) = p.hook {
+        hook.age += dt;
+        let to = hook.at - tr.translation;
+        let stuck = hook.age > 0.35 && p.velocity.length() < 3.;
+        if throw || jump_now || to.length() < 1.7 || hook.age > HOOK_TIME || stuck {
+            let_go = true;
+            p.hook = None;
+            p.fling = 0.7;
+            // Up and over an edge that was the target.
+            let lift = if to.y > -0.5 { 6.5 } else { 2. };
+            p.velocity.y = (p.velocity.y * 0.6).max(lift);
+            p.velocity.x *= 0.75;
+            p.velocity.z *= 0.75;
+        } else {
+            let pull = to.normalize() * HOOK_SPEED;
+            p.velocity = p.velocity.lerp(pull, 1. - (-9. * dt).exp());
+            p.hook = Some(hook);
+        }
+    } else if throw && p.hook_wait == 0. && p.climb.is_none() {
+        let eye = camera.0.translation;
+        let ahead = camera.0.forward();
+        let hold = spatial
+            .cast_ray(eye, ahead, HOOK_REACH, true, &filter)
+            .map(|h| eye + *ahead * h.distance)
+            .filter(|at| {
+                let edge = at.x.abs().max(at.z.abs()) > half;
+                at.distance(tr.translation) > 2.5 && !(edge && at.y > SKY)
+            });
+        match hold {
+            Some(at) => {
+                p.hook = Some(Hook { at, age: 0. });
+                p.hook_wait = HOOK_WAIT;
+                p.wall = None;
+                p.slide = 0.;
+                p.velocity.y = p.velocity.y.max(3.);
+                crate::audio::play(&mut commands, &settings, 0.8, |b| b.hook.clone());
+            }
+            None => p.hook_wait = 0.4,
+        }
     }
     // Ledges: jump at a wall, or hold jump in the air next to one, to pull
     // up onto its top.
@@ -266,6 +417,7 @@ pub fn movement(
         && jumping
         && forward
         && !p.grounded
+        && p.hook.is_none()
         && p.velocity.y < 5.
         && let Some(to) = find_ledge(&spatial, tr.translation, p.yaw)
     {
@@ -275,6 +427,7 @@ pub fn movement(
             age: 0.,
         });
         p.slide = 0.;
+        p.wall = None;
         crate::audio::play(&mut commands, &settings, 0.6, |b| b.land.clone());
     }
     if let Some(mut climb) = p.climb {
@@ -285,6 +438,53 @@ pub fn movement(
         p.climb = (climb.age < CLIMB_TIME).then_some(climb);
     }
     let climbing = p.climb.is_some();
+    // Running along a wall: jump beside one with some speed.
+    let ahead = Quat::from_rotation_y(p.yaw) * Vec3::NEG_Z;
+    let beside = (!p.grounded && forward && !climbing && p.hook.is_none() && !wants_crouch)
+        .then(|| wall_beside(&spatial, tr.translation, p.yaw))
+        .flatten()
+        .filter(|(n, _)| ahead.dot(*n).abs() < 0.8);
+    match (p.wall, beside) {
+        (Some(mut run), Some((normal, right))) if run.age < WALL_TIME => {
+            run.age += dt;
+            run.normal = normal;
+            run.right = right;
+            let way = along_wall(ahead, normal);
+            if jump_now {
+                p.velocity = way * WALL_SPEED * 0.9 + normal * 6.5 + Vec3::Y * 7.;
+                p.fling = 0.55;
+                p.last_wall = normal;
+                p.wall = None;
+                crate::audio::play(&mut commands, &settings, 0.8, |b| b.jumps[1].clone());
+            } else {
+                // A little into the wall, so corners do not shake it off.
+                p.velocity = way * WALL_SPEED * crate::weapons::WEAPONS[arsenal.selected].speed
+                    - normal
+                    + Vec3::Y * wall_rise(run.age);
+                p.last_wall = normal;
+                p.wall = Some(run);
+            }
+        }
+        (Some(_), _) => p.wall = None,
+        (None, Some((normal, right))) => {
+            let quick = Vec2::new(p.velocity.x, p.velocity.z).length() > 4.;
+            let fresh = p.last_wall.dot(normal) < 0.7;
+            if quick && fresh && p.velocity.y < 4.5 && p.velocity.y > -9. && !jump_now {
+                p.wall = Some(WallRun {
+                    normal,
+                    right,
+                    age: 0.,
+                });
+            }
+        }
+        _ => {}
+    }
+    let tilt = match p.wall {
+        Some(w) if w.right => 0.2,
+        Some(_) => -0.2,
+        None => 0.,
+    };
+    p.tilt = p.tilt.lerp(tilt, 1. - (-10. * dt).exp());
     let was_grounded = p.grounded;
     p.grounded = spatial
         .cast_ray(tr.translation, Dir3::NEG_Y, 1.08, true, &filter)
@@ -295,7 +495,7 @@ pub fn movement(
     if p.grounded && p.velocity.y < 0. {
         p.velocity.y = 0.;
     }
-    if (binds.just_pressed(&keys, Bind::Jump) || pad.jump) && p.grounded {
+    if jump_now && p.grounded && !let_go {
         p.velocity.y = 7.;
         let variant = (*jump_flip % 3) as usize;
         *jump_flip = (*jump_flip + 1) % 3;
@@ -303,7 +503,7 @@ pub fn movement(
             b.jumps[variant].clone()
         });
     }
-    if !climbing {
+    if !climbing && p.wall.is_none() && p.hook.is_none() {
         p.velocity.y -= 20. * dt;
     }
     // Keep the player transform anchored to the standing centre for spawns
@@ -338,6 +538,9 @@ pub fn movement(
             }
         }
     }
+    // Over the top of a map is not out of it.
+    tr.translation.x = tr.translation.x.clamp(-half, half);
+    tr.translation.z = tr.translation.z.clamp(-half, half);
     if tr.translation.y < -10. {
         // Online the server counts the fall as a death.
         net.queue(fiveplay_net::ClientMsg::Fall);
@@ -357,7 +560,7 @@ pub fn movement(
         EulerRot::YXZ,
         p.yaw,
         p.pitch,
-        if p.slide > 0. { -0.06 } else { 0. },
+        if p.slide > 0. { -0.06 } else { p.tilt },
     );
     if let Projection::Perspective(proj) = &mut *camera.1 {
         let fov = if aiming {
@@ -444,6 +647,30 @@ mod tests {
         assert_eq!(c.at(), c.to);
     }
     #[test]
+    fn a_wall_run_follows_the_wall_and_ends_where_it_began() {
+        // Looking mostly along -Z, with a wall on the right (normal -X).
+        let ahead = Vec3::new(0.4, 0.3, -0.9);
+        let way = along_wall(ahead, Vec3::NEG_X);
+        assert!((way - Vec3::NEG_Z).length() < 1e-4, "{way:?}");
+        let height: f32 = (0..140).map(|i| wall_rise(i as f32 * 0.01) * 0.01).sum();
+        assert!(height.abs() < 0.05, "{height}");
+    }
+    #[test]
+    fn others_see_what_the_player_does() {
+        use fiveplay_net::pose;
+        let mut p = Player::default();
+        assert_eq!(p.pose(false), pose::STAND);
+        assert_eq!(p.pose(true), pose::RELOADING);
+        p.grounded = false;
+        assert_eq!(p.pose(false), pose::AIR);
+        p.wall = Some(WallRun {
+            normal: Vec3::X,
+            right: false,
+            age: 0.,
+        });
+        assert_eq!(p.pose(false), pose::WALL_LEFT);
+    }
+    #[test]
     fn redeploy_clears_slide_and_keeps_view() {
         let mut p = Player {
             health: -5.,
@@ -461,12 +688,19 @@ mod tests {
                 to: Vec3::ONE,
                 age: 0.1,
             }),
+            hook: Some(Hook {
+                at: Vec3::ONE,
+                age: 0.,
+            }),
+            hook_wait: 4.,
+            ..default()
         };
         p.redeploy();
         assert_eq!(p.health, 100.);
         assert_eq!(p.grenades, fiveplay_net::grenade::CARRY, "grenades back");
         assert_eq!(p.slide, 0.);
         assert!(!p.crouched && p.climb.is_none());
+        assert!(p.hook.is_none() && p.hook_wait == 0.);
         assert_eq!(p.hit_factor(), 1.);
         assert_eq!(p.velocity, Vec3::ZERO);
         assert_eq!((p.yaw, p.pitch), (1.2, -0.3));

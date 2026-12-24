@@ -105,6 +105,10 @@ pub struct Player {
     pub weapon: u8,
     /// What the soldier wears (`suit`), passed on to everyone.
     pub suit: u8,
+    /// Where the grappling hook holds, for drawing its rope.
+    pub hook: Option<V3>,
+    /// What it is doing (`pose`), passed on to everyone.
+    pub pose: u8,
     pub last_seen: f32,
     pub hurt_time: f32,
     pub died_at: f32,
@@ -295,6 +299,8 @@ impl Game {
                 pitch,
                 weapon,
                 suit,
+                hook,
+                pose,
             } => {
                 let p = self.players[id].as_mut().unwrap();
                 p.suit = suit;
@@ -304,6 +310,8 @@ impl Game {
                     p.yaw = yaw;
                     p.pitch = pitch.clamp(-1.6, 1.6);
                     p.weapon = weapon.min(GUNS as u8 - 1);
+                    p.pose = pose;
+                    p.hook = hook.filter(|h| h.iter().all(|c| c.is_finite()));
                 }
             }
             ClientMsg::Shot { from, to, silent } => {
@@ -558,6 +566,8 @@ impl Game {
             last_seen: self.now,
             hurt_time: 99.,
             died_at: -99.,
+            hook: None,
+            pose: 0,
             ammo: [0.; GUNS],
             chat: CHAT_BURST,
             vote: NONE,
@@ -642,6 +652,7 @@ impl Game {
         p.hurt_time = 99.;
         p.pos = [best[0], best[1] + 1., best[2]];
         p.vel = [0.; 3];
+        p.hook = None;
         // Face the arena centre.
         p.yaw = (best[0]).atan2(best[2]);
         p.pitch = 0.;
@@ -688,6 +699,7 @@ impl Game {
         if self.phase != PHASE_PLAYING
             || victim >= MAX_PLAYERS
             || (weapon as usize >= GUNS && !melee)
+            || weapon == WEAPON_LAUNCHER
         {
             return;
         }
@@ -710,10 +722,18 @@ impl Game {
         // Some part of the victim (legs, chest or head) must be in sight of
         // the shooter's eye; crouching lowers the eye, so try that too.
         let feet = seen[1] - 0.87;
-        let eyes = [
-            [a.pos[0], a.pos[1] + 0.65, a.pos[2]],
-            [a.pos[0], a.pos[1] + 0.22, a.pos[2]],
-        ];
+        let eyes = |p: V3| [[p[0], p[1] + 0.65, p[2]], [p[0], p[1] + 0.22, p[2]]];
+        let from = a.pos;
+        let mut eyes = eyes(from).to_vec();
+        if weapon == WEAPON_CROSSBOW {
+            // The bolt was on its way for a while: where it was shot from.
+            eyes.extend(
+                a.history
+                    .iter()
+                    .step_by(3)
+                    .map(|(_, p)| [p[0], p[1] + 0.65, p[2]]),
+            );
+        }
         let parts = [0.5, 1.2, 1.7].map(|h| [seen[0], feet + h, seen[2]]);
         let visible = eyes
             .iter()
@@ -721,6 +741,7 @@ impl Game {
         if !visible {
             return;
         }
+        let blocked = self.shielded(victim, from);
         if melee {
             let facing = self.players[victim].as_ref().unwrap().yaw;
             let a = self.players[attacker].as_mut().unwrap();
@@ -730,6 +751,9 @@ impl Game {
             // A little under the game's own pause, for network jitter.
             a.melee_cooldown = MELEE_COOLDOWN * 0.8;
             let damage = melee_damage(a.yaw, facing);
+            if blocked {
+                return;
+            }
             self.kill_weapon = weapon;
             self.damage(victim, attacker, damage, false);
             self.kill_weapon = NONE;
@@ -746,10 +770,20 @@ impl Game {
             return;
         }
         a.ammo[weapon as usize] -= 1.;
+        if blocked {
+            return;
+        }
         let damage = rule.damage * zone_multiplier(zone);
         self.kill_weapon = weapon;
         self.damage(victim, attacker, damage, zone == ZONE_HEAD);
         self.kill_weapon = NONE;
+    }
+    /// Does `victim` hold a riot shield towards `from`?
+    pub(crate) fn shielded(&self, victim: usize, from: V3) -> bool {
+        self.players[victim].as_ref().is_some_and(|v| {
+            v.weapon == WEAPON_SHIELD
+                && shield_blocks(v.yaw, [v.pos[0], v.pos[2]], [from[0], from[2]])
+        })
     }
     /// `attacker` hurts `victim` (a validated hit or a bot's shot).
     pub(crate) fn damage(&mut self, victim: usize, attacker: usize, amount: f32, headshot: bool) {
@@ -881,6 +915,10 @@ impl Game {
     /// A player throws a grenade where they look (validated: alive, one
     /// left, not too soon after the last).
     pub(crate) fn throw(&mut self, id: usize, kind: u8, yaw: f32, pitch: f32) {
+        if kind == grenade::KIND_SHELL {
+            self.launch(id, yaw, pitch);
+            return;
+        }
         if self.phase != PHASE_PLAYING
             || kind as usize >= grenade::KINDS
             || !yaw.is_finite()
@@ -919,6 +957,42 @@ impl Game {
             None,
         );
     }
+    /// A player fires the grenade launcher.
+    fn launch(&mut self, id: usize, yaw: f32, pitch: f32) {
+        if self.phase != PHASE_PLAYING
+            || self.mode() == MODE_GUN
+            || !yaw.is_finite()
+            || !pitch.is_finite()
+        {
+            return;
+        }
+        let gun = WEAPON_LAUNCHER as usize;
+        let Some(p) = self.players[id]
+            .as_mut()
+            .filter(|p| p.alive && p.ammo[gun] >= 1.)
+        else {
+            return;
+        };
+        p.ammo[gun] -= 1.;
+        let eye = [p.pos[0], p.pos[1] + 0.65, p.pos[2]];
+        let (pos, vel) = grenade::launch_shell(eye, yaw, pitch);
+        self.grenades.push(grenade::Grenade {
+            kind: grenade::KIND_SHELL,
+            owner: id as u8,
+            pos,
+            vel,
+            age: 0.,
+        });
+        self.broadcast(
+            ServerMsg::Throw {
+                player: id as u8,
+                kind: grenade::KIND_SHELL,
+                pos,
+                vel,
+            },
+            None,
+        );
+    }
     /// Flies grenades; frags hurt everyone in range and in sight (the
     /// thrower too, but not teammates), smoke starts a cloud.
     fn step_grenades(&mut self, dt: f32) {
@@ -936,8 +1010,43 @@ impl Game {
         }
         let boxes = self.cover_boxes();
         let mut blasts = Vec::new();
+        // A shell goes off against whoever it runs into.
+        let mut bodies: Vec<(usize, V3, f32)> = (0..MAX_PLAYERS)
+            .filter_map(|i| {
+                let p = self.players[i].as_ref().filter(|p| p.alive)?;
+                Some((i, [p.pos[0], p.pos[1] - 0.87, p.pos[2]], 1.85))
+            })
+            .collect();
+        if let Some(horde) = &self.horde {
+            bodies.extend(
+                horde
+                    .zombies
+                    .iter()
+                    .map(|z| (usize::MAX, z.feet, 1.8 * horde::rule(z.kind).scale)),
+            );
+        }
+        let teams: Vec<Option<u8>> = (0..MAX_PLAYERS)
+            .map(|i| self.players[i].as_ref().map(|p| p.team))
+            .collect();
+        let mode = self.mode();
+        let foe = |a: usize, b: usize| {
+            b == usize::MAX
+                || (a != b && mode != MODE_HORDE && (!team_mode(mode) || teams[a] != teams[b]))
+        };
         self.grenades.retain_mut(|g| {
-            if g.advance(dt, &boxes) {
+            let from = g.pos;
+            let mut done = g.advance(dt, &boxes);
+            if g.kind == grenade::KIND_SHELL {
+                let into = bodies
+                    .iter()
+                    .filter(|(id, _, _)| foe(g.owner as usize, *id))
+                    .find_map(|&(_, feet, height)| grenade::runs_into(from, g.pos, feet, height));
+                if let Some(at) = into {
+                    g.pos = at;
+                    done = true;
+                }
+            }
+            if done {
                 blasts.push(*g);
                 false
             } else {
@@ -966,13 +1075,13 @@ impl Game {
                 self.flash_bots(owner, centre);
                 continue;
             }
-            self.blast_zombies(owner, centre);
+            self.blast_zombies(owner, centre, g.kind);
             for victim in 0..MAX_PLAYERS {
                 let Some(v) = self.players[victim].as_ref().filter(|v| v.alive) else {
                     continue;
                 };
                 let chest = [v.pos[0], v.pos[1] + 0.2, v.pos[2]];
-                let mut damage = grenade::frag_damage(distance(centre, chest));
+                let mut damage = grenade::blast_damage(g.kind, distance(centre, chest));
                 if damage <= 0. {
                     continue;
                 }
@@ -984,7 +1093,10 @@ impl Game {
                 if !self.clear_sight(centre, chest) {
                     continue;
                 }
-                self.kill_weapon = grenade::WEAPON_FRAG;
+                if self.shielded(victim, centre) {
+                    damage *= SHIELD_FACTOR;
+                }
+                self.kill_weapon = grenade::blast_weapon(g.kind);
                 if victim == owner {
                     // Your own grenade: no kill to credit.
                     let v = self.players[victim].as_mut().unwrap();
@@ -1219,6 +1331,8 @@ impl Game {
                     pitch: p.pitch,
                     weapon: p.weapon,
                     suit: p.suit,
+                    hook: p.hook.filter(|_| p.alive),
+                    pose: p.pose,
                     vote: p.vote,
                     ping: if p.bot.is_some() { 0 } else { p.ping },
                     kind: match (&p.bot, p.held_since) {
@@ -1377,6 +1491,81 @@ mod tests {
         p.throw_cooldown = 0.;
         throw(&mut g);
         assert!(g.grenades.is_empty(), "none left");
+    }
+
+    #[test]
+    fn a_shield_stops_the_front_and_shells_blow_up() {
+        let mut g = game(MODE_FFA);
+        let a = hello(&mut g, 1, "a");
+        let b = hello(&mut g, 2, "b");
+        run(&mut g, &[1, 2], 0.3);
+        let stay = |g: &mut Game, yaw: f32| {
+            stand(g, a, [-12., 0., 24.]);
+            stand(g, b, [-20., 0., 24.]);
+            let v = g.players[b].as_mut().unwrap();
+            v.weapon = WEAPON_SHIELD;
+            v.yaw = yaw;
+            v.health = 100.;
+            v.alive = true;
+        };
+        let shoot = |g: &mut Game, weapon: u8| {
+            let tick = g.tick;
+            g.handle(
+                addr(1),
+                ClientMsg::Hit {
+                    victim: b as u8,
+                    weapon,
+                    zone: 1,
+                    tick,
+                },
+            )
+        };
+        let health = |g: &Game| g.players[b].as_ref().unwrap().health;
+        // B looks at A (+X), then away.
+        let facing = -std::f32::consts::FRAC_PI_2;
+        stay(&mut g, facing);
+        g.step(0.1);
+        shoot(&mut g, 0);
+        assert_eq!(health(&g), 100., "the shield holds");
+        stay(&mut g, -facing);
+        g.step(0.1);
+        shoot(&mut g, 0);
+        assert!(health(&g) < 100., "not from behind");
+        // The launcher never reports hits; its shells do the work.
+        stay(&mut g, -facing);
+        shoot(&mut g, WEAPON_LAUNCHER);
+        assert_eq!(health(&g), 100.);
+        g.handle(
+            addr(1),
+            ClientMsg::Throw {
+                kind: grenade::KIND_SHELL,
+                yaw: std::f32::consts::FRAC_PI_2,
+                pitch: -0.1,
+            },
+        );
+        assert_eq!(g.grenades.len(), 1);
+        for _ in 0..12 {
+            g.step(0.05);
+        }
+        assert!(g.grenades.is_empty(), "it went off on landing");
+        assert!(g.players[b].as_ref().unwrap().health < 60.);
+        assert_eq!(
+            g.players[a].as_ref().unwrap().grenades,
+            grenade::CARRY,
+            "shells are not hand grenades"
+        );
+        // And only so many of them.
+        for _ in 0..9 {
+            g.handle(
+                addr(1),
+                ClientMsg::Throw {
+                    kind: grenade::KIND_SHELL,
+                    yaw: 0.,
+                    pitch: 1.,
+                },
+            );
+        }
+        assert!(g.grenades.len() <= 3, "{}", g.grenades.len());
     }
 
     #[test]
@@ -2311,6 +2500,8 @@ mod tests {
             pitch: 0.,
             weapon: 0,
             suit: 0x21,
+            hook: None,
+            pose: 0,
         };
         g.handle(addr(1), state(life.wrapping_sub(1)));
         assert_eq!(g.players[a].as_ref().unwrap().pos, spawn);

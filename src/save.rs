@@ -488,7 +488,7 @@ mod tests {
     fn round_trip() {
         let data = SaveData {
             attachments: std::array::from_fn(|i| Attachment::ALL[i % 4]),
-            skins: [0, 1, 2, 0, 1, 2, 1],
+            skins: [0, 1, 2, 0, 1, 2, 1, 0, 2, 1],
             suit: Suit {
                 paint: 1,
                 helmet: 1,

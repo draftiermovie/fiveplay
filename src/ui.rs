@@ -139,7 +139,7 @@ pub struct UiState(pub Screen);
 fn help(settings: &Settings) -> String {
     let b = &settings.bindings;
     format!(
-        "{}{}{}{} MOVE    {} SPRINT    {} SLIDE    {} JUMP    LMB FIRE    RMB AIM    {} RELOAD    1-7 WEAPONS    {} KNIFE    {} FRAG    {} SMOKE    {} FLASH    {} SCORES    T CHAT    ESC PAUSE",
+        "{}{}{}{} MOVE    {} SPRINT    {} SLIDE    {} JUMP    LMB FIRE    RMB AIM    {} RELOAD    0-9 WEAPONS    {} KNIFE    {} HOOK    {} FRAG    {} SMOKE    {} FLASH    {} SCORES    T CHAT    ESC PAUSE",
         b.name(Bind::Forward),
         b.name(Bind::Left),
         b.name(Bind::Back),
@@ -149,6 +149,7 @@ fn help(settings: &Settings) -> String {
         b.name(Bind::Jump),
         b.name(Bind::Reload),
         b.name(Bind::Melee),
+        b.name(Bind::Hook),
         b.name(Bind::Grenade),
         b.name(Bind::Smoke),
         b.name(Bind::Flash),
@@ -1224,7 +1225,7 @@ fn menu_screen(
                         .with_children(|item| {
                             text(
                                 item,
-                                &format!("{}", i + 1),
+                                &format!("{}", (i + 1) % 10),
                                 14.,
                                 if selected { theme::BRAND_TEXT } else { theme::HUD_DIM },
                             );
@@ -1237,9 +1238,10 @@ fn menu_screen(
                             .with_children(|c| {
                                 text(c, weapon.name, 16., theme::TEXT);
                                 let rpm = 60. / weapon.interval;
-                                body(
-                                    c,
-                                    &format!(
+                                let stats = if i == crate::weapons::SHIELD {
+                                    "STOPS SHOTS FROM THE FRONT  /  FIRE TO SHOVE".to_string()
+                                } else {
+                                    format!(
                                         "DMG {:.0}{}  /  {:.0} RPM  /  MAG {}  /  RELOAD {:.1} S  /  RANGE {:.0} M",
                                         weapon.damage,
                                         if weapon.pellets > 1 {
@@ -1251,15 +1253,14 @@ fn menu_screen(
                                         weapon.magazine,
                                         weapon.reload,
                                         weapon.range
-                                    ),
-                                    12.,
-                                    theme::TEXT_MUTED,
-                                );
+                                    )
+                                };
+                                body(c, &stats, 12., theme::TEXT_MUTED);
                             });
                             if selected {
                                 kicker(item, "EQUIPPED", theme::BRAND_TEXT);
-                            } else if arsenal.attachments[i] != Attachment::None {
-                                kicker(item, arsenal.attachments[i].label(), theme::TEXT_MUTED);
+                            } else if arsenal.fitted(i) != Attachment::None {
+                                kicker(item, arsenal.fitted(i).label(), theme::TEXT_MUTED);
                             }
                         });
                     }
@@ -1280,7 +1281,10 @@ fn menu_screen(
                         ..default()
                     })
                     .with_children(|row| {
-                        for a in Attachment::ALL {
+                        for a in Attachment::ALL
+                            .into_iter()
+                            .filter(|a| a.fits(arsenal.selected))
+                        {
                             let kind = if a == arsenal.attachment() {
                                 Kind::Selected
                             } else {
@@ -3038,7 +3042,7 @@ fn hud(
                 .with_children(|s| {
                     s.spawn((
                         WeaponSlotKey(i),
-                        Text::new(format!("{}", i + 1)),
+                        Text::new(format!("{}", (i + 1) % 10)),
                         theme::mono(12., 700),
                         TextColor(theme::HUD_DIM),
                     ));
@@ -3077,6 +3081,15 @@ fn hud(
             plate(true),
         ))
         .with_children(|p| hud_label(p, 12., 700, HUD_LABEL, 30));
+        p.spawn((
+            Node {
+                padding: UiRect::axes(px(8), px(2)),
+                margin: UiRect::bottom(px(2)),
+                ..default()
+            },
+            plate(true),
+        ))
+        .with_children(|p| hud_label(p, 12., 700, HUD_LABEL, 33));
         p.spawn((
             Node {
                 padding: UiRect::axes(px(8), px(2)),
@@ -3135,6 +3148,8 @@ pub fn setup(mut commands: Commands, assets: Res<AssetServer>, mut images: ResMu
         explosion: assets.load("audio/explosion.wav"),
         flash: assets.load("audio/flash.wav"),
         silenced: assets.load("audio/silenced.wav"),
+        shield: assets.load("audio/shield.wav"),
+        hook: assets.load("audio/hook.wav"),
         knife: assets.load("audio/knife.wav"),
         streak: assets.load("audio/streak.wav"),
         jumps: [
@@ -3211,6 +3226,7 @@ pub fn refresh(
                         ""
                     }
                 ),
+                24 if arsenal.selected == crate::weapons::SHIELD => "--".into(),
                 24 => format!("{:02}", arsenal.ammo[arsenal.selected]),
                 30 => format!(
                     "{}  FRAG {}   {}  SMOKE {}   {}  FLASH {}",
@@ -3221,7 +3237,16 @@ pub fn refresh(
                     settings.bindings.name(Bind::Flash),
                     player.grenades[2]
                 ),
+                33 => {
+                    let key = settings.bindings.name(Bind::Hook);
+                    if player.hook_wait > 0. {
+                        format!("{key}  HOOK {:.0}", player.hook_wait.ceil())
+                    } else {
+                        format!("{key}  HOOK READY")
+                    }
+                }
                 31 => streaks.status(player.armour),
+                25 if arsenal.selected == crate::weapons::SHIELD => String::new(),
                 25 => format!("/ {:03}", arsenal.reserve[arsenal.selected]),
                 2 => format!(
                     "{}\n{:02} / {:03}{}",
@@ -4022,7 +4047,7 @@ pub fn capture_key(
         settings.bindings.set(bind, key);
         rebind.0 = None;
     } else {
-        // Reserved (weapon keys 1-7) or unsupported: keep waiting.
+        // Reserved (weapon keys 0-9) or unsupported: keep waiting.
         return;
     }
     state.0 = Screen::Loading;

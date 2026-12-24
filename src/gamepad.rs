@@ -126,6 +126,8 @@ pub struct Pad {
     pub flash: bool,
     /// Knife (right stick click).
     pub melee: bool,
+    /// Grappling hook (D-pad right).
+    pub hook: bool,
     pub next_weapon: bool,
     pub prev_weapon: bool,
     pub pause: bool,
@@ -234,9 +236,8 @@ pub fn read(
     pad.smoke = gp.just_pressed(B::DPadDown);
     pad.flash = gp.just_pressed(B::DPadLeft);
     pad.melee = gp.just_pressed(B::RightThumb);
-    pad.next_weapon = gp.just_pressed(B::RightTrigger)
-        || gp.just_pressed(B::North)
-        || gp.just_pressed(B::DPadRight);
+    pad.next_weapon = gp.just_pressed(B::RightTrigger) || gp.just_pressed(B::North);
+    pad.hook = gp.just_pressed(B::DPadRight);
     pad.prev_weapon = gp.just_pressed(B::LeftTrigger);
     pad.pause = gp.just_pressed(B::Start);
     pad.scoreboard = gp.pressed(B::Select);

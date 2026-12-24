@@ -33,6 +33,10 @@ pub struct Weapon {
     /// Movement speed while holding it.
     pub speed: f32,
 }
+/// Weapons that work in their own way (indices into `WEAPONS`).
+pub const CROSSBOW: usize = fiveplay_net::WEAPON_CROSSBOW as usize;
+pub const LAUNCHER: usize = fiveplay_net::WEAPON_LAUNCHER as usize;
+pub const SHIELD: usize = fiveplay_net::WEAPON_SHIELD as usize;
 const RIFLE: Weapon = Weapon {
     name: "AR-05 / ASSAULT",
     damage: 28.,
@@ -129,6 +133,48 @@ pub const WEAPONS: [Weapon; fiveplay_net::GUNS] = [
         burst: 3,
         ..RIFLE
     },
+    // Silent, and its bolt has to get there first (see `bolts`).
+    Weapon {
+        name: "VIPER / CROSSBOW",
+        damage: 100.,
+        interval: 1.5,
+        range: 90.,
+        reload: 1.6,
+        recoil: 0.02,
+        spread: 0.006,
+        magazine: 1,
+        aim_spread: 0.1,
+        automatic: false,
+        ..RIFLE
+    },
+    // Lobs shells that go off where they land (see `grenades`).
+    Weapon {
+        name: "HAVOC / LAUNCHER",
+        damage: fiveplay_net::grenade::SHELL_DAMAGE,
+        interval: 0.9,
+        range: 80.,
+        reload: 3.2,
+        recoil: 0.045,
+        spread: 0.012,
+        magazine: 4,
+        automatic: false,
+        speed: 0.9,
+        ..RIFLE
+    },
+    // Stops everything from the front; firing shoves.
+    Weapon {
+        name: "BULWARK / RIOT SHIELD",
+        damage: 50.,
+        interval: 0.8,
+        range: 2.6,
+        reload: 1.,
+        recoil: 0.01,
+        spread: 0.,
+        magazine: 1,
+        automatic: false,
+        speed: 0.8,
+        ..RIFLE
+    },
 ];
 /// Each gun's recoil pattern: how far every shot of a spray kicks the view
 /// up and to the right, in multiples of the gun's `recoil`. It is the same
@@ -192,6 +238,9 @@ const RECOIL: [&[(f32, f32)]; fiveplay_net::GUNS] = [
     ],
     // Burst rifle: every burst climbs and leans right.
     &[(0.6, 0.1), (1., 0.3), (1.2, 0.5)],
+    &[(1., 0.)],
+    &[(1., 0.)],
+    &[(1., 0.)],
 ];
 /// Steps at the end of a pattern that repeat in a longer spray.
 const RECOIL_TAIL: usize = 6;
@@ -230,9 +279,16 @@ pub struct Arsenal {
     /// Seconds until the knife can swing again.
     pub melee: f32,
     pub seed: u64,
+    /// Animation (see `hold`): the kick of the last shot, taking the weapon
+    /// in hand and a shove with the shield, each 1 to 0.
+    pub kick: f32,
+    pub draw: f32,
+    pub shove: f32,
+    /// A shell leaving the launcher, for `grenades` to fly: (yaw, pitch).
+    pub shell: Option<(f32, f32)>,
 }
 /// Reserve rounds of a fresh deploy.
-const RESERVE: [u32; WEAPONS.len()] = [180, 210, 30, 48, 72, 160, 135];
+const RESERVE: [u32; WEAPONS.len()] = [180, 210, 30, 48, 72, 160, 135, 16, 8, 0];
 impl Default for Arsenal {
     fn default() -> Self {
         Self {
@@ -249,16 +305,26 @@ impl Default for Arsenal {
             since_shot: 9.,
             melee: 0.,
             seed: 42,
+            kick: 0.,
+            draw: 1.,
+            shove: 0.,
+            shell: None,
         }
     }
 }
 impl Arsenal {
     /// Gun `i` with its attachment.
     pub fn gun(&self, i: usize) -> Weapon {
-        self.attachments[i].fit(WEAPONS[i])
+        self.fitted(i).fit(WEAPONS[i])
+    }
+    /// What is on gun `i`: nothing, if what was picked does not fit it.
+    pub fn fitted(&self, i: usize) -> Attachment {
+        Some(self.attachments[i])
+            .filter(|a| a.fits(i))
+            .unwrap_or_default()
     }
     pub fn attachment(&self) -> Attachment {
-        self.attachments[self.selected]
+        self.fitted(self.selected)
     }
     /// Full ammunition for a new life, keeping the weapon in hand and the
     /// attachments and skins.
@@ -278,6 +344,7 @@ impl Arsenal {
         self.reload = 0.;
         self.burst = 0;
         self.spray = 0;
+        self.draw = 1.;
     }
     fn complete_reload(&mut self) {
         let i = self.selected;
@@ -422,21 +489,57 @@ const VIEW_MODELS: [ViewModel; WEAPONS.len()] = [
         (0.138, 0.01),
         (-0.04, -0.125),
     ),
+    view(
+        Model::GunCrossbow,
+        Vec3::new(0., -0.01, 0.),
+        (0.034, 0.2),
+        (0.09, 0.44),
+        (0.139, -0.01),
+        (0., 0.1),
+    ),
+    view(
+        Model::GunLauncher,
+        Vec3::new(0., -0.01, 0.),
+        (-0.056, 0.298),
+        (0.088, 0.45),
+        (0.143, 0.04),
+        (0., 0.14),
+    ),
+    // Held low and to the middle, so there is something to see over it.
+    view(
+        Model::GunShield,
+        Vec3::new(-0.05, -0.26, -0.06),
+        (-0.1, 0.09),
+        (0., 0.2),
+        (0.4, 0.17),
+        (0., 0.1),
+    ),
 ];
+/// The model of weapon `i`, for the soldiers holding it.
+pub fn model(i: usize) -> Model {
+    VIEW_MODELS[i.min(WEAPONS.len() - 1)].model
+}
 /// A scope, silencer or magazine on a first-person gun: (gun, attachment).
 #[derive(Component)]
 pub struct AttachmentPart(usize, Attachment);
 /// The knife hand, shown while it swings.
 #[derive(Component)]
 pub struct Knife;
+/// The left hand on a gun, and where it belongs.
+#[derive(Component)]
+pub struct LeftHand(Transform);
 /// Adds the hands holding gun `i`, and the attachments it can have.
 fn gun_parts(gun: &mut ChildSpawnerCommands, models: &Models, i: usize) {
     let view = &VIEW_MODELS[i];
     models.add(gun, view.model);
     models.add(gun, Model::RightArm);
     let on = |(y, z): (f32, f32)| Transform::from_xyz(0., y, z);
-    gun.spawn((on(view.guard), Visibility::Inherited))
-        .with_children(|p| models.add(p, Model::LeftArm));
+    gun.spawn((
+        LeftHand(on(view.guard)),
+        on(view.guard),
+        Visibility::Inherited,
+    ))
+    .with_children(|p| models.add(p, Model::LeftArm));
     for (kind, model, at) in [
         (Attachment::Scope, Model::Scope, view.rail),
         (Attachment::Silencer, Model::Silencer, view.muzzle),
@@ -453,7 +556,7 @@ pub fn skins(
     mut parts: Query<(&AttachmentPart, &mut Visibility)>,
 ) {
     for (part, mut visibility) in &mut parts {
-        let target = if arsenal.attachments[part.0] == part.1 {
+        let target = if arsenal.fitted(part.0) == part.1 {
             Visibility::Inherited
         } else {
             Visibility::Hidden
@@ -473,10 +576,26 @@ pub fn skins(
         }
     }
 }
+/// Does bot `id` stop what comes from `from` with a riot shield?
+pub fn blocked<F: bevy::ecs::query::QueryFilter>(
+    bots: &Query<(&mut Bot, &Transform), F>,
+    id: usize,
+    from: Vec3,
+) -> bool {
+    bots.iter().any(|(b, tr)| {
+        b.index == id
+            && b.weapon == SHIELD
+            && fiveplay_net::combat::shield_blocks(
+                b.yaw,
+                [tr.translation.x, tr.translation.z],
+                [from.x, from.z],
+            )
+    })
+}
 /// Offline damage by the player to bot `id`. Returns true for a kill, which
 /// it records with `weapon` (a kill-feed index).
-fn strike(
-    bots: &mut Query<(&mut Bot, &Transform), Without<ArenaCamera>>,
+pub fn strike<F: bevy::ecs::query::QueryFilter>(
+    bots: &mut Query<(&mut Bot, &Transform), F>,
     (session, career, board): (&mut Session, &mut crate::save::Career, &mut Scoreboard),
     id: usize,
     damage: f32,
@@ -531,16 +650,8 @@ pub fn update(
         ResMut<crate::practice::Range>,
     ),
     mut meshes: ResMut<Assets<Mesh>>,
-    (mut guns, mut knife): (
-        Query<
-            &mut Transform,
-            (
-                With<ViewGun>,
-                Without<ArenaCamera>,
-                Without<Bot>,
-                Without<Knife>,
-            ),
-        >,
+    (guns, mut knife): (
+        Query<(), With<ViewGun>>,
         Query<(&mut Transform, &mut Visibility), (With<Knife>, Without<ArenaCamera>, Without<Bot>)>,
     ),
 ) {
@@ -612,6 +723,9 @@ pub fn update(
         KeyCode::Digit5,
         KeyCode::Digit6,
         KeyCode::Digit7,
+        KeyCode::Digit8,
+        KeyCode::Digit9,
+        KeyCode::Digit0,
     ]
     .iter()
     .enumerate()
@@ -635,18 +749,32 @@ pub fn update(
     }
     let index = arsenal.selected;
     let weapon = arsenal.gun(index);
-    let attachment = arsenal.attachments[index];
+    let attachment = arsenal.attachment();
+    player.shield = index == SHIELD;
 
     // The knife: a quick swing that interrupts a reload.
     let swing = settings
         .bindings
         .just_pressed(&keys, crate::controls::Bind::Melee)
         || pad.melee;
-    if swing && arsenal.melee == 0. && !net.chat_open {
-        arsenal.melee = MELEE_COOLDOWN;
+    // The riot shield's shove is the same, with the shield.
+    let shove = index == SHIELD
+        && arsenal.cooldown == 0.
+        && arsenal.melee == 0.
+        && (mouse.just_pressed(MouseButton::Left) || pad.fire_just);
+    if (swing && arsenal.melee == 0. || shove) && !net.chat_open {
+        let (reach, with) = if shove {
+            arsenal.shove = 1.;
+            (weapon.range, SHIELD)
+        } else {
+            arsenal.melee = MELEE_COOLDOWN;
+            (MELEE_RANGE, WEAPON_MELEE as usize)
+        };
         arsenal.reload = 0.;
         arsenal.burst = 0;
-        arsenal.cooldown = arsenal.cooldown.max(0.35);
+        arsenal.cooldown = arsenal
+            .cooldown
+            .max(if shove { weapon.interval } else { 0.35 });
         crate::audio::play(&mut commands, &settings, 0.6, |b| b.knife.clone());
         let (eye, forward) = (camera.1.translation, *camera.1.forward());
         let reached = bots
@@ -658,12 +786,26 @@ pub fn update(
                 let to = chest - eye;
                 let d = to.length();
                 let ahead = forward.dot(to / d.max(0.01)) > 0.65;
-                (d < MELEE_RANGE && ahead && crate::ai::visible(&spatial, eye, eye + to))
+                (d < reach && ahead && crate::ai::visible(&spatial, eye, eye + to))
                     .then_some((d, id, chest, yaw))
             })
             .min_by(|a, b| a.0.total_cmp(&b.0));
-        if let Some((_, id, at, facing)) = reached {
-            let damage = melee_damage(player.yaw, facing);
+        let stopped = reached.is_some_and(|r| blocked(&bots, r.1, eye));
+        if stopped || (shove && reached.is_some()) {
+            crate::audio::play(&mut commands, &settings, 0.8, move |b| {
+                if stopped {
+                    b.shield.clone()
+                } else {
+                    b.shots[SHIELD].clone()
+                }
+            });
+        }
+        if let Some((_, id, at, facing)) = reached.filter(|_| !stopped) {
+            let damage = if shove {
+                weapon.damage
+            } else {
+                melee_damage(player.yaw, facing)
+            };
             let mut dealt = crate::feedback::Dealt::default();
             dealt.add(id, damage, false, at);
             dealt.show(&mut commands);
@@ -674,7 +816,7 @@ pub fn update(
                     let tick = net.view_tick();
                     net.queue(ClientMsg::Hit {
                         victim,
-                        weapon: WEAPON_MELEE,
+                        weapon: with as u8,
                         zone: 1,
                         tick,
                     });
@@ -688,7 +830,7 @@ pub fn update(
                     id,
                     damage,
                     false,
-                    WEAPON_MELEE as usize,
+                    with,
                 );
             }
             crate::feedback::hit_sound(&mut commands, &settings, killed, false);
@@ -708,34 +850,16 @@ pub fn update(
         tr.translation = Vec3::new(0.34 - 0.5 * k, -0.2, -0.38 - 0.22 * reach);
         tr.rotation = Quat::from_rotation_y(-0.7 + 1.7 * k) * Quat::from_rotation_z(-0.5);
     }
-    if swinging {
-        for mut gun in &mut guns {
-            gun.translation.y = gun.translation.y.lerp(-0.6, 0.3);
-        }
+    if swinging || index == SHIELD {
         return;
     }
     if arsenal.reload > 0. {
         arsenal.reload = (arsenal.reload - dt).max(0.);
-        for mut gun in &mut guns {
-            gun.rotation = Quat::from_rotation_z(-0.6);
-            gun.translation.y = -0.4;
-        }
         if arsenal.reload == 0. {
             arsenal.complete_reload();
             crate::audio::reload_ready(&mut commands, &settings);
         }
         return;
-    }
-    let aiming = mouse.pressed(MouseButton::Right) || pad.aim;
-    let (x, y) = match (aiming, attachment) {
-        // Through the scope: the gun is out of the way.
-        (true, Attachment::Scope) => (0., -0.75),
-        (true, _) => (0., -0.18),
-        _ => (0.28, -0.25),
-    };
-    for mut gun in &mut guns {
-        gun.translation.y = gun.translation.y.lerp(y, 0.2);
-        gun.translation.x = gun.translation.x.lerp(x, 0.2);
     }
     if (settings
         .bindings
@@ -746,6 +870,16 @@ pub fn update(
     {
         arsenal.reload = weapon.reload;
         arsenal.burst = 0;
+        crate::audio::reload_start(&mut commands, &settings);
+        return;
+    }
+    // The crossbow is always drawn again after a shot.
+    if weapon.magazine == 1
+        && arsenal.ammo[index] == 0
+        && arsenal.reserve[index] > 0
+        && arsenal.since_shot > 0.3
+    {
+        arsenal.reload = weapon.reload;
         crate::audio::reload_start(&mut commands, &settings);
         return;
     }
@@ -793,6 +927,33 @@ pub fn update(
     } else {
         1.
     };
+    if index == CROSSBOW || index == LAUNCHER {
+        let sway = Quat::from_euler(
+            EulerRot::XYZ,
+            arsenal.random() * weapon.spread * ads,
+            arsenal.random() * weapon.spread * ads,
+            0.,
+        );
+        let dir = base * sway * Vec3::NEG_Z;
+        if index == LAUNCHER {
+            arsenal.shell = Some(((-dir.x).atan2(-dir.z), dir.y.clamp(-1., 1.).asin()));
+        } else {
+            crate::bolts::spawn(&mut commands, &models, origin + dir * 0.4, dir, true);
+            net.queue(ClientMsg::Shot {
+                from: (origin + dir * 0.6).to_array(),
+                to: (origin + dir * weapon.range).to_array(),
+                silent: true,
+            });
+        }
+        if session.mode == Mode::Range {
+            range.shot(arsenal.spray, player.yaw, player.pitch, false, false);
+        }
+        arsenal.kick = 1.;
+        arsenal.since_shot = 0.;
+        player.pitch = (player.pitch + weapon.recoil).min(1.5);
+        crate::gamepad::rumble(&pad, &mut rumble, weapon.recoil * 6., 0.25, 0.07);
+        return;
+    }
     let mut hurt = false;
     let mut killed = false;
     let mut headshot = false;
@@ -834,6 +995,15 @@ pub fn update(
         {
             nearest = distance;
             victim = Some((id, mult, head));
+        }
+        if let Some((id, _, _)) = victim
+            && blocked(&bots, id, origin)
+        {
+            victim = None;
+            let at = origin + direction * nearest;
+            crate::audio::play_at(&mut commands, &settings, at, (0.8, 30., 0.), |b| {
+                b.shield.clone()
+            });
         }
         if let Some((id, mult, head)) = victim {
             dealt.add(id, weapon.damage * mult, head, origin + direction * nearest);
@@ -908,10 +1078,7 @@ pub fn update(
         crate::feedback::hit_sound(&mut commands, &settings, killed, headshot);
     }
     dealt.show(&mut commands);
-    for mut gun in &mut guns {
-        gun.translation.z = -0.5;
-        gun.rotation = Quat::from_rotation_x(0.15);
-    }
+    arsenal.kick = 1.;
     commands.spawn((
         PointLight {
             color: Color::srgb(1., 0.65, 0.2),
@@ -935,6 +1102,140 @@ pub fn update(
     // A short kick on the controller, stronger for heavy weapons.
     crate::gamepad::rumble(&pad, &mut rumble, weapon.recoil * 6., 0.25, 0.07);
 }
+/// How the first-person weapon was held a moment ago.
+#[derive(Default)]
+pub struct Hold {
+    aim: f32,
+    run: f32,
+    climb: f32,
+    knife: f32,
+    drop: f32,
+    lean: f32,
+    stride: f32,
+    sway: Vec2,
+    view: Vec2,
+}
+/// 0 to 1 with a soft start and end.
+fn smooth(k: f32) -> f32 {
+    let k = k.clamp(0., 1.);
+    k * k * (3. - 2. * k)
+}
+/// How far into a reload the weapon is lowered and the left hand is away,
+/// for a reload that is `t` (0 to 1) done.
+fn reload_pose(t: f32) -> (f32, f32) {
+    let lowered = smooth(t / 0.16) * smooth((1. - t) / 0.14);
+    let away = smooth((t - 0.14) / 0.18) * smooth((0.74 - t) / 0.2);
+    (lowered, away)
+}
+/// Moves the first-person weapon: drawing it, aiming, recoil, reloading,
+/// walking, running, turning, sliding, climbing and shoving.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+pub fn hold(
+    time: Res<Time>,
+    session: Res<Session>,
+    mut arsenal: ResMut<Arsenal>,
+    player: Single<&Player>,
+    mouse: Res<ButtonInput<MouseButton>>,
+    pad: Res<crate::gamepad::Pad>,
+    mut guns: Query<&mut Transform, With<ViewGun>>,
+    mut hands: Query<(&LeftHand, &mut Transform), Without<ViewGun>>,
+    mut was: Local<Hold>,
+) {
+    if session.screen != Screen::Playing {
+        for mut tr in &mut guns {
+            tr.scale = Vec3::ZERO;
+        }
+        return;
+    }
+    let dt = time.delta_secs().min(0.05);
+    let ease = |rate: f32| 1. - (-rate * dt).exp();
+    arsenal.kick *= (-13. * dt).exp();
+    arsenal.draw = (arsenal.draw - dt / 0.32).max(0.);
+    arsenal.shove = (arsenal.shove - dt / 0.42).max(0.);
+    let index = arsenal.selected;
+    let reload = arsenal.reload / arsenal.gun(index).reload.max(0.1);
+    let speed = Vec2::new(player.velocity.x, player.velocity.z).length();
+    let aiming = (mouse.pressed(MouseButton::Right) || pad.aim) && index != SHIELD;
+    let on_foot = player.grounded || player.wall.is_some();
+    let running =
+        on_foot && speed > 6.6 && !aiming && player.slide <= 0. && arsenal.since_shot > 0.4;
+    let h = &mut *was;
+    let toward = |now: &mut f32, want: f32, rate: f32| *now = now.lerp(want, ease(rate));
+    toward(&mut h.aim, aiming as u8 as f32, 13.);
+    toward(&mut h.run, running as u8 as f32, 9.);
+    toward(&mut h.climb, player.climb.is_some() as u8 as f32, 16.);
+    toward(
+        &mut h.knife,
+        (arsenal.melee > MELEE_COOLDOWN * 0.6) as u8 as f32,
+        18.,
+    );
+    toward(&mut h.drop, player.velocity.y.clamp(-9., 7.), 9.);
+    let lean = if player.slide > 0. { 0.28 } else { 0. } - player.tilt * 1.2;
+    toward(&mut h.lean, lean, 10.);
+    // Turning leaves the weapon a little behind.
+    let view = Vec2::new(player.yaw, player.pitch);
+    let turned = (view - h.view).clamp(Vec2::splat(-0.12), Vec2::splat(0.12));
+    h.view = view;
+    h.sway = (h.sway + turned * 0.5).clamp(Vec2::splat(-0.09), Vec2::splat(0.09));
+    h.sway *= (-10. * dt).exp();
+    if on_foot {
+        h.stride += speed * dt * 1.45;
+    }
+    let pace = if on_foot { (speed / 9.).min(1.) } else { 0. };
+    let steady = 1. - 0.88 * h.aim;
+    let still = (time.elapsed_secs() * 1.6).sin() * 0.0025;
+    let bob = Vec2::new(
+        h.stride.sin() * 0.014 * (1. + h.run),
+        -(h.stride * 2.).cos().abs() * 0.011 * (1. + h.run),
+    ) * pace;
+
+    let scoped = arsenal.attachment() == Attachment::Scope;
+    let sight = Vec3::new(0., if scoped { -0.75 } else { -0.18 }, -0.65);
+    let mut at = Vec3::new(0.28, -0.25, -0.65).lerp(sight, h.aim);
+    let mut turn = Vec3::ZERO;
+    at += Vec3::new(bob.x + h.sway.x * 0.5, bob.y + still - h.sway.y * 0.4, 0.) * steady;
+    turn += Vec3::new(-h.sway.y, h.sway.x, h.sway.x * 1.5) * steady;
+    at.y -= h.drop * 0.005 * steady;
+    // Running: the barrel swings down and across.
+    let run = smooth(h.run) * if index == SHIELD { 0.25 } else { 1. };
+    at += Vec3::new(-0.05, -0.02, 0.03) * run;
+    turn += Vec3::new(-0.22, 0.55, 0.12) * run;
+    turn.z += h.lean;
+    at.z += 0.13 * arsenal.kick;
+    turn.x += 0.13 * arsenal.kick * steady.max(0.35);
+    let (lowered, away) = if reload > 0. {
+        reload_pose(1. - reload)
+    } else {
+        (0., 0.)
+    };
+    // A dip as the old magazine leaves and a knock as the new one goes in.
+    let t = 1. - reload;
+    let knock = if reload > 0. {
+        (-((t - 0.3) / 0.05).powi(2)).exp() - 1.4 * (-((t - 0.72) / 0.045).powi(2)).exp()
+    } else {
+        0.
+    };
+    at += Vec3::new(-0.05, -0.05 - 0.02 * knock, 0.05) * lowered;
+    turn += Vec3::new(0.3 - 0.05 * knock, 0.1, -0.5) * lowered;
+    let away_now = away.max(h.climb);
+    let draw = smooth(arsenal.draw);
+    at.y -= 0.42 * draw + 0.45 * h.climb + 0.4 * h.knife;
+    turn.x -= 0.8 * draw + 0.5 * h.climb;
+    let push = (arsenal.shove * std::f32::consts::PI).sin();
+    at += Vec3::new(-0.12, 0.07, -0.3) * push;
+    turn.x += 0.15 * push;
+    for mut tr in &mut guns {
+        tr.scale = Vec3::ONE;
+        tr.translation = at;
+        tr.rotation = Quat::from_euler(EulerRot::YXZ, turn.y, turn.x, turn.z);
+    }
+    for (hand, mut tr) in &mut hands {
+        *tr = hand.0;
+        // Down to the belt for a fresh magazine, and back.
+        tr.translation += Vec3::new(0.06, -0.26, -0.12) * away_now;
+        tr.rotate_local_x(0.5 * away_now);
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -953,6 +1254,24 @@ mod tests {
                 assert!(x.abs() < 25., "gun {w} drifts {x}");
             }
         }
+    }
+    #[test]
+    fn a_reload_starts_and_ends_with_both_hands_on_the_gun() {
+        for t in [0., 1.] {
+            let (lowered, away) = reload_pose(t);
+            assert!(lowered < 1e-4 && away < 1e-4);
+        }
+        assert!(reload_pose(0.45).0 > 0.95 && reload_pose(0.45).1 > 0.9);
+    }
+    #[test]
+    fn attachments_that_do_not_fit_are_left_off() {
+        let mut a = Arsenal::default();
+        a.attachments = [Attachment::Magazine; WEAPONS.len()];
+        assert_eq!(a.gun(SHIELD).magazine, WEAPONS[SHIELD].magazine);
+        assert_eq!(a.fitted(CROSSBOW), Attachment::None);
+        assert_eq!(a.fitted(0), Attachment::Magazine);
+        a.attachments[CROSSBOW] = Attachment::Scope;
+        assert_eq!(a.fitted(CROSSBOW), Attachment::Scope);
     }
     #[test]
     fn deploying_keeps_the_loadout_and_fills_the_magazines() {

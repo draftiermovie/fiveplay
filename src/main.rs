@@ -4,6 +4,7 @@ mod ai;
 mod attachments;
 mod audio;
 mod background;
+mod bolts;
 mod browser;
 mod colours;
 mod combat;
@@ -15,6 +16,7 @@ mod game;
 mod gamepad;
 mod graphics;
 mod grenades;
+mod hook;
 mod horde;
 mod lang;
 mod minimap;
@@ -27,6 +29,7 @@ mod player;
 mod practice;
 mod save;
 mod score;
+mod script;
 mod skins;
 mod soldier;
 mod spectate;
@@ -210,7 +213,7 @@ fn main() {
                 (ui::hover, theme::hover),
                 player::look,
                 player::movement,
-                (weapons::update, grenades::update),
+                (weapons::update, bolts::fly, grenades::update),
                 ai::bots,
                 (
                     net::update,
@@ -226,8 +229,9 @@ fn main() {
             (
                 combat::effects,
                 (soldier::animate, horde::animate),
-                soldier::paint,
+                (soldier::paint, soldier::hold, hook::ropes),
                 (
+                    weapons::hold,
                     weapons::skins,
                     skins::paint,
                     skins::announce,
@@ -281,6 +285,12 @@ fn main() {
     .add_systems(Last, (save::autosave, graphics::frame_cap).chain());
     if std::env::var("FIVEPLAY_THUMBNAIL").is_ok() {
         app.add_systems(Update, thumbnail.after(ui::fps));
+    } else if smoke && script::active() {
+        app.add_systems(Update, script::play.before(models::resolve))
+            .add_systems(
+                Update,
+                script::pose.after(supply::update).before(combat::effects),
+            );
     } else if smoke && connect.is_some() {
         app.add_systems(Update, online_smoke_test);
     } else if smoke {

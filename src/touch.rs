@@ -22,10 +22,11 @@ pub enum TouchButton {
     Smoke,
     Flash,
     Melee,
+    Hook,
     Pause,
 }
 impl TouchButton {
-    const ALL: [TouchButton; 11] = [
+    const ALL: [TouchButton; 12] = [
         TouchButton::Fire,
         TouchButton::Aim,
         TouchButton::Jump,
@@ -36,6 +37,7 @@ impl TouchButton {
         TouchButton::Smoke,
         TouchButton::Flash,
         TouchButton::Melee,
+        TouchButton::Hook,
         TouchButton::Pause,
     ];
     fn label(self) -> &'static str {
@@ -50,6 +52,7 @@ impl TouchButton {
             TouchButton::Smoke => "SMOKE",
             TouchButton::Flash => "FLASH",
             TouchButton::Melee => "KNIFE",
+            TouchButton::Hook => "HOOK",
             TouchButton::Pause => "II",
         }
     }
@@ -67,6 +70,7 @@ impl TouchButton {
             TouchButton::Smoke => (Vec2::new(360., 440.), 30.),
             TouchButton::Flash => (Vec2::new(360., 515.), 30.),
             TouchButton::Melee => (Vec2::new(290., 440.), 32.),
+            TouchButton::Hook => (Vec2::new(290., 515.), 32.),
             TouchButton::Pause => (Vec2::new(60., 240.), 28.),
         }
     }
@@ -278,6 +282,7 @@ pub fn read(
                 TouchButton::Smoke => pad.smoke = true,
                 TouchButton::Flash => pad.flash = true,
                 TouchButton::Melee => pad.melee = true,
+                TouchButton::Hook => pad.hook = true,
                 TouchButton::Pause => pad.pause = true,
                 TouchButton::Aim => {}
             }

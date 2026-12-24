@@ -377,7 +377,13 @@ pub fn update(
                     && !options.smoke_test
                     && p.health > 0.
                 {
-                    p.health -= damage * p.hit_factor();
+                    let from = horde.get(zombie).map(|z| Vec3::from(z.feet));
+                    let through = if from.is_some_and(|f| p.shielded(tr.translation, f)) {
+                        fiveplay_net::combat::SHIELD_FACTOR
+                    } else {
+                        1.
+                    };
+                    p.health -= damage * p.hit_factor() * through;
                     p.hurt_time = 0.;
                     session.damage = 0.45;
                     if let Some(z) = horde.get(zombie) {

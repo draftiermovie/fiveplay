@@ -461,7 +461,11 @@ pub fn bots(
         let me = bot.id();
         if bot.health <= 0. {
             bot.respawn -= dt;
-            *visibility = Visibility::Hidden;
+            // The body stays where it fell for a moment.
+            bot.fallen -= dt;
+            if bot.fallen <= 0. {
+                *visibility = Visibility::Hidden;
+            }
             if bot.respawn <= 0. {
                 bot.revive();
                 let threats = bodies.iter().filter_map(|o| {
@@ -903,6 +907,10 @@ pub fn bots(
     for shot in shots {
         if shot.victim == PLAYER {
             if player.0.health <= 0. || session.screen != Screen::Playing {
+                continue;
+            }
+            if player.0.shielded(center, shot.from) {
+                crate::audio::play(&mut commands, &settings, 0.8, |b| b.shield.clone());
                 continue;
             }
             let factor = player.0.hit_factor();

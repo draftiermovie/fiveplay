@@ -312,7 +312,9 @@ impl Game {
             } = attack;
             if let Some(damage) = knife {
                 self.kill_weapon = WEAPON_MELEE;
-                self.damage(victim, shooter, damage, false);
+                if !self.shielded(victim, from) {
+                    self.damage(victim, shooter, damage, false);
+                }
                 self.kill_weapon = NONE;
                 continue;
             }
@@ -325,7 +327,7 @@ impl Game {
                 },
                 None,
             );
-            if hit {
+            if hit && !self.shielded(victim, from) {
                 self.damage(victim, shooter, DAMAGE, false);
             }
         }

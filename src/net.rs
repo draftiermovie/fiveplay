@@ -982,6 +982,7 @@ type Extras<'w> = (
     ResMut<'w, crate::vote::Vote>,
     ResMut<'w, UiState>,
     Res<'w, crate::colours::TeamMaterials>,
+    Res<'w, crate::models::Models>,
 );
 
 /// Receives server traffic, applies it, and sends this frame's state.
@@ -994,7 +995,7 @@ pub fn update(
     loaded: Res<LoadedMap>,
     (mut bots, mut player, spatial): World3d,
     (mut board, mut career, mut spectate, mut arsenal, mut actions, mut streaks): Match,
-    (mut objective, mut meshes, mut supplies, mut vote, mut state, teams): Extras,
+    (mut objective, mut meshes, mut supplies, mut vote, mut state, teams, models): Extras,
 ) {
     let dt = time.delta_secs();
     net.clock += dt;
@@ -1059,11 +1060,25 @@ pub fn update(
                     continue;
                 };
                 let (from, to) = (Vec3::from(from), Vec3::from(to));
+                let mut weapon = 0;
                 for (mut bot, _, _) in &mut bots {
                     if bot.id() == id {
                         bot.kick = 0.15;
                         bot.silent = silent;
+                        weapon = bot.weapon;
                     }
+                }
+                if weapon == crate::weapons::CROSSBOW {
+                    let dir = (to - from).normalize_or(Vec3::NEG_Z);
+                    crate::bolts::spawn(&mut commands, &models, from, dir, false);
+                    crate::audio::play_at(&mut commands, &settings, from, (0.6, 20., 0.), |b| {
+                        b.shots[crate::weapons::CROSSBOW].clone()
+                    });
+                    continue;
+                }
+                let me = player.1.translation;
+                if to.distance(me) < 1.2 && player.0.shielded(me, from) {
+                    crate::audio::play(&mut commands, &settings, 0.8, |b| b.shield.clone());
                 }
                 let length = from.distance(to);
                 if length > 0.1 {
@@ -1329,6 +1344,11 @@ pub fn update(
         let Some(target) = net.targets.get(bot.index).copied().flatten() else {
             continue;
         };
+        if bot.health <= 0. {
+            // It lies where it fell.
+            bot.fallen -= dt;
+            continue;
+        }
         let pose = view
             .zip(net.server_id(bot.index))
             .and_then(|(time, id)| net.timeline.sample(id, time));
@@ -1365,6 +1385,8 @@ pub fn update(
             pitch: p.pitch,
             weapon: arsenal.selected as u8,
             suit: arsenal.suit.to_byte(),
+            hook: p.hook.map(|h| h.at.to_array()),
+            pose: p.pose(arsenal.reload > 0.),
         };
         net.send_now(&state);
     }
@@ -1440,11 +1462,17 @@ fn apply(
         };
         bot.team = score::team(bot.id());
         bot.suit = p.suit;
+        bot.weapon = (p.weapon as usize).min(crate::weapons::WEAPONS.len() - 1);
+        bot.hook = p.hook.map(Vec3::from);
+        bot.pose = p.pose;
         bot.health = if p.alive { p.health.max(1) as f32 } else { 0. };
         let feet = Vec3::from(p.pos) - Vec3::Y * CENTRE_TO_FEET;
         if p.alive && !net.was_alive[k] {
             // Fresh spawn: appear there instead of sliding across the map.
             tr.translation = feet;
+        }
+        if net.was_alive[k] && !p.alive {
+            bot.fallen = crate::combat::FALLEN_TIME;
         }
         net.was_alive[k] = p.alive;
         net.targets[k] = Some(Target {
@@ -1453,7 +1481,7 @@ fn apply(
             yaw: p.yaw,
             pitch: p.pitch,
         });
-        let want = if p.alive {
+        let want = if p.alive || bot.fallen > 0. {
             Visibility::Inherited
         } else {
             Visibility::Hidden

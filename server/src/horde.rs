@@ -41,7 +41,12 @@ impl Game {
                     zombie,
                     player,
                     damage,
-                } => self.clawed(player as usize, zombie, damage),
+                } => {
+                    let from = horde.get(zombie).map_or([0.; 3], |z| z.feet);
+                    let shield = self.shielded(player as usize, from);
+                    let through = if shield { SHIELD_FACTOR } else { 1. };
+                    self.clawed(player as usize, zombie, damage * through);
+                }
                 Event::Won => self.log.push("the zombies are beaten".into()),
                 Event::Lost => self
                     .log
@@ -102,7 +107,10 @@ impl Game {
     /// was a moment ago) and within the weapon's fire rate.
     pub(crate) fn hit_zombie(&mut self, attacker: usize, id: u8, weapon: u8, zone: u8) {
         let melee = weapon == WEAPON_MELEE;
-        if self.phase != PHASE_PLAYING || (weapon as usize >= GUNS && !melee) {
+        if self.phase != PHASE_PLAYING
+            || (weapon as usize >= GUNS && !melee)
+            || weapon == WEAPON_LAUNCHER
+        {
             return;
         }
         let Some(z) = self.horde.as_ref().and_then(|h| h.get(id)).cloned() else {
@@ -168,8 +176,8 @@ impl Game {
             None,
         );
     }
-    /// A frag grenade among the zombies.
-    pub(crate) fn blast_zombies(&mut self, owner: usize, centre: V3) {
+    /// A frag grenade or a shell among the zombies.
+    pub(crate) fn blast_zombies(&mut self, owner: usize, centre: V3, kind: u8) {
         let Some(horde) = &self.horde else {
             return;
         };
@@ -178,13 +186,13 @@ impl Game {
             .iter()
             .filter_map(|z| {
                 let chest = [z.feet[0], z.feet[1] + 1.1 * rule(z.kind).scale, z.feet[2]];
-                let damage = grenade::frag_damage(distance(centre, chest));
+                let damage = grenade::blast_damage(kind, distance(centre, chest));
                 (damage > 0.).then_some((z.id, chest, damage))
             })
             .collect();
         for (id, chest, damage) in hit {
             if self.clear_sight(centre, chest) {
-                self.hurt_zombie(owner, id, damage, grenade::WEAPON_FRAG, false);
+                self.hurt_zombie(owner, id, damage, grenade::blast_weapon(kind), false);
             }
         }
     }

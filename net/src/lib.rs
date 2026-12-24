@@ -65,6 +65,24 @@ pub const MAPS: [u8; 6] = [
     MAP_DOWNTOWN,
 ];
 
+/// What a soldier is doing, for everyone else's animations.
+pub mod pose {
+    pub const STAND: u8 = 0;
+    pub const CROUCH: u8 = 1;
+    pub const SLIDE: u8 = 2;
+    pub const AIR: u8 = 3;
+    pub const CLIMB: u8 = 4;
+    pub const WALL_LEFT: u8 = 5;
+    pub const WALL_RIGHT: u8 = 6;
+    /// Added while reloading.
+    pub const RELOADING: u8 = 0x80;
+}
+
+/// How far the playable ground of `map` reaches from the middle (m).
+pub fn arena_half(_map: u8) -> f32 {
+    30.
+}
+
 /// What a player's soldier wears, in one byte: the armour's paint in the low
 /// half, the helmet in the high half. The server only passes it on.
 pub mod suit {
@@ -107,8 +125,14 @@ pub struct WeaponRule {
     pub range: f32,
     pub pellets: u32,
 }
-/// How many guns there are (weapon numbers 0 to 6).
-pub const GUNS: usize = 7;
+/// How many weapons there are (numbers 0 to 9).
+pub const GUNS: usize = 10;
+/// Its bolts fly, so a hit is reported a moment after the shot.
+pub const WEAPON_CROSSBOW: u8 = 7;
+/// Fires `grenade::KIND_SHELL`s (sent as `Throw`, never as a hit).
+pub const WEAPON_LAUNCHER: u8 = 8;
+/// Stops shots from the front while held (`combat::shield_blocks`).
+pub const WEAPON_SHIELD: u8 = 9;
 pub const WEAPON_RULES: [WeaponRule; GUNS] = [
     WeaponRule {
         damage: 28.,
@@ -152,6 +176,27 @@ pub const WEAPON_RULES: [WeaponRule; GUNS] = [
         damage: 31.,
         interval: 0.15,
         range: 120.,
+        pellets: 1,
+    },
+    // Crossbow.
+    WeaponRule {
+        damage: 100.,
+        interval: 1.5,
+        range: 90.,
+        pellets: 1,
+    },
+    // Grenade launcher: the damage of a direct hit.
+    WeaponRule {
+        damage: grenade::SHELL_DAMAGE,
+        interval: 0.9,
+        range: 80.,
+        pellets: 1,
+    },
+    // Riot shield: a shove.
+    WeaponRule {
+        damage: 50.,
+        interval: 0.8,
+        range: 2.6,
         pellets: 1,
     },
 ];
@@ -380,6 +425,10 @@ pub enum ClientMsg {
         weapon: u8,
         /// See `suit`.
         suit: u8,
+        /// Where the grappling hook holds, while it does.
+        hook: Option<V3>,
+        /// See `pose`.
+        pose: u8,
     },
     /// A tracer, relayed to everyone else.
     Shot {
@@ -586,6 +635,9 @@ pub struct PlayerState {
     pub pitch: f32,
     pub weapon: u8,
     pub suit: u8,
+    /// Where the grappling hook holds, while it does.
+    pub hook: Option<V3>,
+    pub pose: u8,
     /// Option voted for in the map vote, or `NONE`.
     pub vote: u8,
     /// Round trip to the server in ms (people only).
@@ -626,6 +678,12 @@ impl Writer {
     fn v3(&mut self, v: V3) {
         v.iter().for_each(|c| self.f32(*c));
     }
+    fn spot(&mut self, v: Option<V3>) {
+        self.u8(v.is_some() as u8);
+        if let Some(v) = v {
+            self.v3(v);
+        }
+    }
     fn str(&mut self, s: &str) {
         let bytes = &s.as_bytes()[..s.len().min(255)];
         self.u8(bytes.len() as u8);
@@ -660,6 +718,14 @@ impl<'a> Reader<'a> {
     }
     fn v3(&mut self) -> Option<V3> {
         Some([self.f32()?, self.f32()?, self.f32()?])
+    }
+    /// The outer `None` is a broken message, the inner one "nowhere".
+    fn spot(&mut self) -> Option<Option<V3>> {
+        Some(if self.u8()? == 0 {
+            None
+        } else {
+            Some(self.v3()?)
+        })
     }
     fn str(&mut self) -> Option<String> {
         let n = self.u8()? as usize;
@@ -716,6 +782,8 @@ impl ClientMsg {
                 pitch,
                 weapon,
                 suit,
+                hook,
+                pose,
             } => {
                 let mut w = Writer::new(2);
                 w.u16(*life);
@@ -725,6 +793,8 @@ impl ClientMsg {
                 w.f32(*pitch);
                 w.u8(*weapon);
                 w.u8(*suit);
+                w.spot(*hook);
+                w.u8(*pose);
                 w
             }
             ClientMsg::Shot { from, to, silent } => {
@@ -804,6 +874,8 @@ impl ClientMsg {
                 pitch: r.f32()?,
                 weapon: r.u8()?,
                 suit: r.u8()?,
+                hook: r.spot()?,
+                pose: r.u8()?,
             },
             3 => ClientMsg::Shot {
                 from: r.v3()?,
@@ -912,6 +984,8 @@ impl ServerMsg {
                     w.f32(p.pitch);
                     w.u8(p.weapon);
                     w.u8(p.suit);
+                    w.spot(p.hook);
+                    w.u8(p.pose);
                     w.u8(p.vote);
                     w.u16(p.ping);
                     w.u8(p.kind);
@@ -1101,6 +1175,8 @@ impl ServerMsg {
                         pitch: r.f32()?,
                         weapon: r.u8()?,
                         suit: r.u8()?,
+                        hook: r.spot()?,
+                        pose: r.u8()?,
                         vote: r.u8()?,
                         ping: r.u16()?,
                         kind: r.u8()?,
@@ -1182,6 +1258,8 @@ mod tests {
                 pitch: -0.2,
                 weapon: 4,
                 suit: 0x21,
+                hook: Some([1., 5., -9.]),
+                pose: pose::SLIDE,
             },
             ClientMsg::Shot {
                 from: [0.; 3],
@@ -1291,6 +1369,8 @@ mod tests {
                 pitch: 0.1,
                 weapon: 2,
                 suit: 0x13,
+                hook: None,
+                pose: pose::CLIMB | pose::RELOADING,
                 vote: 0,
                 ping: 37,
                 kind: KIND_AWAY,
@@ -1395,7 +1475,7 @@ mod tests {
     ];
     const FINGERPRINT_V7: u64 = 0x632b_21b8_24ad_374d;
     const FINGERPRINT_V8: u64 = 0x9cae_b04e_a740_80ef;
-    const FINGERPRINT_V9: u64 = 0x8e60_a75b_389f_d283;
+    const FINGERPRINT_V9: u64 = 0xf293_c3da_3d4d_14e6;
     #[test]
     fn the_wire_layout_matches_the_protocol_version() {
         let now = fingerprint();

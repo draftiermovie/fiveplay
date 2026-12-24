@@ -13,15 +13,22 @@ pub const KIND_FRAG: u8 = 0;
 pub const KIND_SMOKE: u8 = 1;
 pub const KIND_FLASH: u8 = 2;
 pub const KINDS: usize = 3;
+/// A grenade launcher's shell (not carried like the others): it goes off
+/// where it lands.
+pub const KIND_SHELL: u8 = 3;
 /// Grenades each life starts with: frags, smokes, flashbangs.
 pub const CARRY: [u8; KINDS] = [2, 1, 1];
 /// Seconds from the throw to the blast (frag), the cloud (smoke) or the
-/// flash (flashbang).
-pub const FUSE: [f32; KINDS] = [2.2, 1.2, 1.5];
+/// flash (flashbang); a shell flies this long at most.
+pub const FUSE: [f32; KINDS + 1] = [2.2, 1.2, 1.5, 4.];
 /// Frag: full damage within `INNER`, falling to nothing at `RADIUS` (m).
 pub const FRAG_DAMAGE: f32 = 120.;
 pub const FRAG_INNER: f32 = 1.5;
 pub const FRAG_RADIUS: f32 = 6.;
+/// A shell in someone's face, how fast it leaves, and what its blast does
+/// compared with a frag's.
+pub const SHELL_DAMAGE: f32 = 100.;
+pub const SHELL_SPEED: f32 = 32.;
 /// Smoke cloud radius (m) and how long it lasts (s).
 pub const SMOKE_RADIUS: f32 = 4.5;
 pub const SMOKE_TIME: f32 = 14.;
@@ -77,20 +84,69 @@ pub fn launch(eye: V3, yaw: f32, pitch: f32, carrier_vel: V3) -> (V3, V3) {
     (pos, vel)
 }
 
+/// The same for a launcher's shell: straight along the view, faster.
+pub fn launch_shell(eye: V3, yaw: f32, pitch: f32) -> (V3, V3) {
+    let pitch = (pitch + 0.03).clamp(-1.5, 1.5);
+    let dir = [
+        -yaw.sin() * pitch.cos(),
+        pitch.sin(),
+        -yaw.cos() * pitch.cos(),
+    ];
+    let pos = [0, 1, 2].map(|i| eye[i] + dir[i] * 0.6 - if i == 1 { 0.08 } else { 0. });
+    (pos, dir.map(|d| d * SHELL_SPEED))
+}
+
+/// Where a shell flying from `from` to `to` runs into someone `height` tall
+/// standing at `feet`.
+pub fn runs_into(from: V3, to: V3, feet: V3, height: f32) -> Option<V3> {
+    (0..=4)
+        .map(|k| {
+            let t = k as f32 / 4.;
+            [0, 1, 2].map(|i| from[i] + (to[i] - from[i]) * t)
+        })
+        .find(|p| {
+            (p[0] - feet[0]).hypot(p[2] - feet[2]) < 0.5
+                && p[1] > feet[1]
+                && p[1] < feet[1] + height
+        })
+}
+
+/// Blast damage of a grenade of `kind` at `distance` metres.
+pub fn blast_damage(kind: u8, distance: f32) -> f32 {
+    let full = if kind == KIND_SHELL {
+        SHELL_DAMAGE / FRAG_DAMAGE
+    } else {
+        1.
+    };
+    frag_damage(distance) * full
+}
+/// The kill-feed weapon index of a blast.
+pub fn blast_weapon(kind: u8) -> u8 {
+    if kind == KIND_SHELL {
+        crate::WEAPON_LAUNCHER
+    } else {
+        WEAPON_FRAG
+    }
+}
+
 impl Grenade {
     /// Advances by `dt` seconds (in `STEP`s) against `boxes` (centre, size).
     /// Returns true when the fuse runs out: the blast or cloud is at `pos`.
     pub fn advance(&mut self, dt: f32, boxes: &[(V3, V3)]) -> bool {
         let steps = (dt / STEP).round().max(1.) as u32;
         for _ in 0..steps {
-            self.step(boxes);
-            if self.age >= FUSE[(self.kind as usize).min(KINDS - 1)] {
+            let landed = self.step(boxes);
+            if self.age >= FUSE[(self.kind as usize).min(KINDS)]
+                || (landed && self.kind == KIND_SHELL)
+            {
                 return true;
             }
         }
         false
     }
-    fn step(&mut self, boxes: &[(V3, V3)]) {
+    /// One step; true if it touched something.
+    fn step(&mut self, boxes: &[(V3, V3)]) -> bool {
+        let mut landed = false;
         self.age += STEP;
         self.vel[1] -= GRAVITY * STEP;
         for i in 0..3 {
@@ -100,12 +156,14 @@ impl Grenade {
         if self.pos[1] < SIZE {
             self.pos[1] = SIZE;
             self.land(1);
+            landed = true;
         }
         // Arena walls.
         for axis in [0, 2] {
             if self.pos[axis].abs() > WALL {
                 self.pos[axis] = WALL.copysign(self.pos[axis]);
                 self.land(axis);
+                landed = true;
             }
         }
         // Cover: push out along the shallowest side and bounce off it.
@@ -134,7 +192,9 @@ impl Grenade {
             };
             self.pos[axis] = centre[axis] + side * (size[axis] * 0.5 + SIZE);
             self.land(axis);
+            landed = true;
         }
+        landed
     }
     /// Bounces off a surface across `axis`, losing speed (and rolling to a
     /// stop on the ground).
@@ -223,6 +283,23 @@ mod tests {
         // Thrown forward (-Z) and come to rest on the ground.
         assert!(g.pos[2] < -8., "{:?}", g.pos);
         assert!(g.pos[1] < 0.2, "{:?}", g.pos);
+    }
+    #[test]
+    fn a_shell_goes_off_where_it_lands() {
+        let wall = ([0., 2., -10.], [6., 4., 1.]);
+        let (pos, vel) = launch_shell([0., 1.6, 0.], 0., 0.);
+        let mut g = Grenade {
+            kind: KIND_SHELL,
+            owner: 0,
+            pos,
+            vel,
+            age: 0.,
+        };
+        assert!(g.advance(1.5, &[wall]));
+        assert!(g.age < 1., "at once: {}", g.age);
+        assert!((g.pos[2] + 9.4).abs() < 0.3, "{:?}", g.pos);
+        assert!(blast_damage(KIND_SHELL, 1.) >= 100.);
+        assert!(blast_damage(KIND_SHELL, 3.) < blast_damage(KIND_FRAG, 3.));
     }
     #[test]
     fn grenades_bounce_off_cover_and_walls() {

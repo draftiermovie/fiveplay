@@ -251,10 +251,64 @@ def swing(x=0.0, y=0.0, z=0.0):
 
 
 def animate(objects, rest):
-    """Three looping clips: 0 idle, 1 walk, 2 run (the game's order)."""
+    """Clips in the game's order (`soldier::Clip`): idle, walk, run, crouch,
+    crouch walk, slide, in the air, climb, wall run with the wall on the left
+    and on the right, and death (played once; the others loop)."""
+    def legs(out, right, left):
+        """Hip and knee angles (forward and folded) of each leg."""
+        for side, (hip, knee) in (("right", right), ("left", left)):
+            out[f"leg-{side}"] = ((0, 0, 0), swing(-hip))
+            out[f"shin-{side}"] = ((0, 0, 0), swing(knee))
+
     def pose(clip, t):
         a = math.tau * t
         out = {}
+        if clip == "crouch":
+            b = math.sin(a)
+            out["root"] = ((0, -0.4 + 0.004 * b, 0), swing())
+            out["torso"] = ((0, 0, 0), swing(14 + b, 0))
+            out["head"] = ((0, 0, 0), swing(-12 - b, 4 * b))
+            legs(out, (0, 98), (82, 88))
+            return out
+        if clip == "crouchwalk":
+            out["root"] = ((0, -0.3 + 0.018 * math.cos(2 * a), 0), swing())
+            out["torso"] = ((0, 0, 0), swing(24, -4 * math.sin(a)))
+            out["head"] = ((0, 0, 0), swing(-21, 3 * math.sin(a)))
+            f = math.sin(a)
+            k = math.cos(a)
+            legs(out, (42 + 30 * f, 84 + 24 * max(0, k)), (42 - 30 * f, 84 + 24 * max(0, -k)))
+            return out
+        if clip == "slide":
+            b = math.sin(a)
+            out["root"] = ((0, -0.66 + 0.008 * b, -0.1), swing())
+            out["torso"] = ((0, 0, 0), swing(-26 + b, 8))
+            out["head"] = ((0, 0, 0), swing(24, -6))
+            legs(out, (72, 98 + 2 * b), (80, 8 + 3 * b))
+            return out
+        if clip == "air":
+            b = math.sin(a)
+            out["root"] = ((0, 0, 0), swing())
+            out["torso"] = ((0, 0, 0), swing(9 + b, 3 * b))
+            out["head"] = ((0, 0, 0), swing(-6))
+            legs(out, (48 + 5 * b, 74 + 4 * b), (2 - 5 * b, 42 + 5 * b))
+            return out
+        if clip == "climb":
+            f = math.sin(a)
+            out["root"] = ((0, 0, 0), swing(4))
+            out["torso"] = ((0, 0, 0), swing(6, 5 * f, 4 * f))
+            out["head"] = ((0, 0, 0), swing(-22))
+            legs(out, (38 + 34 * f, 62 + 30 * f), (38 - 34 * f, 62 - 30 * f))
+            return out
+        if clip == "death":
+            # The knees give, then the body falls back and settles.
+            give = min(1, t / 0.35)
+            fall = max(0, min(1, (t - 0.12) / 0.6)) ** 2
+            jolt = math.sin(max(0, min(1, (t - 0.72) / 0.28)) * math.pi) * 0.05
+            out["root"] = ((0, 0.11 * fall + jolt, 0.25 * fall), swing(-88 * fall, 0, 4 * fall))
+            out["torso"] = ((0, 0, 0), swing(20 * give * (1 - fall) - 3 * fall, 10 * give))
+            out["head"] = ((0, 0, 0), swing(26 * give * (1 - fall) - 8 * fall, 24 * fall))
+            legs(out, (34 * give - 26 * fall, 58 * give - 46 * fall), (22 * give + 12 * fall, 46 * give + 6 * fall))
+            return out
         if clip == "idle":
             b = math.sin(a)
             out["root"] = ((0, 0.004 * b - 0.012, 0), swing())
@@ -264,12 +318,17 @@ def animate(objects, rest):
                 out[f"leg-{side}"] = ((0, 0, 0), swing(-7 + s * 5, s * 8, s * 4))
                 out[f"shin-{side}"] = ((0, 0, 0), swing(11 - s * 2))
             return out
-        run = clip == "run"
+        wall = {"wall-left": 1, "wall-right": -1}.get(clip, 0)
+        run = clip == "run" or wall
         reach, knee, bob = (44, 78, 0.05) if run else (27, 42, 0.022)
         lean = 13 if run else 4
         out["root"] = ((0, bob * (math.cos(2 * a + 0.5) - 1) * 0.5 - (0.03 if run else 0.012), 0), swing())
         out["torso"] = ((0, 0, 0), swing(lean, -7 * math.sin(a) if run else -4 * math.sin(a), 1.5 * math.sin(a)))
         out["head"] = ((0, 0, 0), swing(-lean * 0.9, 6 * math.sin(a) if run else 3.5 * math.sin(a)))
+        if wall:
+            # Feet on the wall, body away from it.
+            out["root"] = ((0.12 * wall, out["root"][0][1], 0), swing(0, 0, 20 * wall))
+            out["head"] = ((0, 0, 0), swing(-lean * 0.9, 4 * math.sin(a), -12 * wall))
         for side, p in (("right", 0.0), ("left", math.pi)):
             f = math.sin(a + p)
             # The knee folds while the leg swings forward.
@@ -279,7 +338,9 @@ def animate(objects, rest):
         return out
 
     names = ["root", "torso", "head", "leg-right", "leg-left", "shin-right", "shin-left"]
-    bake(objects, rest, names, (("idle", 3.2, 8), ("walk", 0.9, 12), ("run", 0.62, 12)), pose)
+    bake(objects, rest, names, (("idle", 3.2, 8), ("walk", 0.9, 12), ("run", 0.62, 12),
+        ("crouch", 3.0, 8), ("crouchwalk", 1.0, 12), ("slide", 0.6, 6), ("air", 1.2, 8), ("climb", 0.5, 10),
+        ("wall-left", 0.56, 12), ("wall-right", 0.56, 12), ("death", 0.9, 18)), pose)
 
 
 def bake(objects, rest, names, clips, pose):
@@ -295,6 +356,11 @@ def bake(objects, rest, names, clips, pose):
             o.animation_data.action = action
             for k in range(steps + 1):
                 offset, q = pose(clip, k / steps)[n]
+                # The exporter drops parts that hold still, and they would
+                # fall back to standing: a tremble too small to see keeps them.
+                tremble = math.sin(math.tau * k / steps)
+                q = Quaternion((1, 0, 0), 0.0015 * tremble) @ q
+                offset = (offset[0], offset[1] + 0.0004 * tremble, offset[2])
                 frame = k / steps * seconds * fps
                 o.rotation_quaternion = q
                 o.keyframe_insert("rotation_quaternion", frame=frame)

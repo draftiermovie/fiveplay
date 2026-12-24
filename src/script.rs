@@ -1,0 +1,198 @@
+//! Scripted play for tests: `FIVEPLAY_TEST_SCRIPT=<file>` starts a match and
+//! plays it by pressing keys at set times, taking pictures on the way.
+//!
+//! The first line is `start <mode> <map>` (or `online`, with `--connect`);
+//! the others are `<seconds into the match> <command>`:
+//!
+//! - `press W` / `release W` (a key's name in the save file), `fire`,
+//!   `unfire`, `aim`, `unaim`
+//! - `at x y z yaw pitch` (feet; degrees), `look yaw pitch`, `weapon <n>`
+//! - `foe <bot> x y z yaw weapon pose speed`: keeps a bot there, posed
+//! - `hurt <bot>`: kills a bot (offline), `shot <file>`, `log <text>`, `exit`
+use crate::{
+    combat::Bot,
+    game::*,
+    player::{FEET_OFFSET, Player},
+    ui::{Action, Actions},
+    weapons::Arsenal,
+};
+use bevy::prelude::*;
+
+type Foe = (usize, Vec3, f32, usize, u8, f32);
+#[derive(Default)]
+pub struct Run {
+    lines: Vec<(f32, String)>,
+    start: Option<String>,
+    read: bool,
+    since: f32,
+    foes: Vec<Foe>,
+}
+
+pub fn active() -> bool {
+    std::env::var("FIVEPLAY_TEST_SCRIPT").is_ok()
+}
+
+/// Presses the script's keys, before anything reads the keyboard.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+pub fn play(
+    mut commands: Commands,
+    time: Res<Time>,
+    mut run: Local<Run>,
+    mut session: ResMut<Session>,
+    mut actions: ResMut<Actions>,
+    mut keys: ResMut<ButtonInput<KeyCode>>,
+    mut mouse: ResMut<ButtonInput<MouseButton>>,
+    mut arsenal: ResMut<Arsenal>,
+    mut player: Single<(&mut Player, &mut Transform), Without<Bot>>,
+    mut bots: Query<&mut Bot>,
+    mut exit: MessageWriter<AppExit>,
+) {
+    use bevy::render::view::screenshot::{Screenshot, save_to_disk};
+    if !run.read {
+        run.read = true;
+        let file = std::env::var("FIVEPLAY_TEST_SCRIPT").unwrap_or_default();
+        let text = std::fs::read_to_string(&file).unwrap_or_default();
+        let mut lines = text.lines().map(str::trim).filter(|l| !l.is_empty());
+        run.start = lines.next().map(str::to_string);
+        run.lines = lines
+            .filter_map(|l| {
+                let (t, what) = l.split_once(' ')?;
+                Some((t.parse().ok()?, what.to_string()))
+            })
+            .collect();
+    }
+    let t = time.elapsed_secs();
+    if t > 170. {
+        error!("script: took too long");
+        exit.write(AppExit::error());
+    }
+    if session.screen == Screen::Menu
+        && t > 2.
+        && let Some(start) = run.start.take()
+    {
+        let mut words = start.split_whitespace().skip(1);
+        if start.starts_with("start") {
+            let mode = match words.next() {
+                Some("range") => Mode::Range,
+                key => key.and_then(Mode::from_key).unwrap_or_default(),
+            };
+            session.mode = mode;
+            if let Some(map) = words.next().and_then(Map::from_key) {
+                session.map = map;
+            }
+            actions.0.push(if mode == Mode::Range {
+                Action::Practice
+            } else {
+                Action::Launch
+            });
+        }
+    }
+    if session.screen != Screen::Playing {
+        return;
+    }
+    // As slowly as the game itself runs on a machine without a graphics card.
+    run.since += time.delta_secs().min(0.05);
+    while run.lines.first().is_some_and(|l| l.0 <= run.since) {
+        let (_, line) = run.lines.remove(0);
+        let (what, rest) = line.split_once(' ').unwrap_or((&line, ""));
+        let numbers: Vec<f32> = rest
+            .split_whitespace()
+            .filter_map(|w| w.parse().ok())
+            .collect();
+        let n = |i: usize| numbers.get(i).copied().unwrap_or(0.);
+        let key = crate::controls::key_from_id(rest).or(match rest {
+            "Digit8" => Some(KeyCode::Digit8),
+            "Digit1" => Some(KeyCode::Digit1),
+            _ => None,
+        });
+        match what {
+            "press" => keys.press(key.expect("a key")),
+            "release" => keys.release(key.expect("a key")),
+            "fire" => mouse.press(MouseButton::Left),
+            "unfire" => mouse.release(MouseButton::Left),
+            "aim" => mouse.press(MouseButton::Right),
+            "unaim" => mouse.release(MouseButton::Right),
+            "at" => {
+                player.1.translation = Vec3::new(n(0), n(1) + FEET_OFFSET + 0.03, n(2));
+                player.0.velocity = Vec3::ZERO;
+                player.0.yaw = n(3).to_radians();
+                player.0.pitch = n(4).to_radians();
+            }
+            "look" => {
+                player.0.yaw = n(0).to_radians();
+                player.0.pitch = n(1).to_radians();
+            }
+            "weapon" => {
+                arsenal.promote(n(0) as usize);
+            }
+            "foe" => {
+                let at = Vec3::new(n(1), n(2), n(3));
+                run.foes.retain(|f| f.0 != n(0) as usize);
+                run.foes.push((
+                    n(0) as usize,
+                    at,
+                    n(4).to_radians(),
+                    n(5) as usize,
+                    n(6) as u8,
+                    n(7),
+                ));
+            }
+            "hurt" => {
+                for mut bot in &mut bots {
+                    if bot.index == n(0) as usize {
+                        bot.hurt(500., 0);
+                    }
+                }
+            }
+            "shot" => {
+                commands
+                    .spawn(Screenshot::primary_window())
+                    .observe(save_to_disk(rest.to_string()));
+            }
+            "log" => {
+                let health: Vec<i32> = bots.iter().map(|b| b.health as i32).collect();
+                info!(
+                    "script {rest}: at {:.1} vel {:.1} wall {} hook {} hp {:.0} ammo {}/{} kills {} bots {health:?}",
+                    player.1.translation,
+                    player.0.velocity,
+                    player.0.wall.is_some(),
+                    player.0.hook.is_some(),
+                    player.0.health,
+                    arsenal.ammo[arsenal.selected],
+                    arsenal.reserve[arsenal.selected],
+                    session.kills,
+                );
+            }
+            "exit" => {
+                exit.write(AppExit::Success);
+            }
+            other => error!("script: what is {other:?}?"),
+        }
+    }
+    // Shown posed: written again after the bots have moved (`pose`).
+    commands.insert_resource(Posed(run.foes.clone()));
+}
+
+#[derive(Resource, Default)]
+pub struct Posed(Vec<Foe>);
+pub fn pose(posed: Option<Res<Posed>>, mut bots: Query<(&mut Bot, &mut Transform)>) {
+    let Some(posed) = posed else {
+        return;
+    };
+    for (mut bot, mut tr) in &mut bots {
+        let Some(&(_, at, yaw, weapon, doing, speed)) = posed.0.iter().find(|f| f.0 == bot.index)
+        else {
+            continue;
+        };
+        if bot.health <= 0. {
+            continue;
+        }
+        tr.translation = at;
+        tr.rotation = Quat::from_rotation_y(yaw);
+        bot.yaw = yaw;
+        bot.weapon = weapon;
+        bot.pose = doing;
+        bot.cooldown = 9.;
+        bot.velocity = Vec3::new(speed, 0., 0.);
+    }
+}

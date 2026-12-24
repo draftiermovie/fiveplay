@@ -181,6 +181,55 @@ def enemy_shot(duration=0.42):
         yield sample * min(1, (len(dry) - frame) / RATE / 0.05)
 
 
+def twang(duration=0.32):
+    """A crossbow: the string snapping forward over a soft thump."""
+    rng = random.Random(91)
+    low = 0.0
+    for frame in range(round(RATE * duration)):
+        t = frame / RATE
+        low += (rng.uniform(-1, 1) - low) * 0.3
+        string = sum(math.sin(math.tau * 196 * n * t * (1 + 0.04 * math.exp(-t * 40))) / n for n in (1, 2, 3, 5)) * math.exp(-t * 20)
+        thump = math.sin(math.tau * 92 * t * (1 - t)) * math.exp(-t * 24)
+        yield min(1, t / 0.002) * (0.5 * string + 0.8 * thump + 0.9 * low * math.exp(-t * 55)) * min(1, (duration - t) / 0.03)
+
+
+def thunk(duration=0.42):
+    """The grenade launcher: a hollow, low pop."""
+    rng = random.Random(92)
+    low = 0.0
+    for frame in range(round(RATE * duration)):
+        t = frame / RATE
+        low += (rng.uniform(-1, 1) - low) * 0.18
+        tube = math.sin(math.tau * (68 * t + 9 * (1 - math.exp(-t * 26)))) * math.exp(-t * 13)
+        yield min(1, t / 0.003) * (tube + 1.5 * low * math.exp(-t * 17)) * min(1, (duration - t) / 0.04)
+
+
+def clang(duration=0.5, base=410, decay=9.0, thud=0.6):
+    """Something hard against the riot shield."""
+    rng = random.Random(93)
+    for frame in range(round(RATE * duration)):
+        t = frame / RATE
+        ring = sum(a * math.sin(math.tau * base * r * t) * math.exp(-t * decay * (0.6 + 0.4 * r))
+                   for r, a in ((1, 0.6), (1.51, 0.4), (2.33, 0.35), (3.62, 0.25), (5.1, 0.12)))
+        hit = rng.uniform(-1, 1) * math.exp(-t * 130)
+        low = math.sin(math.tau * 96 * t) * math.exp(-t * 26)
+        yield min(1, t / 0.001) * (0.6 * ring + 0.5 * hit + thud * low) * min(1, (duration - t) / 0.05)
+
+
+def zip_line(duration=0.45):
+    """The grappling hook: a click, then the line whizzing out."""
+    rng = random.Random(94)
+    low = high = phase = 0.0
+    for frame in range(round(RATE * duration)):
+        t = frame / RATE
+        phase += (420 + 1500 * t) / RATE
+        low += (rng.uniform(-1, 1) - low) * 0.55
+        high += (low - high) * 0.2
+        whizz = (0.35 * math.sin(math.tau * phase) + (low - high)) * min(1, t / 0.05) * math.exp(-t * 6)
+        click = math.sin(math.tau * 900 * t) * math.exp(-t * 90)
+        yield (0.8 * whizz + click) * min(1, (duration - t) / 0.06)
+
+
 def jump(seed, duration, pitch):
     """Pushing off: a scuff, then clothing and gear moving through the air."""
     rng = random.Random(seed)
@@ -278,6 +327,11 @@ def horn(duration=2.2):
 
 for index, profile in enumerate(SHOTS):
     save(f"shot{index}.wav", report(index, profile))
+save("shot7.wav", level(twang(), 0.75))
+save("shot8.wav", level(thunk(), 0.95))
+save("shot9.wav", level(clang(0.3, 180, 22, 1.4), 0.8))
+save("shield.wav", level(clang(), 0.8))
+save("hook.wav", level(zip_line(), 0.6))
 save("reload_start.wav", reload_cue(0.16, [(0, 610, 0.45), (0.055, 380, 0.4)]))
 save("reload_ready.wav", reload_cue(0.14, [(0, 720, 0.45), (0.028, 1320, 0.38)]))
 # Hit marker: click and thump. Kill: a rising two-note chime.

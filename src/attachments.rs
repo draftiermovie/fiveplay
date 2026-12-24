@@ -49,6 +49,14 @@ impl Attachment {
     pub fn from_key(key: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|a| a.key() == key)
     }
+    /// Can it be fitted to weapon `i`?
+    pub fn fits(self, i: usize) -> bool {
+        match i {
+            crate::weapons::LAUNCHER | crate::weapons::SHIELD => self == Attachment::None,
+            crate::weapons::CROSSBOW => matches!(self, Attachment::None | Attachment::Scope),
+            _ => true,
+        }
+    }
     /// `weapon` with this attached.
     pub fn fit(self, mut weapon: Weapon) -> Weapon {
         match self {

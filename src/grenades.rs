@@ -171,7 +171,12 @@ pub fn update(
     mut commands: Commands,
     time: Res<Time>,
     keys: Res<ButtonInput<KeyCode>>,
-    (settings, pad, loaded): (Res<Settings>, Res<crate::gamepad::Pad>, Res<LoadedMap>),
+    (settings, pad, loaded, mut arsenal): (
+        Res<Settings>,
+        Res<crate::gamepad::Pad>,
+        Res<LoadedMap>,
+        ResMut<crate::weapons::Arsenal>,
+    ),
     mut state: ResMut<Grenades>,
     mut session: ResMut<Session>,
     mut player: Single<(&mut Player, &Transform), (Without<Bot>, Without<ArenaCamera>)>,
@@ -219,6 +224,28 @@ pub fn update(
         });
     }
     let online = net.active();
+    // A shell from the launcher (`weapons::update` pulled the trigger).
+    if let Some((yaw, pitch)) = arsenal.shell.take() {
+        if online {
+            net.queue(fiveplay_net::ClientMsg::Throw {
+                kind: grenade::KIND_SHELL,
+                yaw,
+                pitch,
+            });
+        } else {
+            let (pos, vel) = grenade::launch_shell(camera.translation.to_array(), yaw, pitch);
+            spawn_flying(
+                &mut commands,
+                &models,
+                &mut state,
+                grenade::KIND_SHELL,
+                PLAYER as u8,
+                pos,
+                vel,
+                true,
+            );
+        }
+    }
     let playing = session.screen == Screen::Playing;
     let boxes = state.boxes(loaded.0);
     state.cooldown = (state.cooldown - dt).max(0.);
@@ -388,12 +415,38 @@ pub fn update(
     let mut i = 0;
     while i < state.flying.len() {
         let f = &mut state.flying[i];
-        let done = f.g.advance(dt, &boxes);
+        let from = f.g.pos;
+        let mut done = f.g.advance(dt, &boxes);
+        let shell = f.g.kind == grenade::KIND_SHELL;
+        if shell && f.local {
+            // It goes off against whoever it runs into.
+            let into = bots
+                .iter()
+                .filter(|(b, _)| {
+                    b.health > 0. && score::enemies(session.mode, f.g.owner as usize, b.id())
+                })
+                .map(|(_, tr)| tr.translation)
+                .chain(waves.targets().map(|(_, chest, _)| chest - Vec3::Y * 1.1))
+                .find_map(|feet| grenade::runs_into(from, f.g.pos, feet.to_array(), 1.85));
+            if let Some(at) = into {
+                f.g.pos = at;
+                done = true;
+            }
+        }
         if let Ok(mut tr) = transforms.get_mut(f.entity) {
             tr.translation = Vec3::from(f.g.pos);
+            if shell {
+                let way = Vec3::from(f.g.vel).normalize_or(Vec3::Z);
+                tr.rotation = Quat::from_rotation_arc(Vec3::Z, way);
+                if done && !f.local {
+                    tr.scale = Vec3::ZERO;
+                }
+            }
             // Tumbling, slower as it comes to rest.
             let speed = Vec3::from(f.g.vel).length();
-            tr.rotate_local_x(speed * dt * 0.9);
+            if !shell {
+                tr.rotate_local_x(speed * dt * 0.9);
+            }
         }
         // Online the server says when it goes off; keep drawing until then
         // (or a little past the fuse, if the message was lost).
@@ -426,14 +479,14 @@ pub fn update(
                 }
             }
         }
-        if g.kind == grenade::KIND_FRAG && playing {
+        if matches!(g.kind, grenade::KIND_FRAG | grenade::KIND_SHELL) && playing {
             // Zombies in range and in sight.
             let centre = [g.pos[0], g.pos[1] + 0.3, g.pos[2]];
             let hit: Vec<(usize, f32)> = waves
                 .targets()
                 .map(|(id, chest, _)| (id, chest, chest.distance(Vec3::from(centre))))
                 .filter(|(_, chest, _)| clear(&boxes, centre, chest.to_array()))
-                .map(|(id, _, d)| (id, grenade::frag_damage(d)))
+                .map(|(id, _, d)| (id, grenade::blast_damage(g.kind, d)))
                 .filter(|(_, damage)| *damage > 0.)
                 .collect();
             let mut killed = false;
@@ -500,6 +553,7 @@ fn spawn_flying(
     let model = match kind {
         grenade::KIND_FRAG => Model::Frag,
         grenade::KIND_SMOKE => Model::Smoke,
+        grenade::KIND_SHELL => Model::Shell,
         _ => Model::Flash,
     };
     let entity = commands
@@ -633,7 +687,7 @@ fn frag_damage(
             + (chest[1] - centre[1]).powi(2)
             + (chest[2] - centre[2]).powi(2))
         .sqrt();
-        let damage = grenade::frag_damage(d);
+        let damage = grenade::blast_damage(g.kind, d);
         if damage <= 0. || !clear(boxes, centre, chest) {
             return 0.;
         }
@@ -651,14 +705,19 @@ fn frag_damage(
         let damage = hurt(PLAYER, tr.translation + Vec3::Y * 0.2);
         if damage > 0. {
             let floor = if owner == PLAYER { 1. } else { 0. };
-            p.health = (p.health - damage * p.hit_factor()).max(floor);
+            let through = if p.shielded(tr.translation, Vec3::from(centre)) {
+                fiveplay_net::combat::SHIELD_FACTOR
+            } else {
+                1.
+            };
+            p.health = (p.health - damage * p.hit_factor() * through).max(floor);
             p.hurt_time = 0.;
             session.damage = 0.45;
             let from = Vec3::from(centre) - tr.translation;
             session.damage_angle = from.x.atan2(from.z) - p.yaw;
             if p.health <= 0. {
                 board.record(session, career, owner, PLAYER, false);
-                board.set_last_weapon(grenade::WEAPON_FRAG as usize);
+                board.set_last_weapon(grenade::blast_weapon(g.kind) as usize);
                 spectate.begin(owner);
                 session.screen = Screen::Dead;
             }
@@ -679,7 +738,7 @@ fn frag_damage(
             bot.hurt_time = 0.;
         } else if bot.hurt(damage, owner) {
             board.record(session, career, owner, id, false);
-            board.set_last_weapon(grenade::WEAPON_FRAG as usize);
+            board.set_last_weapon(grenade::blast_weapon(g.kind) as usize);
         }
     }
 }

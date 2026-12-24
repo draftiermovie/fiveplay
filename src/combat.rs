@@ -1,4 +1,3 @@
-use crate::{game::*, world::ArenaCamera};
 use bevy::prelude::*;
 use fiveplay_net::{
     combat::*,
@@ -53,6 +52,13 @@ pub struct Bot {
     pub silent: bool,
     /// What it wears online (see `suits`).
     pub suit: u8,
+    /// The weapon in its hands (`weapons::WEAPONS`), where its grappling
+    /// hook holds and what it is doing (`fiveplay_net::pose`).
+    pub weapon: usize,
+    pub hook: Option<Vec3>,
+    pub pose: u8,
+    /// Seconds its body still lies there after dying.
+    pub fallen: f32,
     /// Metres walked since its last footstep was heard.
     pub stride: f32,
     /// How good it is this match, and the mistake it is making.
@@ -105,6 +111,10 @@ impl Bot {
             blind: 0.,
             silent: false,
             suit: 0,
+            weapon: 0,
+            hook: None,
+            pose: 0,
+            fallen: 0.,
             stride: 0.,
             skill: Skill::new(0.5),
             blunder: default(),
@@ -156,6 +166,8 @@ impl Bot {
         self.charge = false;
         self.melee = 0.;
         self.climb = None;
+        self.fallen = 0.;
+        self.pose = 0;
         self.streak = 0;
         self.armour = 0.;
         self.radar = 0.;
@@ -176,6 +188,7 @@ impl Bot {
         self.blunder.wake();
         if self.health <= 0. {
             self.respawn = 3.;
+            self.fallen = FALLEN_TIME;
             return true;
         }
         false
@@ -196,6 +209,8 @@ impl Bot {
         Some(reward)
     }
 }
+/// Seconds a body lies there before it disappears.
+pub const FALLEN_TIME: f32 = 2.2;
 #[derive(Component)]
 pub struct Effect(pub f32);
 /// Hit areas of the soldier model, measured from the feet:
@@ -216,26 +231,11 @@ pub fn hit_soldier(origin: Vec3, dir: Vec3, feet: Vec3) -> Option<(f32, f32, boo
         })
         .min_by(|a, b| a.0.total_cmp(&b.0))
 }
-pub fn effects(
-    mut commands: Commands,
-    time: Res<Time>,
-    mut effects: Query<(Entity, &mut Effect)>,
-    session: Res<Session>,
-    mut gun: Query<&mut Transform, (With<crate::weapons::ViewGun>, Without<ArenaCamera>)>,
-) {
+pub fn effects(mut commands: Commands, time: Res<Time>, mut effects: Query<(Entity, &mut Effect)>) {
     for (entity, mut effect) in &mut effects {
         effect.0 -= time.delta_secs();
         if effect.0 <= 0. {
             commands.entity(entity).despawn();
-        }
-    }
-    for mut tr in &mut gun {
-        tr.translation.z = tr.translation.z.lerp(-0.65, 0.2);
-        tr.rotation = tr.rotation.slerp(Quat::IDENTITY, 0.2);
-        if session.screen != Screen::Playing {
-            tr.scale = Vec3::ZERO;
-        } else {
-            tr.scale = Vec3::ONE;
         }
     }
 }

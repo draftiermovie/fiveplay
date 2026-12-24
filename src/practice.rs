@@ -130,7 +130,10 @@ pub fn update(
             // `hurt` sets the respawn time of a match; targets are quicker.
             bot.respawn = bot.respawn.min(DOWN) - dt;
             if bot.respawn > 0. {
-                visibility.set_if_neq(Visibility::Hidden);
+                bot.fallen -= dt;
+                if bot.fallen <= 0. {
+                    visibility.set_if_neq(Visibility::Hidden);
+                }
                 continue;
             }
             bot.revive();

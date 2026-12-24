@@ -1,4 +1,4 @@
-//! Rebindable keyboard controls. Mouse fire/aim, weapon keys 1-7 and Escape
+//! Rebindable keyboard controls. Mouse fire/aim, weapon keys 0-9 and Escape
 //! stay fixed; everything else can be assigned any key in [`KEYS`].
 use bevy::prelude::*;
 
@@ -17,9 +17,10 @@ pub enum Bind {
     Smoke,
     Flash,
     Melee,
+    Hook,
 }
 impl Bind {
-    pub const ALL: [Bind; 13] = [
+    pub const ALL: [Bind; 14] = [
         Bind::Forward,
         Bind::Back,
         Bind::Left,
@@ -33,6 +34,7 @@ impl Bind {
         Bind::Smoke,
         Bind::Flash,
         Bind::Melee,
+        Bind::Hook,
     ];
     pub fn label(self) -> &'static str {
         match self {
@@ -49,6 +51,7 @@ impl Bind {
             Bind::Smoke => "SMOKE GRENADE",
             Bind::Flash => "FLASHBANG",
             Bind::Melee => "KNIFE",
+            Bind::Hook => "GRAPPLING HOOK",
         }
     }
     /// Key used in the save file.
@@ -67,12 +70,13 @@ impl Bind {
             Bind::Smoke => "key_smoke",
             Bind::Flash => "key_flash",
             Bind::Melee => "key_melee",
+            Bind::Hook => "key_hook",
         }
     }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Bindings([KeyCode; 13]);
+pub struct Bindings([KeyCode; 14]);
 impl Default for Bindings {
     fn default() -> Self {
         Self([
@@ -95,6 +99,7 @@ impl Default for Bindings {
             KeyCode::KeyH,
             KeyCode::KeyF,
             KeyCode::KeyV,
+            KeyCode::KeyQ,
         ])
     }
 }
@@ -169,9 +174,6 @@ pub const KEYS: &[(KeyCode, &str, &str)] = &[
     (KeyCode::KeyX, "KeyX", "X"),
     (KeyCode::KeyY, "KeyY", "Y"),
     (KeyCode::KeyZ, "KeyZ", "Z"),
-    (KeyCode::Digit8, "Digit8", "8"),
-    (KeyCode::Digit9, "Digit9", "9"),
-    (KeyCode::Digit0, "Digit0", "0"),
     (KeyCode::Space, "Space", "SPACE"),
     (KeyCode::Tab, "Tab", "TAB"),
     (KeyCode::CapsLock, "CapsLock", "CAPS LOCK"),

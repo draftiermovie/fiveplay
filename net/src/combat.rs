@@ -19,6 +19,18 @@ pub fn melee_damage(attacker_yaw: f32, victim_yaw: f32) -> f32 {
     }
 }
 
+/// Is someone looking along `yaw` with a riot shield covered against what
+/// comes from `from`? (Both on the ground plane: x, z.)
+pub fn shield_blocks(yaw: f32, at: [f32; 2], from: [f32; 2]) -> bool {
+    let (dx, dz) = (from[0] - at[0], from[1] - at[1]);
+    let d = dx.hypot(dz).max(0.01);
+    (-yaw.sin() * dx - yaw.cos() * dz) / d > SHIELD_ARC
+}
+/// Cosine of the half angle a shield covers (about 60 degrees each side).
+pub const SHIELD_ARC: f32 = 0.5;
+/// What still gets through a shield of blasts and claws.
+pub const SHIELD_FACTOR: f32 = 0.35;
+
 /// Killstreak rewards, given for kills in one life.
 pub const STREAK_RADAR: u8 = 0;
 pub const STREAK_RESUPPLY: u8 = 1;
@@ -46,6 +58,14 @@ mod tests {
         assert!(melee_damage(3.1, -3.1) >= 100.);
         let front = melee_damage(0., std::f32::consts::PI);
         assert!(front < 100. && front * 2. >= 100.);
+    }
+    #[test]
+    fn a_shield_covers_the_front_and_not_the_back() {
+        // Looking along -Z.
+        assert!(shield_blocks(0., [0., 0.], [0., -10.]));
+        assert!(shield_blocks(0., [5., 5.], [8., -5.]));
+        assert!(!shield_blocks(0., [0., 0.], [10., 0.]));
+        assert!(!shield_blocks(0., [0., 0.], [0., 10.]));
     }
     #[test]
     fn rewards_come_once_each_in_order() {

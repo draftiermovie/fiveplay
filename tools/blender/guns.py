@@ -1,4 +1,4 @@
-"""The seven guns, their attachments, the knife, grenades and the
+"""The seven guns, the crossbow, launcher and shield, their attachments, the knife, grenades and the
 first-person arms. In metres; the origin is the top of the grip, where the
 hand closes, and the barrel points along +Z."""
 from kit import Model
@@ -267,6 +267,120 @@ def burst():
     return m
 
 
+def crossbow():
+    m = Model("gun-crossbow", ao=0.05)
+    m.plate("paint", [(-0.1, 0.03), (-0.1, 0.075), (0.36, 0.075), (0.37, 0.045), (0.2, 0.036), (0.08, 0.004), (-0.04, 0.008)], 0.036, bevel=0.006)
+    for x in (-0.011, 0.011):
+        m.box("gunmetal", (x, 0.079, 0.15), (0.008, 0.009, 0.42), bevel=0.001)
+    grip(m)
+    trigger(m, 0.045, 0.004)
+    m.plate("polymer", [(-0.095, 0.072), (-0.24, 0.076), (-0.29, 0.07), (-0.295, -0.05), (-0.27, -0.055), (-0.2, 0.012), (-0.095, 0.034)], 0.034, bevel=0.007)
+    m.box("gunmetal", (0, 0.01, -0.295), (0.036, 0.125, 0.012), bevel=0.004)
+    bolts(m, [(-0.05, 0.05), (0.09, 0.05), (0.24, 0.055)], 0.019)
+    m.box("accent", (0.0185, 0.056, 0.17), (0.002, 0.008, 0.08))
+    m.box("accent", (-0.0185, 0.056, 0.17), (0.002, 0.008, 0.08))
+    # The bow: two limbs sweeping back, with a wheel at each tip.
+    m.box("gunmetal", (0, 0.062, 0.375), (0.085, 0.04, 0.045), bevel=0.006)
+    for s in (-1, 1):
+        for i, (x, z, a) in enumerate(((0.075, 0.372, 10), (0.135, 0.355, 22), (0.187, 0.326, 36))):
+            m.box("polymer" if i else "paint", (s * x, 0.062, z), (0.072, 0.03 - i * 0.004, 0.014), rot=(0, s * a, 0), bevel=0.003)
+        m.tube("steel", (s * 0.213, 0.062, 0.303), 0.021, 0.014, axis="y", sides=14, bevel=0.002)
+        m.tube("accent", (s * 0.213, 0.062, 0.303), 0.009, 0.018, axis="y", sides=10)
+        # The string, drawn back to the latch.
+        import math
+        dx, dz = 0.205, 0.303 - 0.02
+        m.box("steel", (s * dx / 2, 0.088, 0.02 + dz / 2), (0.0035, 0.0035, math.hypot(dx, dz)), rot=(0, s * math.degrees(math.atan2(dx, dz)), 0))
+    m.box("gunmetal", (0, 0.09, 0.01), (0.026, 0.02, 0.03), bevel=0.003)
+    # The bolt waiting on the rail.
+    m.tube("wood", (0, 0.09, 0.2), 0.0052, 0.36, sides=8)
+    m.tube("steel", (0, 0.09, 0.4), 0.0085, 0.045, r2=0.001, sides=6)
+    for x in (-0.009, 0.009):
+        m.box("accent", (x, 0.09, 0.05), (0.013, 0.0025, 0.05))
+    # Stirrup and a raised sight.
+    for x in (-0.03, 0.03):
+        m.box("steel", (x, 0.045, 0.43), (0.007, 0.007, 0.075), bevel=0.001)
+    m.box("steel", (0, 0.045, 0.468), (0.067, 0.007, 0.007), bevel=0.001)
+    m.box("polymer", (0, 0.105, -0.045), (0.02, 0.05, 0.03), bevel=0.003)
+    rail(m, 0.128, -0.085, 0.06)
+    sights(m, 0.139, -0.075, 0.05)
+    return m
+
+
+def launcher():
+    m = Model("gun-launcher", ao=0.05)
+    m.plate("paint", [(-0.1, 0.03), (-0.105, 0.09), (-0.08, 0.115), (0.06, 0.115), (0.07, 0.03), (0.05, 0.0), (-0.04, 0.006)], 0.052, bevel=0.007)
+    grip(m)
+    trigger(m, 0.045, 0.004)
+    # The drum: six chambers around the axle, one in line with the barrel.
+    m.tube("gunmetal", (0, 0.045, 0.14), 0.068, 0.11, sides=18, bevel=0.005)
+    import math
+    for i in range(6):
+        a = math.radians(90 + i * 60)
+        x, y = 0.043 * math.cos(a), 0.045 + 0.043 * math.sin(a)
+        m.tube("polymer", (x, y, 0.198), 0.0195, 0.008, sides=12)
+        m.ball("brass", (x, y, 0.2), (0.028, 0.028, 0.016), detail=1)
+        b = math.radians(60 + i * 60)
+        m.box("paint", (0.0665 * math.cos(b), 0.045 + 0.0665 * math.sin(b), 0.14), (0.02, 0.008, 0.085), rot=(0, 0, 60 + i * 60 + 90), bevel=0.002)
+    m.tube("steel", (0, 0.045, 0.14), 0.012, 0.135, sides=10)
+    m.box("paint", (0, 0.124, 0.14), (0.03, 0.02, 0.17), bevel=0.005)
+    m.box("gunmetal", (0, 0.05, 0.215), (0.05, 0.13, 0.022), bevel=0.006)
+    m.tube("gunmetal", (0, 0.088, 0.33), 0.027, 0.23, sides=16, hole=0.021, bevel=0.002)
+    for z in (0.24, 0.435):
+        m.tube("polymer", (0, 0.088, z), 0.031, 0.022, sides=16, hole=0.021, bevel=0.003)
+    m.tube("accent", (0, 0.088, 0.41), 0.0278, 0.008, sides=16)
+    # A handle under the barrel.
+    m.box("polymer", (0, 0.05, 0.3), (0.028, 0.02, 0.1), bevel=0.004)
+    m.plate("polymer", [(0.275, 0.045), (0.32, 0.045), (0.312, -0.055), (0.285, -0.058)], 0.028, bevel=0.007)
+    m.tube("gunmetal", (0, 0.07, -0.15), 0.013, 0.12, sides=10)
+    m.plate("polymer", [(-0.17, 0.1), (-0.27, 0.1), (-0.278, -0.02), (-0.255, -0.026), (-0.215, 0.035), (-0.17, 0.045)], 0.04, bevel=0.007)
+    m.box("hazard", (0.0265, 0.075, -0.02), (0.002, 0.018, 0.06))
+    m.box("hazard", (-0.0265, 0.075, -0.02), (0.002, 0.018, 0.06))
+    rail(m, 0.132, -0.06, 0.2)
+    sights(m, 0.143, -0.05, 0.19)
+    return m
+
+
+def shield():
+    """Origin: the handle on its back; the plate stands ahead of the hand and
+    towards the middle of the body."""
+    m = Model("gun-shield", ao=0.08)
+    import math
+    cx, lo, hi = 0.13, -0.62, 0.42
+    slit = (0.16, 0.31)
+    for i in range(5):
+        a = (i - 2) * 11
+        side = (i > 2) - (i < 2)
+        x = cx + side * (0, 0.114, 0.224)[abs(i - 2)]
+        z = 0.17 - (0, 0.011, 0.043)[abs(i - 2)]
+        m.push((x, 0, z), (0, a, 0))
+        edge = 0.045 if abs(i - 2) == 2 else 0
+        # Below and above the window; the outer slats run past it.
+        if i in (1, 2, 3):
+            m.box("paint", (0, (lo + slit[0]) / 2, 0), (0.117, slit[0] - lo, 0.016), bevel=0.003)
+            m.box("paint", (0, (hi + slit[1]) / 2, 0), (0.117, hi - slit[1], 0.016), bevel=0.003)
+            m.box("gunmetal", (0, slit[0] - 0.008, 0.004), (0.118, 0.018, 0.022), bevel=0.003)
+            m.box("gunmetal", (0, slit[1] + 0.008, 0.004), (0.118, 0.018, 0.022), bevel=0.003)
+            m.box("steel", (0, (slit[0] + slit[1]) / 2, 0.002), (0.004, slit[1] - slit[0], 0.006))
+        else:
+            m.box("paint", (0, (lo + hi) / 2, 0), (0.117, hi - lo - edge * 2, 0.016), bevel=0.003)
+            s = -1 if i == 0 else 1
+            m.box("gunmetal", (s * 0.058, (lo + hi) / 2, 0), (0.014, hi - lo - edge * 2, 0.026), bevel=0.004)
+        for y in (lo + edge, hi - edge):
+            m.box("gunmetal", (0, y, 0), (0.118, 0.018, 0.026), bevel=0.004)
+        m.box("accent", (0, -0.02, 0.0095), (0.117, 0.03, 0.002))
+        m.box("hazard" if i % 2 else "polymer", (0, lo + edge + 0.05, 0.0095), (0.117, 0.05, 0.002))
+        m.pop()
+    for x in (cx - 0.17, cx + 0.17):
+        for y in (-0.5, -0.2, 0.36):
+            m.tube("steel", (x, y, 0.148), 0.011, 0.02, sides=8)
+    # Behind it: the handle, on two brackets, and an arm strap.
+    m.tube("polymer", (0, -0.045, 0.0), 0.016, 0.11, axis="y", sides=10, bevel=0.003)
+    for y in (0.02, -0.11):
+        m.box("gunmetal", (0.01, y, 0.07), (0.03, 0.016, 0.17), bevel=0.003)
+    m.box("polymer", (cx + 0.05, -0.06, 0.12), (0.2, 0.05, 0.02), bevel=0.006)
+    return m
+
+
 def scope():
     """Origin: on the rail."""
     m = Model("attach-scope", ao=0.04)
@@ -350,6 +464,28 @@ def grenade(kind):
     return m
 
 
+def shell():
+    """What the launcher fires. Origin: the middle; it flies along +Z."""
+    m = Model("grenade-shell", ao=0.04)
+    m.tube("brass", (0, 0, -0.03), 0.032, 0.06, sides=14, bevel=0.003)
+    m.tube("accent", (0, 0, 0.004), 0.0325, 0.01, sides=14)
+    m.ball("ammo", (0, 0, 0.015), (0.062, 0.062, 0.075), detail=2)
+    return m
+
+
+def bolt():
+    """A crossbow bolt. Origin: its tip; it flies along +Z."""
+    m = Model("bolt", ao=0.03)
+    m.tube("wood", (0, 0, -0.22), 0.0065, 0.36, sides=8)
+    m.tube("steel", (0, 0, -0.02), 0.011, 0.045, r2=0.001, sides=6)
+    for a in (0, 120, 240):
+        m.push((0, 0, -0.36), (0, 0, a))
+        m.box("accent", (0, 0.014, 0), (0.003, 0.022, 0.07))
+        m.pop()
+    m.tube("glow", (0, 0, -0.405), 0.0075, 0.012, sides=8)
+    return m
+
+
 def finger(m, points, r=0.0095, mat="glove"):
     """A row of joints between points; plainer when `m.far` is set."""
     from mathutils import Vector
@@ -410,11 +546,11 @@ def left_arm(name="view-arm-left", elbow=(0.2, -0.24, -0.27), band="accent", far
     return m
 
 
-GUNS = [assault, smg, sniper, shotgun, sidearm, machinegun, burst]
+GUNS = [assault, smg, sniper, shotgun, sidearm, machinegun, burst, crossbow, launcher, shield]
 
 
 def all_models():
     return [f() for f in GUNS] + [
         scope(), silencer(), magazine(), knife(), right_arm(), left_arm(),
-        grenade("frag"), grenade("smoke"), grenade("flash"),
+        grenade("frag"), grenade("smoke"), grenade("flash"), shell(), bolt(),
     ]
