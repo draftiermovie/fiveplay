@@ -1639,7 +1639,7 @@ mod tests {
     fn bots_differ_use_the_knife_climb_and_earn_streaks() {
         let (mut knifed, mut streaks, mut climbed) = (0, 0, 0);
         let (mut sharp, mut dull) = (0, 0);
-        for map in MAPS {
+        for map in MAPS.into_iter().chain([MAP_DOWNTOWN]) {
             let (msgs, mut bots, climbs) = watch_bots(map, 240.);
             let kills = msgs
                 .iter()

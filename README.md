@@ -115,7 +115,7 @@ Every model is made for FivePlay in [Blender](https://www.blender.org) by the Py
 ![Some of the models](docs/models.png)
 
 - `kit.py`: the modelling helpers and every material's colour. Materials with the same name are shared by all models in the game; weapon skins repaint the one called `paint`, and `team` takes the player's colour.
-- `guns.py`, `scenery.py`, `sentinel.py`: the models themselves, in metres.
+- `guns.py`, `scenery.py`, `sentinel.py`, `downtown.py`: the models themselves, in metres.
 - `build.py`: writes `assets/models/*.glb`, and `art/*.blend` for looking at and trying things in Blender.
 - `render.py`: renders pictures of the models, including the Loadout's.
 
@@ -261,6 +261,7 @@ Each match's map is chosen in the pre-match vote.
 - **Skyreach**: an open grass arena with stone walls, a floating cliff rim and trees. A two-step central hill, cover, sniper perches and patrol drones fill the arena.
 - **Foundry**: a container yard at dusk. A raised furnace deck in the middle (the hill), a 2 m gantry along each end wall reached by a 1 m step at either end, shipping containers (one stacked two high) and concrete pillars that break up long sightlines, smokestacks beyond the walls and warm work lights. The layout is mirrored, so neither side has an advantage.
 - **Timberline**: a woodland clearing at golden hour. A two-step rock outcrop in the middle (the hill), a 1 m stone ridge along each end, pines, boulders and fallen logs for cover, ringed by cliffs and forest. Its layout lives in the shared `net` crate (`arena::timberline_blocks`), so the client draws exactly what the server's bots walk on and see through; like Foundry it is point-symmetric and keeps every spawn, base, supply box and the hill clear (checked by a test).
+- **Downtown**: a city crossroads at nightfall. A square with fountains in the middle (the hill), corner shops whose roofs can be climbed from the dumpster beside them, apartment blocks, parked buses and taxis, roadworks and neon signs, closed in by street fronts with a skyline behind them. Point-symmetric, from `arena::downtown_blocks`. Offline only for now.
 
 The vote card images in `assets/ui/maps/` are captured from the menu camera: `FIVEPLAY_THUMBNAIL=foundry cargo run` saves `foundry-thumbnail.png` with the UI hidden and exits; scale it to 640x360.
 

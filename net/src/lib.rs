@@ -50,7 +50,10 @@ pub const MAP_FOUNDRY: u8 = 2;
 pub const MAP_TIMBERLINE: u8 = 3;
 /// The offline practice range; servers never run it.
 pub const MAP_RANGE: u8 = 4;
-/// Every map, in menu order.
+/// Offline only: servers and players on this protocol version do not all know
+/// it, so it stays out of `MAPS`.
+pub const MAP_DOWNTOWN: u8 = 6;
+/// Every map a server can run, in menu order.
 pub const MAPS: [u8; 4] = [MAP_SECTOR05, MAP_SKYREACH, MAP_FOUNDRY, MAP_TIMBERLINE];
 
 /// Gun Game weapon order (weapon numbers): assault rifle, SMG, burst rifle,
@@ -224,10 +227,19 @@ pub fn supply_spot(map: u8, index: usize) -> [f32; 2] {
         [14., -20.],
         [-14., 20.],
     ];
+    const DOWNTOWN: [[f32; 2]; SUPPLY_COUNT] = [
+        [0., 21.],
+        [0., -21.],
+        [9., 0.],
+        [-9., 0.],
+        [18., -20.],
+        [-18., 20.],
+    ];
     let spots = match map {
         MAP_SKYREACH => &SKYREACH,
         MAP_FOUNDRY => &FOUNDRY,
         MAP_TIMBERLINE => &TIMBERLINE,
+        MAP_DOWNTOWN => &DOWNTOWN,
         _ => &SECTOR05,
     };
     spots[index % SUPPLY_COUNT]
@@ -1311,7 +1323,7 @@ mod tests {
     }
     #[test]
     fn supply_spots_are_symmetric_and_split_by_kind() {
-        for map in MAPS {
+        for map in MAPS.into_iter().chain([MAP_DOWNTOWN]) {
             let spots: Vec<_> = (0..SUPPLY_COUNT).map(|i| supply_spot(map, i)).collect();
             for s in &spots {
                 assert!(spots.contains(&[-s[0], -s[1]]), "{s:?} has no mirror");
@@ -1319,7 +1331,7 @@ mod tests {
         }
         // Every box stands on open floor: clear of all cover on its map
         // (by a box's half width plus a little room to walk up to it).
-        for map in MAPS {
+        for map in MAPS.into_iter().chain([MAP_DOWNTOWN]) {
             for i in 0..SUPPLY_COUNT {
                 let [x, z] = supply_spot(map, i);
                 for (centre, size) in arena::spawn_cover(map) {
@@ -1341,26 +1353,32 @@ mod tests {
         assert!((2..SUPPLY_COUNT).all(|i| supply_kind(i) == SUPPLY_AMMO));
     }
     #[test]
-    fn timberline_keeps_spawns_bases_hill_and_supplies_clear() {
+    fn layouts_keep_spawns_bases_hill_and_supplies_clear() {
         let mut points: Vec<V3> = (0..6).map(spawn_point).collect();
         points.extend([rules::base(0), rules::base(1)]);
         // The offline spawns (free for all, team) and the bots' probe.
         points.extend([[0., 0., 16.], [24., 0., 6.], [20., 0., 25.]]);
-        let blocks = arena::timberline_blocks();
-        for (pos, size, ground) in &blocks {
-            if pos[1] + size[1] * 0.5 < 0.1 || *ground == arena::Ground::Cliff {
+        for map in [MAP_TIMBERLINE, MAP_DOWNTOWN] {
+            let blocks = arena::spawn_cover(map);
+            clear_and_symmetric(&blocks, &points);
+        }
+    }
+    fn clear_and_symmetric(blocks: &[(V3, V3)], points: &[V3]) {
+        for (pos, size) in blocks {
+            // The floor and the walls around the arena.
+            if pos[1] + size[1] * 0.5 < 0.1 || size[0].max(size[2]) > 60. {
                 continue;
             }
-            for p in &points {
+            for p in points {
                 let inside = (p[0] - pos[0]).abs() < size[0] * 0.5 + 0.8
                     && (p[2] - pos[2]).abs() < size[2] * 0.5 + 0.8;
                 assert!(!inside, "{p:?} is blocked by {pos:?} {size:?}");
             }
         }
         // Point-symmetric, and the hill stays below King of the Hill's limit.
-        for (pos, size, _) in &blocks {
+        for (pos, size) in blocks {
             let mirror = [-pos[0], pos[1], -pos[2]];
-            assert!(blocks.iter().any(|(p, s, _)| *p == mirror && s == size));
+            assert!(blocks.iter().any(|(p, s)| *p == mirror && s == size));
         }
         assert!(blocks[6].0[1] + blocks[6].1[1] * 0.5 < rules::HILL_TOP);
     }

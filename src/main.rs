@@ -220,7 +220,7 @@ fn main() {
                 (weapons::skins, skins::paint, skins::announce),
                 nameplates::spawn,
                 nameplates::update,
-                (ui::refresh, ui::hud_widgets, practice::panel),
+                (ui::refresh, ui::hud_widgets, practice::panel).chain(),
                 ui::fps,
                 gamepad::toast,
                 vote::fade,
@@ -489,7 +489,16 @@ fn smoke_test(
             .spawn(Screenshot::primary_window())
             .observe(save_to_disk("timberline-preview.png"));
         *stage = 9;
-    } else if *stage == 9 && t > 21.0 + soak {
+    } else if *stage == 9 && t > 20.0 + soak {
+        session.map = Map::Downtown;
+        actions.0.push(ui::Action::Launch);
+        *stage = 10;
+    } else if *stage == 10 && t > 23.0 + soak {
+        commands
+            .spawn(Screenshot::primary_window())
+            .observe(save_to_disk("downtown-preview.png"));
+        *stage = 11;
+    } else if *stage == 11 && t > 25.0 + soak {
         info!("objective: blue {} red {}", session.blue, session.red);
         for id in board.standings() {
             info!(

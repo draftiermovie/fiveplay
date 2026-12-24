@@ -1,6 +1,6 @@
 //! Cover geometry and spawn scoring shared by the client and dedicated server.
 
-use crate::{MAP_FOUNDRY, MAP_RANGE, MAP_SKYREACH, MAP_TIMBERLINE, V3};
+use crate::{MAP_DOWNTOWN, MAP_FOUNDRY, MAP_RANGE, MAP_SKYREACH, MAP_TIMBERLINE, V3};
 use std::cmp::Ordering;
 
 #[derive(Clone, Copy)]
@@ -202,6 +202,80 @@ pub fn timberline_blocks() -> Vec<(V3, V3, Ground)> {
     blocks
 }
 
+/// What a Downtown block is made of (how the client draws it).
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Street {
+    Asphalt,
+    /// The street fronts around the crossroads.
+    Front,
+    /// The square in the middle (the hill), one step up.
+    Plaza,
+    /// A corner shop; its roof can be climbed from the dumpster beside it.
+    Shop,
+    /// An apartment block, too tall to climb.
+    Tower,
+    Bus,
+    /// A parked car.
+    Car,
+    Dumpster,
+    Barrier,
+    Planter,
+    Fountain,
+    Kiosk,
+    /// A street lamp.
+    Lamp,
+    /// A traffic light.
+    Signal,
+}
+/// Downtown's collidable geometry: (centre, size, street). A city crossroads
+/// at nightfall: a square with fountains in the middle (the hill), a shop or
+/// an apartment block on each corner, and buses, cars and roadworks in the
+/// streets. Point-symmetric like the other layouts, and it keeps the same
+/// places clear (see the tests).
+pub fn downtown_blocks() -> Vec<(V3, V3, Street)> {
+    use Street::*;
+    let mut blocks = vec![
+        ([0., -0.5, 0.], [60., 1., 60.], Asphalt),
+        ([0., 6., -30.5], [62., 12., 1.], Front),
+        ([0., 6., 30.5], [62., 12., 1.], Front),
+        ([-30.5, 6., 0.], [1., 12., 62.], Front),
+        ([30.5, 6., 0.], [1., 12., 62.], Front),
+        ([0., 0.2, 0.], [12., 0.4, 12.], Plaza),
+    ];
+    // One half of the city; the other is the same turned 180 degrees.
+    let half = [
+        // The corners: a shop with the dumpster that leads onto its roof, and
+        // an apartment block.
+        ([-11.5, 1.6, 12.], [9., 3.2, 5.], Shop),
+        ([-12.5, 0.55, 8.7], [2.2, 1.1, 1.4], Dumpster),
+        ([12.5, 4.5, 12.5], [7., 9., 7.], Tower),
+        ([16.8, 0.55, 12.], [1.4, 1.1, 2.2], Dumpster),
+        // On the square.
+        ([3.6, 1.05, 3.4], [2.8, 1.3, 2.8], Fountain),
+        ([-4.6, 0.9, 4.6], [2., 1., 2.], Planter),
+        // In the streets.
+        // Behind the bus stands a dumpster, the step onto its roof.
+        ([4.5, 1.4, 14.], [2.6, 2.8, 9.], Bus),
+        ([4.5, 0.55, 19.2], [2.2, 1.1, 1.4], Dumpster),
+        ([-3.4, 0.55, 18.4], [3.4, 1.1, 0.8], Barrier),
+        ([13.6, 0.75, -3.4], [4.4, 1.5, 2.], Car),
+        ([19., 0.75, 3.4], [2., 1.5, 4.4], Car),
+        ([25.2, 0.55, -5.], [3.4, 1.1, 0.8], Barrier),
+        // Along the pavements.
+        ([-21.2, 1.1, 9.4], [2.6, 2.2, 2.], Kiosk),
+        ([-10., 0.5, 24.4], [2., 1., 2.], Planter),
+        ([8., 0.75, 25.], [4.4, 1.5, 2.], Car),
+        ([7.6, 3., 8.2], [0.3, 6., 0.3], Lamp),
+        ([-17.6, 3., 8.4], [0.3, 6., 0.3], Lamp),
+        ([-6.8, 1.8, 7.6], [0.3, 3.6, 0.3], Signal),
+    ];
+    for (pos, size, street) in half {
+        blocks.push((pos, size, street));
+        blocks.push(([-pos[0], pos[1], -pos[2]], size, street));
+    }
+    blocks
+}
+
 /// Interior cover bounding boxes. The server has no physics world, so the
 /// spawn check uses the same Foundry blocks and interior cover dimensions.
 pub fn spawn_cover(map: u8) -> Vec<(V3, V3)> {
@@ -213,6 +287,12 @@ pub fn spawn_cover(map: u8) -> Vec<(V3, V3)> {
     }
     if map == MAP_TIMBERLINE {
         return timberline_blocks()
+            .into_iter()
+            .map(|(p, size, _)| (p, size))
+            .collect();
+    }
+    if map == MAP_DOWNTOWN {
+        return downtown_blocks()
             .into_iter()
             .map(|(p, size, _)| (p, size))
             .collect();

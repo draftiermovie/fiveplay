@@ -192,6 +192,7 @@ pub struct UiAssets {
     pub map_skyreach: Handle<Image>,
     pub map_foundry: Handle<Image>,
     pub map_timberline: Handle<Image>,
+    pub map_downtown: Handle<Image>,
 }
 impl UiAssets {
     /// Every texture the loading screen waits on.
@@ -203,6 +204,7 @@ impl UiAssets {
             &self.map_skyreach,
             &self.map_foundry,
             &self.map_timberline,
+            &self.map_downtown,
         ]
         .into_iter()
     }
@@ -618,6 +620,7 @@ fn map_image(ui: &UiAssets, map: Map) -> Handle<Image> {
         Map::Skyreach => ui.map_skyreach.clone(),
         Map::Foundry => ui.map_foundry.clone(),
         Map::Timberline => ui.map_timberline.clone(),
+        Map::Downtown => ui.map_downtown.clone(),
         // Never shown: the range is not on the map strip.
         Map::Range => ui.map_sector05.clone(),
     }
@@ -3010,6 +3013,7 @@ pub fn setup(mut commands: Commands, assets: Res<AssetServer>, mut images: ResMu
         map_skyreach: assets.load("ui/maps/skyreach.png"),
         map_foundry: assets.load("ui/maps/foundry.png"),
         map_timberline: assets.load("ui/maps/timberline.png"),
+        map_downtown: assets.load("ui/maps/downtown.png"),
     });
     commands.insert_resource(Crosshairs {
         images: CROSSHAIRS
@@ -4077,6 +4081,7 @@ fn vote_cards(p: &mut ChildSpawnerCommands, ui: &UiAssets, vote: &crate::vote::V
                 Map::Skyreach => ui.map_skyreach.clone(),
                 Map::Foundry => ui.map_foundry.clone(),
                 Map::Timberline => ui.map_timberline.clone(),
+                Map::Downtown => ui.map_downtown.clone(),
             };
             let mut frame = ImageNode::new(image);
             frame.color = base;

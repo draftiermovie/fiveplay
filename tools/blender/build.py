@@ -12,6 +12,7 @@ ROOT = HERE.parent.parent
 sys.path.insert(0, str(HERE))
 import bpy
 
+import downtown
 import guns
 import scenery
 import sentinel
@@ -56,3 +57,4 @@ print("sentinel:", sum(len(p.vertices) - 2 for o in parts.values() if o.data for
 save("sentinel.blend")
 family(guns, "guns.blend")
 family(scenery, "scenery.blend")
+family(downtown, "downtown.blend")

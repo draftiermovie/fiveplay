@@ -236,7 +236,7 @@ mod tests {
 
     #[test]
     fn every_spawn_and_supply_box_is_reachable_from_every_spawn() {
-        for map in MAPS {
+        for map in MAPS.into_iter().chain([MAP_DOWNTOWN]) {
             let nav = Nav::new(map);
             let mut goals: Vec<[f32; 2]> = (0..6)
                 .map(|k| {
