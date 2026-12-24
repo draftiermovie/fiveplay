@@ -1057,6 +1057,178 @@ fn northern_lights(world: &mut World) {
         ));
     }
 }
+/// A city crossroads at nightfall, from the shared layout
+/// (`fiveplay_net::arena::downtown_blocks`), closed in by street fronts with
+/// the skyline behind them.
+fn downtown(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    palette: &Palette,
+    models: &Models,
+) {
+    use fiveplay_net::arena::{Street, downtown_blocks};
+    use std::f32::consts::{FRAC_PI_2, PI, TAU};
+    let mut cars = 0;
+    for (centre, size, street) in downtown_blocks() {
+        let (centre, size) = (Vec3::from(centre), Vec3::from(size));
+        let foot = centre - Vec3::Y * size.y * 0.5;
+        // Things on the other half of the map are turned around with it.
+        let turned = if centre.z < 0. { PI } else { 0. };
+        let (model, paint) = match street {
+            Street::Asphalt => {
+                solid(commands, meshes, models.material("asphalt"), centre, size);
+                continue;
+            }
+            Street::Front => {
+                // Too tall to leave the arena from a roof.
+                barrier(commands, centre + Vec3::Y * 4., size + Vec3::Y * 8., 0.);
+                continue;
+            }
+            Street::Lamp => {
+                barrier(commands, centre, size, 0.);
+                // The arm reaches over the street.
+                let yaw = turned + FRAC_PI_2;
+                prop(commands, models, Model::CityLamp, foot, yaw, Vec3::ONE);
+                let over = foot + Quat::from_rotation_y(yaw) * Vec3::new(1.2, 5.4, 0.);
+                glow(commands, over, Color::srgb(1., 0.74, 0.44), 1_500_000., 20.);
+                continue;
+            }
+            Street::Signal => {
+                barrier(commands, centre, size, 0.);
+                prop(
+                    commands,
+                    models,
+                    Model::CityLights,
+                    foot,
+                    turned + 0.8,
+                    Vec3::ONE,
+                );
+                continue;
+            }
+            Street::Car => {
+                cars += 1;
+                // Each pair is a taxi and a red car.
+                let model = if cars % 2 == 0 {
+                    Model::CityTaxi
+                } else {
+                    Model::CityCar
+                };
+                (model, &palette.orange)
+            }
+            Street::Plaza => (Model::CityPlaza, &palette.concrete),
+            Street::Shop => (Model::CityShop, &palette.wall),
+            Street::Tower => (Model::CityTower, &palette.wall),
+            Street::Bus => (Model::CityBus, &palette.metal),
+            Street::Dumpster => (Model::CityDumpster, &palette.teal),
+            Street::Barrier => (Model::CityBarrier, &palette.concrete),
+            Street::Planter => (Model::CityPlanter, &palette.stone),
+            Street::Fountain => (Model::CityFountain, &palette.stone),
+            Street::Kiosk => (Model::CityKiosk, &palette.teal),
+        };
+        if models.available(model) {
+            barrier(commands, centre, size, 0.);
+            fit_along(commands, models, model, centre, size);
+        } else {
+            solid(commands, meshes, paint.clone(), centre, size);
+        }
+    }
+    // Pavements and road paint: flat, just above the asphalt, no collision.
+    let paving = models.material("paving");
+    let paint = models.material("armour");
+    let mut slab = |material: &Handle<StandardMaterial>, x: f32, z: f32, w: f32, d: f32, y: f32| {
+        commands.spawn((
+            Mesh3d(meshes.add(Cuboid::new(w, 0.04, d))),
+            MeshMaterial3d(material.clone()),
+            Transform::from_xyz(x, y - 0.02, z),
+            bevy::light::NotShadowCaster,
+            MapPiece,
+        ));
+    };
+    for (sx, sz) in [(1., 1.), (1., -1.), (-1., 1.), (-1., -1.)] {
+        // The corners' pavements, and the strip along the fronts.
+        slab(&paving, sx * 12.25, sz * 12.25, 11.5, 11.5, 0.03);
+        for k in 0..2 {
+            // Lane marks out to the edges.
+            let far = 21. + k as f32 * 4.;
+            slab(&paint, sx * 1.9, sz * far, 0.16, 2., 0.012);
+            slab(&paint, sx * far, sz * 1.9, 2., 0.16, 0.012);
+        }
+    }
+    for side in [-1., 1.] {
+        slab(&paving, 0., side * 28.6, 60., 2.8, 0.03);
+        slab(&paving, side * 28.6, 0., 2.8, 54.4, 0.03);
+        // Zebra crossings where the streets meet the square.
+        for k in 0..9 {
+            let lane = (k as f32 - 4.) * 1.2;
+            slab(&paint, lane, side * 8., 0.6, 2.2, 0.012);
+            slab(&paint, side * 8., lane, 2.2, 0.6, 0.012);
+        }
+    }
+    // The street fronts.
+    for face in 0..4 {
+        let yaw = face as f32 * FRAC_PI_2;
+        let rotation = Quat::from_rotation_y(yaw);
+        for index in 0..6 {
+            let lane = (index as f32 - 2.5) * 10.4;
+            let height = 11. + ((index * 5 + face * 2) % 4) as f32 * 1.6;
+            let model = if (index + face) % 2 == 0 {
+                Model::CityRowA
+            } else {
+                Model::CityRowB
+            };
+            prop(
+                commands,
+                models,
+                model,
+                rotation * Vec3::new(lane, 0., 31.5),
+                yaw,
+                Vec3::new(10.42, height, 3.2),
+            );
+        }
+    }
+    // The skyline.
+    for k in 0..22 {
+        let angle = k as f32 / 22. * TAU;
+        let radius = 52. + (k * 7 % 5) as f32 * 7.;
+        let width = 9. + (k * 3 % 4) as f32 * 1.5;
+        let model = if k % 2 == 0 {
+            Model::CitySkyscraperA
+        } else {
+            Model::CitySkyscraperB
+        };
+        prop(
+            commands,
+            models,
+            model,
+            Vec3::new(angle.cos() * radius, 0., angle.sin() * radius),
+            k as f32 * 0.4,
+            Vec3::new(width, 9. + (k * 5 % 7) as f32 * 1.9, width),
+        );
+    }
+    // Neon over the shop doors, and the square's own light.
+    let pink = Color::srgb(1., 0.3, 0.7);
+    let blue = Color::srgb(0.3, 0.75, 1.);
+    for side in [-1., 1.] {
+        let at = |x: f32, y: f32, z: f32| Vec3::new(x * side, y, z * side);
+        glow(commands, at(-11.5, 2.4, 15.6), pink, 320_000., 13.);
+        glow(commands, at(-11.5, 2.4, 8.4), blue, 320_000., 13.);
+    }
+    glow(commands, Vec3::new(0., 4.5, 0.), blue, 700_000., 18.);
+}
+/// A coloured light without shadows.
+fn glow(commands: &mut Commands, pos: Vec3, color: Color, intensity: f32, range: f32) {
+    commands.spawn((
+        PointLight {
+            color,
+            intensity,
+            range,
+            shadow_maps_enabled: false,
+            ..default()
+        },
+        Transform::from_translation(pos),
+        MapPiece,
+    ));
+}
 /// Builds the selected map once models are ready, and rebuilds it whenever the
 /// selection changes. Also sets the matching sky and lighting.
 pub fn switch_map(
@@ -1140,6 +1312,18 @@ pub fn switch_map(
             commands.insert_resource(GlobalAmbientLight {
                 color: Color::srgb(0.42, 0.58, 0.95),
                 brightness: 240.,
+                ..default()
+            });
+        }
+        Map::Downtown => {
+            downtown(&mut commands, &mut meshes, &palette, &models);
+            // Nightfall: a violet sky, cool light, and the city's own lamps.
+            clear.0 = Color::srgb(0.14, 0.11, 0.27);
+            sun.illuminance = 4200.;
+            sun.color = Color::srgb(0.74, 0.76, 1.);
+            commands.insert_resource(GlobalAmbientLight {
+                color: Color::srgb(0.66, 0.66, 0.95),
+                brightness: 620.,
                 ..default()
             });
         }
@@ -1243,7 +1427,7 @@ pub fn player_spawn(map: Map, mode: Mode) -> Vec3 {
         Map::Sector05 => Vec3::new(0., 1., 14.),
         Map::Skyreach => Vec3::new(0., 1., 24.),
         Map::Foundry => Vec3::new(0., 1., 16.),
-        Map::Timberline | Map::Glacier => Vec3::new(0., 1., 16.),
+        Map::Timberline | Map::Glacier | Map::Downtown => Vec3::new(0., 1., 16.),
         Map::Range => Vec3::new(0., 1., 23.),
     }
 }

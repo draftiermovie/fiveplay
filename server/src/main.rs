@@ -6,7 +6,7 @@
 //!   check (default 8080, `0` disables it)
 //! - `FIVEPLAY_ROTATION`        maps and modes played in turn, e.g.
 //!   `sector05:ffa,skyreach:tdm,foundry:gun`; maps `sector05`, `skyreach`,
-//!   `foundry`, `timberline`, `glacier`, modes `ffa`, `tdm`, `gun`, `ctf`,
+//!   `foundry`, `timberline`, `glacier`, `downtown`, modes `ffa`, `tdm`, `gun`, `ctf`,
 //!   `koth`, `kc`, `zombies` (default `sector05:ffa,skyreach:ffa`);
 //!   with voting on, only the first match comes from the rotation
 //! - `FIVEPLAY_MATCH_SECONDS`   match length (default 300)

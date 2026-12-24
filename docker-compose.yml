@@ -20,7 +20,7 @@ services:
       - "8080"
     environment:
       # Maps and modes played in turn: sector05 | skyreach | foundry | timberline |
-      # glacier,
+      # glacier | downtown,
       # ffa | tdm | gun (Gun Game) | ctf | koth | kc (Kill Confirmed) |
       # zombies (waves of zombies, everyone together).
       FIVEPLAY_ROTATION: ${FIVEPLAY_ROTATION:-sector05:ffa,skyreach:koth,foundry:ctf,sector05:kc,skyreach:tdm,foundry:gun}

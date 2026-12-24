@@ -5,3 +5,6 @@ online-preview.png
 target-alpine/
 result
 __pycache__/
+*-preview.png
+!assets/**/*-preview.png
+*-thumbnail.png

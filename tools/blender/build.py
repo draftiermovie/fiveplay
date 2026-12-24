@@ -12,6 +12,7 @@ ROOT = HERE.parent.parent
 sys.path.insert(0, str(HERE))
 import bpy
 
+import downtown
 import glacier
 import guns
 import scenery
@@ -70,3 +71,4 @@ save("zombie.blend")
 family(guns, "guns.blend")
 family(scenery, "scenery.blend")
 family(glacier, "glacier.blend")
+family(downtown, "downtown.blend")

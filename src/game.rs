@@ -97,16 +97,19 @@ pub enum Map {
     Timberline,
     /// A polar station at night, snowed in and ringed by ice.
     Glacier,
+    /// A city crossroads at nightfall: shops, buses, taxis and neon.
+    Downtown,
     /// The practice range: only used with `Mode::Range`, so not in `ALL`.
     Range,
 }
 impl Map {
-    pub const ALL: [Map; 5] = [
+    pub const ALL: [Map; 6] = [
         Map::Sector05,
         Map::Skyreach,
         Map::Foundry,
         Map::Timberline,
         Map::Glacier,
+        Map::Downtown,
     ];
     pub fn name(self) -> &'static str {
         match self {
@@ -115,6 +118,7 @@ impl Map {
             Map::Foundry => "FOUNDRY",
             Map::Timberline => "TIMBERLINE",
             Map::Glacier => "GLACIER",
+            Map::Downtown => "DOWNTOWN",
             Map::Range => "RANGE",
         }
     }
@@ -126,6 +130,7 @@ impl Map {
             Map::Foundry => "foundry",
             Map::Timberline => "timberline",
             Map::Glacier => "glacier",
+            Map::Downtown => "downtown",
             Map::Range => "range",
         }
     }

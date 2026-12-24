@@ -56,6 +56,7 @@ pub fn map_id(map: Map) -> u8 {
         Map::Foundry => proto::MAP_FOUNDRY,
         Map::Timberline => proto::MAP_TIMBERLINE,
         Map::Glacier => proto::MAP_GLACIER,
+        Map::Downtown => proto::MAP_DOWNTOWN,
         Map::Range => proto::MAP_RANGE,
     }
 }

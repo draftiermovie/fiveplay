@@ -48,6 +48,7 @@ pub fn parse_rotation(text: &str) -> Rotation {
                 "foundry" => MAP_FOUNDRY,
                 "timberline" => MAP_TIMBERLINE,
                 "glacier" => MAP_GLACIER,
+                "downtown" => MAP_DOWNTOWN,
                 _ => return None,
             };
             let mode = match mode.trim().to_ascii_lowercase().as_str() {
@@ -70,6 +71,7 @@ pub fn map_name(map: u8) -> &'static str {
         MAP_FOUNDRY => "foundry",
         MAP_TIMBERLINE => "timberline",
         MAP_GLACIER => "glacier",
+        MAP_DOWNTOWN => "downtown",
         _ => "sector05",
     }
 }

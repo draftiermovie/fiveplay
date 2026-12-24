@@ -54,13 +54,15 @@ pub const MAP_TIMBERLINE: u8 = 3;
 /// The offline practice range; servers never run it.
 pub const MAP_RANGE: u8 = 4;
 pub const MAP_GLACIER: u8 = 5;
+pub const MAP_DOWNTOWN: u8 = 6;
 /// Every map, in menu order.
-pub const MAPS: [u8; 5] = [
+pub const MAPS: [u8; 6] = [
     MAP_SECTOR05,
     MAP_SKYREACH,
     MAP_FOUNDRY,
     MAP_TIMBERLINE,
     MAP_GLACIER,
+    MAP_DOWNTOWN,
 ];
 
 /// What a player's soldier wears, in one byte: the armour's paint in the low
@@ -253,11 +255,20 @@ pub fn supply_spot(map: u8, index: usize) -> [f32; 2] {
         [18., -20.],
         [-18., 20.],
     ];
+    const DOWNTOWN: [[f32; 2]; SUPPLY_COUNT] = [
+        [0., 21.],
+        [0., -21.],
+        [9., 0.],
+        [-9., 0.],
+        [18., -20.],
+        [-18., 20.],
+    ];
     let spots = match map {
         MAP_SKYREACH => &SKYREACH,
         MAP_FOUNDRY => &FOUNDRY,
         MAP_TIMBERLINE => &TIMBERLINE,
         MAP_GLACIER => &GLACIER,
+        MAP_DOWNTOWN => &DOWNTOWN,
         _ => &SECTOR05,
     };
     spots[index % SUPPLY_COUNT]
@@ -1470,7 +1481,7 @@ mod tests {
         points.extend([rules::base(0), rules::base(1)]);
         // The offline spawns (free for all, team) and the bots' probe.
         points.extend([[0., 0., 16.], [24., 0., 6.], [20., 0., 25.]]);
-        for map in [MAP_TIMBERLINE, MAP_GLACIER] {
+        for map in [MAP_TIMBERLINE, MAP_GLACIER, MAP_DOWNTOWN] {
             let blocks = arena::spawn_cover(map);
             clear_and_symmetric(&blocks, &points);
         }

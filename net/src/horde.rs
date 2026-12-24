@@ -526,9 +526,9 @@ impl Horde {
             z.yaw = turn(z.yaw, (-dir[0]).atan2(-dir[1]), 7. * dt);
         }
         let floor = nav.height_at(z.feet[0], z.feet[2]).unwrap_or(z.feet[1]);
-        // Up a ledge: straight up, until it is only a step.
+        // Up a ledge: straight up, until it is only a step. Also with someone
+        // close by, who may be just out of reach on top.
         if let Some(top) = next.and_then(|c| nav.height(c))
-            && target.is_none()
             && top - z.feet[1] > STEP
         {
             z.feet[1] += 2.4 * dt;

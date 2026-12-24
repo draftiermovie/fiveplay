@@ -517,7 +517,16 @@ fn smoke_test(
             .spawn(Screenshot::primary_window())
             .observe(save_to_disk("glacier-preview.png"));
         *stage = 11;
-    } else if *stage == 11 && t > 25.0 + soak {
+    } else if *stage == 11 && t > 24.0 + soak {
+        session.map = Map::Downtown;
+        actions.0.push(ui::Action::Launch);
+        *stage = 12;
+    } else if *stage == 12 && t > 27.0 + soak {
+        commands
+            .spawn(Screenshot::primary_window())
+            .observe(save_to_disk("downtown-preview.png"));
+        *stage = 13;
+    } else if *stage == 13 && t > 29.0 + soak {
         info!("objective: blue {} red {}", session.blue, session.red);
         for id in board.standings() {
             info!(
