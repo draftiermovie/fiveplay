@@ -3,7 +3,7 @@
 # its own. packaging/alpine/build.sh runs this in an Alpine container.
 # Maintainer: DraftierMovie <342064607+draftiermovie@users.noreply.github.com>
 pkgname=fiveplay
-pkgver=0.16.1
+pkgver=0.16.2
 pkgrel=0
 pkgdesc="Fast arena shooter against bots or other players online"
 url="https://github.com/draftiermovie/fiveplay"
