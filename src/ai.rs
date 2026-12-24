@@ -890,6 +890,11 @@ pub fn bots(
         };
         let start = eye + to.normalize() * 0.6;
         let length = (end - start).length();
+        crate::replay::note(crate::replay::Event::Shot {
+            id: me as u8,
+            from: start,
+            to: end,
+        });
         if length > 0.1 {
             commands.spawn((
                 Mesh3d(meshes.add(Cuboid::new(0.02, 0.02, length))),

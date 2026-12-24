@@ -21,6 +21,9 @@ pub enum Screen {
     Vote,
     /// The list of online servers.
     Servers,
+    /// Watching a replay, and the list of saved ones.
+    Replay,
+    Replays,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Mode {
@@ -163,6 +166,8 @@ pub struct Session {
     pub settings_from: Screen,
     /// Where Resume returns to: the match, or spectating while dead.
     pub paused_from: Screen,
+    /// Where a replay was started: the results or the list.
+    pub replay_from: Screen,
 }
 impl Default for Session {
     fn default() -> Self {
@@ -183,6 +188,7 @@ impl Default for Session {
             elapsed: 0.,
             settings_from: Screen::Menu,
             paused_from: Screen::Playing,
+            replay_from: Screen::Menu,
         }
     }
 }
@@ -278,6 +284,8 @@ pub fn input(
             Screen::Loading => Screen::Loading,
             Screen::Settings => session.settings_from,
             Screen::Controls => Screen::Settings,
+            Screen::Replay => session.replay_from,
+            Screen::Replays => Screen::Profile,
             _ => Screen::Menu,
         };
     }

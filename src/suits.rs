@@ -324,10 +324,12 @@ pub fn wear(
 pub fn dress_bots(
     mut commands: Commands,
     net: Res<crate::net::Net>,
+    session: Res<Session>,
     mut bots: Query<(Entity, &Bot, Option<&mut Suit>)>,
 ) {
+    let told = net.active() || session.screen == Screen::Replay;
     for (entity, bot, suit) in &mut bots {
-        let want = if net.active() {
+        let want = if told {
             Suit::from_byte(bot.suit)
         } else {
             Suit::of_bot(bot.index)

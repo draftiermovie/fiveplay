@@ -12,7 +12,7 @@
 //! - `FIVEPLAY_MATCH_SECONDS`   match length (default 300)
 //! - `FIVEPLAY_VOTE`            `1` (default): players vote on the next map
 //!   and mode after each match; `0`: play the rotation in order
-//! - `FIVEPLAY_MAX_PLAYERS`     1-6 (default 6)
+//! - `FIVEPLAY_MAX_PLAYERS`     1-16 (default 6)
 //! - `FIVEPLAY_NAME`            name shown in players' server browsers
 //! - `FIVEPLAY_BOTS`            bots fill each match up to this many
 //!   combatants while anyone plays (default 4, `0` for none)
@@ -102,7 +102,7 @@ fn main() -> std::process::ExitCode {
     let cfg = Config {
         rotation,
         match_seconds: env("FIVEPLAY_MATCH_SECONDS", 300f32).clamp(30., 3600.),
-        max_players: env("FIVEPLAY_MAX_PLAYERS", MAX_PLAYERS).clamp(1, MAX_PLAYERS),
+        max_players: env("FIVEPLAY_MAX_PLAYERS", ARENA_PLAYERS).clamp(1, MAX_PLAYERS),
         vote: env("FIVEPLAY_VOTE", 1u8) != 0,
         bots: env("FIVEPLAY_BOTS", 4usize).min(MAX_PLAYERS),
         name: clean_server_name(&env("FIVEPLAY_NAME", String::new())),

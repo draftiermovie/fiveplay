@@ -216,7 +216,7 @@ Server settings (Dokploy **Environment** tab or `.env`):
 | `FIVEPLAY_VOTE` | `1` | `1`: players vote on the next map and mode after each match; `0`: play `FIVEPLAY_ROTATION` in order |
 | `FIVEPLAY_ROTATION` | `sector05:ffa,skyreach:tdm,foundry:gun,foundry:ffa,sector05:tdm,skyreach:gun` | Maps (`sector05`, `skyreach`, `foundry`, `timberline`, `glacier`, `downtown`, `metro`) and modes (`ffa`, `tdm`, `gun`, `ctf`, `koth`, `kc`, `zombies`) played in turn; with voting on, only the first match after the server starts comes from it |
 | `FIVEPLAY_MATCH_SECONDS` | `300` | Match length |
-| `FIVEPLAY_MAX_PLAYERS` | `6` | 1–6 |
+| `FIVEPLAY_MAX_PLAYERS` | `6` | 1–16 |
 | `FIVEPLAY_THREADS` | `2` | Worker threads for parallel work (Rayon); never more than the CPU cores present |
 | `FIVEPLAY_PORT` | `7777` | Published UDP port on the host |
 | `FIVEPLAY_AUTO_UPDATE` | `1` | `1`: run the newest release and restart onto each new one; `0`: always run the server built from the repository |

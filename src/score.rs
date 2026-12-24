@@ -5,7 +5,10 @@ use crate::{game::*, save::Career};
 use bevy::prelude::*;
 
 pub const PLAYER: usize = 0;
-pub const COMBATANTS: usize = 7;
+/// Everyone who can be in a match (battle royale), and in the other offline
+/// modes: the player and the bots.
+pub const COMBATANTS: usize = fiveplay_net::MAX_PLAYERS;
+pub const OFFLINE: usize = 7;
 /// Kills needed to win Free For All.
 pub const FFA_LIMIT: u32 = 20;
 /// One kill-feed line: a kill (drawn as `KILLER [WEAPON] VICTIM`, gold
@@ -59,12 +62,24 @@ fn roster<T>(f: impl FnOnce(&Roster) -> T) -> Option<T> {
     ROSTER.read().ok()?.as_ref().map(f)
 }
 
+/// How many take part in the offline match being played (see `Bot::bench`).
+static FIGHTERS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(OFFLINE);
+pub fn set_fighters(count: usize) {
+    FIGHTERS.store(count, std::sync::atomic::Ordering::Relaxed);
+}
+/// Everyone in the offline match being played, the player included.
+pub fn fighters() -> usize {
+    FIGHTERS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 pub fn name(id: usize) -> String {
     if let Some(name) = roster(|r| r.names[id].clone()) {
         return name;
     }
     if id == PLAYER {
         "YOU".into()
+    } else if id >= fighters() {
+        "-".into()
     } else {
         format!("SENTINEL {:02}", id)
     }
@@ -153,6 +168,12 @@ impl Scoreboard {
         weapon: Option<usize>,
         headshot: bool,
     ) {
+        crate::replay::note(crate::replay::Event::Kill {
+            killer: killer as u8,
+            victim: victim as u8,
+            weapon: weapon.unwrap_or(0) as u8,
+            headshot,
+        });
         self.push_line(FeedLine::Kill {
             killer,
             victim,
@@ -164,6 +185,7 @@ impl Scoreboard {
     pub fn set_last_weapon(&mut self, index: usize) {
         if let Some((FeedLine::Kill { weapon, .. }, _)) = self.feed.last_mut() {
             *weapon = Some(index);
+            crate::replay::note_weapon(index);
         }
     }
     fn push_line(&mut self, line: FeedLine) {

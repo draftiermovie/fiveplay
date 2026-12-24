@@ -1061,6 +1061,11 @@ pub fn update(
                     continue;
                 };
                 let (from, to) = (Vec3::from(from), Vec3::from(to));
+                crate::replay::note(crate::replay::Event::Shot {
+                    id: id as u8,
+                    from,
+                    to,
+                });
                 let mut weapon = 0;
                 for (mut bot, _, _) in &mut bots {
                     if bot.id() == id {

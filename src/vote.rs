@@ -5,7 +5,7 @@
 use crate::{
     ai::NavGrid,
     game::*,
-    score::{COMBATANTS, PLAYER},
+    score::{COMBATANTS, OFFLINE, PLAYER},
     world::LoadedMap,
 };
 use bevy::prelude::*;
@@ -75,7 +75,7 @@ impl Vote {
     pub fn start_direct(&mut self, map: Map, mode: Mode) {
         *self = Self {
             seed: 1,
-            voters: COMBATANTS,
+            voters: OFFLINE,
             options: [(map, mode); 3],
             winner: 0,
             direct: true,
@@ -88,7 +88,7 @@ impl Vote {
     pub fn begin(&mut self, seed: u64) {
         *self = Self {
             seed: seed | 1,
-            voters: COMBATANTS,
+            voters: OFFLINE,
             ..default()
         };
         let mut modes = Mode::ALL;
@@ -106,7 +106,7 @@ impl Vote {
             (maps[1], modes[1]),
             (maps[2], modes[2]),
         ];
-        for i in 0..COMBATANTS - 1 {
+        for i in 0..OFFLINE - 1 {
             self.bot_at[i] = 0.6 + self.rand() * 3.6;
             self.bot_pick[i] = self.pick(3);
         }
@@ -252,7 +252,7 @@ pub fn update(
             vote.elapsed += dt;
             vote.timer -= dt;
             let mut changed = false;
-            for i in 0..COMBATANTS - 1 {
+            for i in 0..OFFLINE - 1 {
                 if vote.votes[i + 1].is_none() && vote.elapsed >= vote.bot_at[i] {
                     let pick = vote.bot_pick[i];
                     vote.votes[i + 1] = Some(pick);
@@ -267,7 +267,7 @@ pub fn update(
                     changed = true;
                 }
             }
-            if vote.count() == COMBATANTS || vote.timer <= 0. {
+            if vote.count() == OFFLINE || vote.timer <= 0. {
                 vote.tally();
                 vote.phase = Phase::Reveal;
                 vote.timer = REVEAL_TIME;
@@ -435,10 +435,10 @@ mod tests {
     fn majority_wins_and_votes_lock_after_reveal() {
         let mut v = Vote::default();
         v.begin(7);
-        for voter in 0..COMBATANTS {
+        for voter in 0..OFFLINE {
             v.cast(voter, if voter < 4 { 2 } else { 0 });
         }
-        assert_eq!(v.count(), COMBATANTS);
+        assert_eq!(v.count(), OFFLINE);
         v.tally();
         assert_eq!(v.winner, 2);
         v.phase = Phase::Reveal;

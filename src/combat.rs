@@ -172,6 +172,12 @@ impl Bot {
         self.armour = 0.;
         self.radar = 0.;
     }
+    /// Takes no part in this match (battle royale has more places).
+    pub fn bench(&mut self) {
+        self.revive();
+        self.health = 0.;
+        self.respawn = f32::INFINITY;
+    }
     /// Offline damage from combatant `attacker`, halved by killstreak
     /// armour. Returns true when it kills; the caller records it.
     pub fn hurt(&mut self, damage: f32, attacker: usize) -> bool {

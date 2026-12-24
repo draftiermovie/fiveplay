@@ -15,7 +15,10 @@ pub const VERSION: u8 = 9;
 pub const DEFAULT_PORT: u16 = 7777;
 /// Players per server. The client shows remote players with its six bot
 /// avatars, so this is one local player plus six others at most.
-pub const MAX_PLAYERS: usize = 6;
+/// Places a server has at most (battle royale fills them all).
+pub const MAX_PLAYERS: usize = 16;
+/// Places in the other modes, unless the server's owner wants more.
+pub const ARENA_PLAYERS: usize = 6;
 /// Server simulation and client state-send rate (Hz).
 pub const TICK_RATE: f32 = 30.;
 /// How often the server sends snapshots (Hz).
@@ -695,6 +698,23 @@ impl Writer {
             self.v3(v);
         }
     }
+    /// Positions and speeds take six bytes instead of twelve, as a full
+    /// snapshot has to fit in one datagram: steps of 1/256 m up to 128 m.
+    fn near(&mut self, v: V3) {
+        for c in v {
+            self.u16((c * FINE).round() as i16 as u16);
+        }
+    }
+    /// An angle in 1/65536 turns.
+    fn angle(&mut self, v: f32) {
+        self.u16((v / std::f32::consts::TAU * 65536.).round() as i64 as u16);
+    }
+    fn near_spot(&mut self, v: Option<V3>) {
+        self.u8(v.is_some() as u8);
+        if let Some(v) = v {
+            self.near(v);
+        }
+    }
     fn str(&mut self, s: &str) {
         let bytes = &s.as_bytes()[..s.len().min(255)];
         self.u8(bytes.len() as u8);
@@ -736,6 +756,24 @@ impl<'a> Reader<'a> {
             None
         } else {
             Some(self.v3()?)
+        })
+    }
+    fn near(&mut self) -> Option<V3> {
+        let mut v = [0.; 3];
+        for c in &mut v {
+            *c = self.u16()? as i16 as f32 / FINE;
+        }
+        Some(v)
+    }
+    /// Between minus and plus half a turn.
+    fn angle(&mut self) -> Option<f32> {
+        Some(self.u16()? as i16 as f32 / 65536. * std::f32::consts::TAU)
+    }
+    fn near_spot(&mut self) -> Option<Option<V3>> {
+        Some(if self.u8()? == 0 {
+            None
+        } else {
+            Some(self.near()?)
         })
     }
     fn str(&mut self) -> Option<String> {
@@ -989,13 +1027,13 @@ impl ServerMsg {
                     w.u16(p.deaths);
                     w.u16(p.life);
                     w.u8(p.attacker);
-                    w.v3(p.pos);
-                    w.v3(p.vel);
-                    w.f32(p.yaw);
-                    w.f32(p.pitch);
+                    w.near(p.pos);
+                    w.near(p.vel);
+                    w.angle(p.yaw);
+                    w.angle(p.pitch);
                     w.u8(p.weapon);
                     w.u8(p.suit);
-                    w.spot(p.hook);
+                    w.near_spot(p.hook);
                     w.u8(p.pose);
                     w.u8(p.vote);
                     w.u16(p.ping);
@@ -1180,13 +1218,13 @@ impl ServerMsg {
                         deaths: r.u16()?,
                         life: r.u16()?,
                         attacker: r.u8()?,
-                        pos: r.v3()?,
-                        vel: r.v3()?,
-                        yaw: r.f32()?,
-                        pitch: r.f32()?,
+                        pos: r.near()?,
+                        vel: r.near()?,
+                        yaw: r.angle()?,
+                        pitch: r.angle()?,
                         weapon: r.u8()?,
                         suit: r.u8()?,
-                        hook: r.spot()?,
+                        hook: r.near_spot()?,
                         pose: r.u8()?,
                         vote: r.u8()?,
                         ping: r.u16()?,
@@ -1374,10 +1412,10 @@ mod tests {
                 deaths: 1,
                 life: 2,
                 attacker: NONE,
-                pos: [1., 0.9, -3.],
+                pos: [1., 0.8984375, -3.],
                 vel: [4., 0., 0.],
-                yaw: 0.3,
-                pitch: 0.1,
+                yaw: 0.,
+                pitch: 0.,
                 weapon: 2,
                 suit: 0x13,
                 hook: None,
@@ -1486,7 +1524,7 @@ mod tests {
     ];
     const FINGERPRINT_V7: u64 = 0x632b_21b8_24ad_374d;
     const FINGERPRINT_V8: u64 = 0x9cae_b04e_a740_80ef;
-    const FINGERPRINT_V9: u64 = 0xf293_c3da_3d4d_14e6;
+    const FINGERPRINT_V9: u64 = 0xc8c8_0e38_7d3c_086a;
     #[test]
     fn the_wire_layout_matches_the_protocol_version() {
         let now = fingerprint();

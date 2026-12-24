@@ -349,3 +349,19 @@ best zombie wave {} | beste zombiegolf {} | beste Zombiewelle {} | meilleure vag
 {} matches | {} wedstrijden | {} Matches | {} parties | {} partidas | {} partite | {} partidas | mecze: {} | {} maç | матчей: {} | матчів: {}
 {}% win rate | {}% gewonnen | {}% gewonnen | {} % de victoires | {} % de victorias | {}% di vittorie | {}% de vitórias | {}% wygranych | %{} galibiyet | побед: {}% | перемог: {}%
 You against the zombies | Jij tegen de zombies | Du gegen die Zombies | Vous contre les zombies | Tú contra los zombis | Tu contro gli zombi | Você contra os zumbis | Ty kontra zombie | Zombilere karşı sen | Вы против зомби | Ви проти зомбі
+REPLAY | HERHALING | WIEDERHOLUNG | RALENTI | REPETICIÓN | REPLAY | REPETIÇÃO | POWTÓRKA | TEKRAR | ПОВТОР | ПОВТОР
+REPLAYS | HERHALINGEN | WIEDERHOLUNGEN | RALENTIS | REPETICIONES | REPLAY | REPETIÇÕES | POWTÓRKI | TEKRARLAR | ПОВТОРЫ | ПОВТОРИ
+YOUR BEST KILL | JE BESTE KILL | DEIN BESTER KILL | TON MEILLEUR KILL | TU MEJOR BAJA | LA TUA MIGLIORE UCCISIONE | A TUA MELHOR ELIMINAÇÃO | TWOJE NAJLEPSZE ZABÓJSTWO | EN İYİ ÖLDÜRMEN | ТВОЁ ЛУЧШЕЕ УБИЙСТВО | ТВОЄ НАЙКРАЩЕ ВБИВСТВО
+WATCH | BEKIJK | ANSEHEN | REGARDER | VER | GUARDA | VER | OGLĄDAJ | İZLE | СМОТРЕТЬ | ДИВИТИСЯ
+SAVE REPLAY | HERHALING OPSLAAN | SPEICHERN | ENREGISTRER | GUARDAR REPETICIÓN | SALVA REPLAY | GUARDAR REPETIÇÃO | ZAPISZ POWTÓRKĘ | TEKRARI KAYDET | СОХРАНИТЬ ПОВТОР | ЗБЕРЕГТИ ПОВТОР
+SAVED | OPGESLAGEN | GESPEICHERT | ENREGISTRÉ | GUARDADA | SALVATO | GUARDADA | ZAPISANO | KAYDEDİLDİ | СОХРАНЕНО | ЗБЕРЕЖЕНО
+PAUSE | PAUZE | PAUSE | PAUSE | PAUSA | PAUSA | PAUSA | PAUZA | DURAKLAT | ПАУЗА | ПАУЗА
+FROM BEHIND | VAN ACHTEREN | VON HINTEN | DE DERRIÈRE | DESDE ATRÁS | DA DIETRO | DE TRÁS | ZZA PLECÓW | ARKADAN | СО СПИНЫ | ЗІ СПИНИ
+FIRST PERSON | DOOR JE OGEN | EGO-SICHT | PREMIÈRE PERSONNE | PRIMERA PERSONA | PRIMA PERSONA | PRIMEIRA PESSOA | PIERWSZA OSOBA | BİRİNCİ ŞAHIS | ОТ ПЕРВОГО ЛИЦА | ВІД ПЕРШОЇ ОСОБИ
+DELETE | VERWIJDER | LÖSCHEN | SUPPRIMER | BORRAR | ELIMINA | APAGAR | USUŃ | SİL | УДАЛИТЬ | ВИДАЛИТИ
+DOUBLE KILL | DUBBELE KILL | DOPPELKILL | DOUBLE KILL | BAJA DOBLE | DOPPIA UCCISIONE | ELIMINAÇÃO DUPLA | PODWÓJNE ZABÓJSTWO | ÇİFTE ÖLDÜRME | ДВОЙНОЕ УБИЙСТВО | ПОДВІЙНЕ ВБИВСТВО
+TRIPLE KILL | DRIEDUBBELE KILL | DREIFACHKILL | TRIPLE KILL | BAJA TRIPLE | TRIPLA UCCISIONE | ELIMINAÇÃO TRIPLA | POTRÓJNE ZABÓJSTWO | ÜÇLÜ ÖLDÜRME | ТРОЙНОЕ УБИЙСТВО | ПОТРІЙНЕ ВБИВСТВО
+MULTI KILL | MULTIKILL | MULTIKILL | MULTI KILL | BAJA MÚLTIPLE | UCCISIONE MULTIPLA | ELIMINAÇÃO MÚLTIPLA | WIELOKROTNE ZABÓJSTWO | ÇOKLU ÖLDÜRME | МУЛЬТИУБИЙСТВО | МУЛЬТИВБИВСТВО
+No replays yet. After a match, save your best kill from the results. | Nog geen herhalingen. Sla na een potje je beste kill op bij de uitslag. | Noch keine Wiederholungen. Speichere nach einem Match deinen besten Kill im Ergebnis. | Aucun ralenti. Après un match, enregistre ton meilleur kill depuis les résultats. | Aún no hay repeticiones. Tras una partida, guarda tu mejor baja en los resultados. | Ancora nessun replay. Dopo una partita, salva la tua migliore uccisione dai risultati. | Ainda não há repetições. Depois de uma partida, guarda a tua melhor eliminação nos resultados. | Nie ma jeszcze powtórek. Po meczu zapisz swoje najlepsze zabójstwo w wynikach. | Henüz tekrar yok. Maçtan sonra sonuçlardan en iyi öldürmeni kaydet. | Повторов пока нет. После матча сохрани лучшее убийство на экране результатов. | Повторів ще немає. Після матчу збережи найкраще вбивство на екрані результатів.
+PLAY | SPEEL | ABSPIELEN | LECTURE | REPRODUCIR | RIPRODUCI | REPRODUZIR | ODTWÓRZ | OYNAT | ПУСК | ВІДТВОРИТИ
+BACK | TERUG | ZURÜCK | RETOUR | VOLVER | INDIETRO | VOLTAR | WRÓĆ | GERİ | НАЗАД | НАЗАД

@@ -108,6 +108,15 @@ pub enum Action {
     ResetSettings,
     /// Open the project's page (or the download page in the browser).
     Github,
+    /// Replays: watch or keep the match's best kill, the saved ones, and the
+    /// controls while watching.
+    WatchBest,
+    SaveReplay,
+    Replays,
+    WatchReplay(usize),
+    DeleteReplay(usize),
+    ReplayPause,
+    ReplayEyes,
 }
 /// Window sizes offered in Settings (physical pixels).
 const RESOLUTIONS: [(u32, u32); 3] = [(1920, 1080), (2560, 1440), (3840, 2160)];
@@ -266,7 +275,7 @@ fn sized_panel(
         ))
         .with_children(children);
 }
-fn text(parent: &mut ChildSpawnerCommands, value: &str, size: f32, color: Color) {
+pub fn text(parent: &mut ChildSpawnerCommands, value: &str, size: f32, color: Color) {
     parent.spawn((
         Text::new(crate::lang::tr(value)),
         theme::mono(size, 700),
@@ -274,7 +283,7 @@ fn text(parent: &mut ChildSpawnerCommands, value: &str, size: f32, color: Color)
     ));
 }
 /// Body copy (JetBrains Mono medium).
-fn body(parent: &mut ChildSpawnerCommands, value: &str, size: f32, color: Color) {
+pub fn body(parent: &mut ChildSpawnerCommands, value: &str, size: f32, color: Color) {
     parent.spawn((
         Text::new(crate::lang::tr(value)),
         theme::mono(size, 500),
@@ -282,7 +291,7 @@ fn body(parent: &mut ChildSpawnerCommands, value: &str, size: f32, color: Color)
     ));
 }
 /// Small spaced capitals above a field or a section.
-fn kicker(parent: &mut ChildSpawnerCommands, value: &str, color: Color) {
+pub fn kicker(parent: &mut ChildSpawnerCommands, value: &str, color: Color) {
     parent.spawn((
         Text::new(crate::lang::tr(value)),
         theme::mono(12., 700),
@@ -307,7 +316,7 @@ fn label(parent: &mut ChildSpawnerCommands, value: &str, size: f32, color: Color
     ));
 }
 /// A flat button of `kind`, `height` px tall, filling its container's width.
-fn flat_button(
+pub fn flat_button(
     parent: &mut ChildSpawnerCommands,
     title: &str,
     action: Action,
@@ -415,7 +424,7 @@ fn screen_header(
         });
 }
 /// A fixed-width cell holding a button (rows of buttons side by side).
-fn cell(
+pub fn cell(
     parent: &mut ChildSpawnerCommands,
     width: Val,
     children: impl FnOnce(&mut ChildSpawnerCommands),
@@ -591,6 +600,7 @@ fn screen_title(screen: Screen, session: &Session, board: &Scoreboard) -> String
         Screen::Vote => "VOTE FOR THE NEXT MATCH",
         Screen::Servers => "SERVER BROWSER",
         Screen::Profile => "SERVICE RECORD",
+        Screen::Replay | Screen::Replays => "REPLAYS",
         Screen::Paused => "MATCH PAUSED",
         Screen::Dead => {
             return match board.killed_by {
@@ -791,7 +801,7 @@ fn main_menu(
                         let against = if session.mode == Mode::Zombies {
                             "You against the zombies  /  offline".into()
                         } else {
-                            format!("You + {} bots  /  offline", score::COMBATANTS - 1)
+                            format!("You + {} bots  /  offline", score::OFFLINE - 1)
                         };
                         body(t, &against, 13., Color::WHITE);
                     });
@@ -1124,6 +1134,7 @@ fn menu_screen(
     net: &crate::net::Net,
     updater: &crate::update::Updater,
     browser: &crate::browser::Browser,
+    replays: &crate::replay::Replays,
     window_size: UVec2,
 ) {
     let screen = session.screen;
@@ -1631,7 +1642,11 @@ fn menu_screen(
             return;
         }
         Screen::Profile => {
-            screen_header(root, ui, "PROFILE", "SERVICE RECORD", true, |_| {});
+            screen_header(root, ui, "PROFILE", "SERVICE RECORD", true, |right| {
+                cell(right, px(200), |p| {
+                    flat_button(p, "REPLAYS", Action::Replays, Kind::Secondary, 48., 14.)
+                });
+            });
             let kd = |k: u32, d: u32| format!("{:.2}", k as f32 / d.max(1) as f32);
             root.spawn(Node {
                 flex_grow: 1.,
@@ -1799,6 +1814,34 @@ fn menu_screen(
                     BorderColor::all(theme::BORDER),
                 ))
                 .with_children(standings_table);
+                if let Some((title, saved)) = replays.best() {
+                    p.spawn(Node {
+                        flex_direction: FlexDirection::Row,
+                        align_items: AlignItems::Center,
+                        column_gap: px(10),
+                        width: px(640),
+                        ..default()
+                    })
+                    .with_children(|b| {
+                        b.spawn(Node {
+                            flex_direction: FlexDirection::Column,
+                            row_gap: px(4),
+                            flex_grow: 1.,
+                            ..default()
+                        })
+                        .with_children(|p| {
+                            kicker(p, "YOUR BEST KILL", theme::ONLINE_TEXT);
+                            text(p, title, 13., theme::TEXT);
+                        });
+                        cell(b, px(120), |p| {
+                            flat_button(p, "WATCH", Action::WatchBest, Kind::Primary, 46., 14.)
+                        });
+                        cell(b, px(150), |p| {
+                            let word = if saved { "SAVED" } else { "SAVE REPLAY" };
+                            flat_button(p, word, Action::SaveReplay, Kind::Secondary, 46., 13.)
+                        });
+                    });
+                }
                 p.spawn(Node {
                     flex_direction: FlexDirection::Row,
                     column_gap: px(10),
@@ -1818,6 +1861,11 @@ fn menu_screen(
                     cell(b, Val::Auto, |p| button(p, ui, "MAIN MENU", Action::Back));
                 });
             });
+        }
+        Screen::Replay => crate::replay::watching(root, replays),
+        Screen::Replays => {
+            screen_header(root, ui, "PROFILE", "REPLAYS", true, |_| {});
+            crate::replay::list(root, replays);
         }
         Screen::Servers => {
             screen_header(root, ui, "MULTIPLAYER", "SERVER BROWSER", true, |right| {
@@ -1940,7 +1988,7 @@ fn menu_screen(
         }
         Screen::Dead | Screen::Playing => {}
     }
-    if !from_match || screen != Screen::Settings {
+    if screen != Screen::Replay && (!from_match || screen != Screen::Settings) {
         label(root, &help(settings), 12., theme::HUD_DIM, 10);
     }
 }
@@ -3189,7 +3237,21 @@ pub fn refresh(
         Query<(&mut ImageNode, &mut UiTransform), With<Crosshair>>,
         Single<&Window, With<bevy::window::PrimaryWindow>>,
     ),
-    (board, rebind, objective, spectate, pad, vote, net, updater, browser, streaks, range, waves): (
+    (
+        board,
+        rebind,
+        objective,
+        spectate,
+        pad,
+        vote,
+        net,
+        updater,
+        browser,
+        streaks,
+        range,
+        waves,
+        replays,
+    ): (
         Res<Scoreboard>,
         Res<Rebind>,
         Res<crate::objective::Objective>,
@@ -3202,6 +3264,7 @@ pub fn refresh(
         Res<crate::streaks::Streaks>,
         Res<crate::practice::Range>,
         Res<crate::horde::Waves>,
+        Res<crate::replay::Replays>,
     ),
 ) {
     let screen = session.screen;
@@ -3450,6 +3513,8 @@ pub fn refresh(
             } else if dead {
                 // A faint red wash over the kill-cam and spectator view.
                 Color::srgba(0.35, 0.02, 0.02, 0.12)
+            } else if screen == Screen::Replay {
+                Color::NONE
             } else if screen == Screen::Paused {
                 theme::BG.with_alpha(0.86)
             } else {
@@ -3482,6 +3547,7 @@ pub fn refresh(
                     &net,
                     &updater,
                     &browser,
+                    &replays,
                     window.physical_size(),
                 );
             }
@@ -3511,6 +3577,7 @@ pub fn interact(
         mut range,
         career,
         mut waves,
+        mut replays,
     ): (
         ResMut<Scoreboard>,
         ResMut<Rebind>,
@@ -3524,6 +3591,7 @@ pub fn interact(
         ResMut<crate::practice::Range>,
         Res<Career>,
         ResMut<crate::horde::Waves>,
+        ResMut<crate::replay::Replays>,
     ),
 ) {
     for action in actions.0.drain(..) {
@@ -3622,6 +3690,7 @@ pub fn interact(
                 objective.reset();
                 supplies.reset();
                 waves.launch();
+                replays.reset();
                 *spectate = default();
                 session.notice_time = 0.;
                 session.damage = 0.;
@@ -3641,13 +3710,13 @@ pub fn interact(
                 // some are hopeless.
                 let levels = fiveplay_net::skill::lineup(session.elapsed.to_bits() as u64);
                 for (mut bot, mut transform, mut visibility) in &mut bots {
-                    bot.skill = fiveplay_net::skill::Skill::new(levels[bot.index]);
+                    bot.skill = fiveplay_net::skill::Skill::new(levels[bot.index % levels.len()]);
                     bot.revive();
                     transform.translation = crate::world::spawn_point(bot.index);
                     *visibility = Visibility::Inherited;
                     // Only the player and the dead.
-                    if session.mode == Mode::Zombies {
-                        bot.health = 0.;
+                    if session.mode == Mode::Zombies || bot.id() >= score::fighters() {
+                        bot.bench();
                         *visibility = Visibility::Hidden;
                     }
                 }
@@ -3677,6 +3746,28 @@ pub fn interact(
                 state.0 = Screen::Loading;
             }
             Action::Profile => session.screen = Screen::Profile,
+            Action::WatchBest => replays.watch_best(&mut session, arsenal.selected),
+            Action::SaveReplay => {
+                replays.save();
+                state.0 = Screen::Loading;
+            }
+            Action::Replays => {
+                replays.refresh();
+                session.screen = Screen::Replays;
+            }
+            Action::WatchReplay(i) => replays.watch_saved(i, &mut session, arsenal.selected),
+            Action::DeleteReplay(i) => {
+                replays.delete(i);
+                state.0 = Screen::Loading;
+            }
+            Action::ReplayPause => {
+                replays.toggle_pause();
+                state.0 = Screen::Loading;
+            }
+            Action::ReplayEyes => {
+                replays.toggle_eyes();
+                state.0 = Screen::Loading;
+            }
             Action::Quit => {
                 exit.write(AppExit::Success);
             }
@@ -3685,6 +3776,8 @@ pub fn interact(
                 session.screen = match session.screen {
                     Screen::Settings => session.settings_from,
                     Screen::Controls => Screen::Settings,
+                    Screen::Replay => session.replay_from,
+                    Screen::Replays => Screen::Profile,
                     _ => Screen::Menu,
                 };
             }
@@ -3911,14 +4004,20 @@ pub struct ScoreCell {
     row: usize,
     col: usize,
 }
+/// A row of a standings table, gone while nobody is in that place.
+#[derive(Component)]
+pub struct ScoreRow(usize);
 /// A standings table whose cells `standings` fills every frame.
 fn standings_table(p: &mut ChildSpawnerCommands) {
     for row in 0..=score::COMBATANTS {
-        p.spawn(Node {
-            flex_direction: FlexDirection::Row,
-            padding: UiRect::vertical(px(2)),
-            ..default()
-        })
+        p.spawn((
+            ScoreRow(row),
+            Node {
+                flex_direction: FlexDirection::Row,
+                padding: UiRect::vertical(px(2)),
+                ..default()
+            },
+        ))
         .with_children(|r| {
             for (col, width) in [(0, 230.), (1, 80.), (2, 80.), (3, 70.), (4, 80.)] {
                 r.spawn(Node {
@@ -3950,12 +4049,25 @@ pub fn standings(
     board: Res<Scoreboard>,
     keys: Res<ButtonInput<KeyCode>>,
     mut cells: Query<(&ScoreCell, &mut Text, &mut TextColor)>,
+    mut rows: Query<(&ScoreRow, &mut Node)>,
     mut panels: Query<&mut Visibility, With<ScorePanel>>,
 ) {
     // Empty places (named `-`) stay empty rows at the bottom.
     let empty = |id: usize| score::name(id) == "-";
     let mut order = board.standings();
     order.sort_by_key(|&id| empty(id));
+    let present = order.iter().filter(|&&id| !empty(id)).count();
+    for (row, mut node) in &mut rows {
+        // Never fewer than the usual places, so the table keeps its size.
+        let display = if row.0 <= present.max(score::OFFLINE) {
+            Display::Flex
+        } else {
+            Display::None
+        };
+        if node.display != display {
+            node.display = display;
+        }
+    }
     for (cell, mut text, mut color) in &mut cells {
         let value = if cell.row == 0 {
             color.0 = theme::TEXT_MUTED;

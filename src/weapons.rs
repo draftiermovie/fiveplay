@@ -939,6 +939,11 @@ pub fn update(
             arsenal.shell = Some(((-dir.x).atan2(-dir.z), dir.y.clamp(-1., 1.).asin()));
         } else {
             crate::bolts::spawn(&mut commands, &models, origin + dir * 0.4, dir, true);
+            crate::replay::note(crate::replay::Event::Shot {
+                id: 0,
+                from: origin + dir * 0.6,
+                to: origin + dir * weapon.range,
+            });
             net.queue(ClientMsg::Shot {
                 from: (origin + dir * 0.6).to_array(),
                 to: (origin + dir * weapon.range).to_array(),
@@ -1050,6 +1055,11 @@ pub fn update(
         let end = origin + direction * nearest;
         let start = origin + base * Vec3::new(0.25, -0.2, -0.9);
         let length = (end - start).length();
+        crate::replay::note(crate::replay::Event::Shot {
+            id: 0,
+            from: start,
+            to: end,
+        });
         net.queue(ClientMsg::Shot {
             from: start.to_array(),
             to: end.to_array(),
@@ -1133,6 +1143,7 @@ fn reload_pose(t: f32) -> (f32, f32) {
 pub fn hold(
     time: Res<Time>,
     session: Res<Session>,
+    replays: Res<crate::replay::Replays>,
     mut arsenal: ResMut<Arsenal>,
     player: Single<&Player>,
     mouse: Res<ButtonInput<MouseButton>>,
@@ -1141,7 +1152,8 @@ pub fn hold(
     mut hands: Query<(&LeftHand, &mut Transform), Without<ViewGun>>,
     mut was: Local<Hold>,
 ) {
-    if session.screen != Screen::Playing {
+    let watching = session.screen == Screen::Replay && replays.through_eyes();
+    if session.screen != Screen::Playing && !watching {
         for mut tr in &mut guns {
             tr.scale = Vec3::ZERO;
         }

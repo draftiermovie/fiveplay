@@ -6,14 +6,14 @@ use crate::{
     combat::Bot,
     game::*,
     player::Player,
-    score::{self, COMBATANTS, Roster},
+    score::{self, OFFLINE, Roster},
     theme,
     weapons::{Arsenal, recoil_step},
 };
 use bevy::prelude::*;
 
 /// Distance from the firing line (z = `LINE`) and x of each target.
-const TARGETS: [(f32, f32); COMBATANTS - 1] = [
+const TARGETS: [(f32, f32); OFFLINE - 1] = [
     (8., -5.),
     (15., 0.),
     (20., 10.),
@@ -126,6 +126,9 @@ pub fn update(
     let dt = time.delta_secs();
     for (mut bot, mut tr, mut visibility) in &mut bots {
         let i = bot.index;
+        if i >= TARGETS.len() {
+            continue;
+        }
         if bot.health <= 0. {
             // `hurt` sets the respawn time of a match; targets are quicker.
             bot.respawn = bot.respawn.min(DOWN) - dt;

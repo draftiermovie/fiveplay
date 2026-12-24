@@ -26,7 +26,7 @@ impl Default for Config {
             rotation: vec![(MAP_SECTOR05, MODE_FFA)],
             match_seconds: 300.,
             results_seconds: 10.,
-            max_players: MAX_PLAYERS,
+            max_players: ARENA_PLAYERS,
             vote: true,
             bots: 4,
             name: clean_server_name(""),
@@ -478,6 +478,10 @@ impl Game {
         tied[self.random() % tied.len()]
     }
 
+    /// Places in the match being played.
+    pub(crate) fn slots(&self) -> usize {
+        self.cfg.max_players.min(MAX_PLAYERS)
+    }
     fn join(&mut self, addr: SocketAddr, name: &str, token: u64) {
         if let Some(id) = self.id_of(addr) {
             // A resent hello: the welcome was probably lost.
@@ -509,7 +513,7 @@ impl Game {
             self.send(addr, ServerMsg::Welcome { id: id as u8 });
             return;
         }
-        let slots = self.cfg.max_players.min(MAX_PLAYERS);
+        let slots = self.slots();
         let free = (0..slots).find(|&i| self.players[i].is_none());
         // A full server makes room by sending a bot home.
         let Some(id) = free.or_else(|| self.drop_bot()) else {
@@ -1284,7 +1288,7 @@ impl Game {
             phase: self.phase,
             players: self.humans() as u8,
             bots: (self.count() - self.humans()) as u8,
-            max_players: self.cfg.max_players.min(MAX_PLAYERS) as u8,
+            max_players: self.slots() as u8,
         }
     }
 
@@ -1382,7 +1386,7 @@ impl Game {
             self.remaining,
             self.humans(),
             self.count() - self.humans(),
-            self.cfg.max_players.min(MAX_PLAYERS),
+            self.slots(),
             names.join(",")
         )
     }
@@ -2111,7 +2115,7 @@ mod tests {
     #[test]
     fn join_welcome_full_and_resend() {
         let mut g = game(MODE_FFA);
-        for i in 0..MAX_PLAYERS {
+        for i in 0..ARENA_PLAYERS {
             hello(&mut g, 1000 + i as u16, "p");
         }
         g.outbox.clear();
@@ -2132,7 +2136,7 @@ mod tests {
             },
         );
         assert_eq!(g.outbox[0].1, ServerMsg::Welcome { id: 0 });
-        assert_eq!(g.count(), MAX_PLAYERS);
+        assert_eq!(g.count(), ARENA_PLAYERS);
     }
 
     #[test]

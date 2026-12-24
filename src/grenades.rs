@@ -590,7 +590,14 @@ fn dazzle(boxes: &[(V3, V3)], pos: V3, eye: Vec3, view: Vec3) -> f32 {
 }
 
 /// A frag's flash and bang, a flashbang, or a smoke cloud.
-fn burst(commands: &mut Commands, state: &mut Grenades, settings: &Settings, kind: u8, at: Vec3) {
+pub fn burst(
+    commands: &mut Commands,
+    state: &mut Grenades,
+    settings: &Settings,
+    kind: u8,
+    at: Vec3,
+) {
+    crate::replay::note(crate::replay::Event::Blast { kind, at });
     if kind == grenade::KIND_SMOKE {
         let looks = state.looks.as_ref().unwrap();
         let (puff, material) = (looks.puff.clone(), looks.puff_material.clone());

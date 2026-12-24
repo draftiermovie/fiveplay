@@ -1506,7 +1506,7 @@ pub fn build(
         // The arena is built by `switch_map` once the models have loaded.
         0 if loaded.0.is_none() => {}
         1 => {
-            for i in 0..6 {
+            for i in 0..crate::score::COMBATANTS - 1 {
                 let p = spawn_point(i);
                 commands
                     .spawn((
@@ -1552,7 +1552,7 @@ pub fn spawn_point(i: usize) -> Vec3 {
     Vec3::new(
         if i % 2 == 0 { -22. } else { 22. },
         0.,
-        -20. + (i / 2) as f32 * 20.,
+        -20. + (i % 6 / 2) as f32 * 20.,
     )
 }
 /// Where the player (re)deploys on each map.
@@ -1615,7 +1615,7 @@ pub fn animate(
         }
     }
     // Orbit behind menus, but hold the player's view while a match is paused.
-    if session.screen != Screen::Playing && !match_paused(&session) {
+    if !matches!(session.screen, Screen::Playing | Screen::Replay) && !match_paused(&session) {
         let t = time.elapsed_secs() * 0.07;
         // Under the ceiling where there is one.
         let (radius, height, target) = if session.map == Map::Metro {

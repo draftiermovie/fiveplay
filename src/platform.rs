@@ -52,6 +52,21 @@ pub mod storage {
     pub fn get(key: &str) -> Option<String> {
         local()?.get_item(key).ok()?
     }
+    /// The names after `prefix` of everything stored under it.
+    pub fn keys(prefix: &str) -> Vec<String> {
+        let Some(s) = local() else {
+            return Vec::new();
+        };
+        (0..s.length().unwrap_or(0))
+            .filter_map(|i| s.key(i).ok()?)
+            .filter_map(|k| k.strip_prefix(prefix).map(str::to_string))
+            .collect()
+    }
+    pub fn remove(key: &str) {
+        if let Some(s) = local() {
+            let _ = s.remove_item(key);
+        }
+    }
     pub fn set(key: &str, value: &str) {
         if let Some(s) = local() {
             if s.set_item(key, value).is_err() {

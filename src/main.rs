@@ -12,6 +12,7 @@ mod controls;
 mod crash;
 mod embedded;
 mod feedback;
+mod files;
 mod game;
 mod gamepad;
 mod graphics;
@@ -27,6 +28,7 @@ mod objective;
 mod platform;
 mod player;
 mod practice;
+mod replay;
 mod save;
 mod score;
 mod script;
@@ -154,6 +156,7 @@ fn main() {
     .init_resource::<touch::Touch>()
     .init_resource::<practice::Range>()
     .init_resource::<horde::Waves>()
+    .init_resource::<replay::Replays>()
     .insert_resource(saved.career)
     .init_resource::<ui::Actions>()
     .add_observer(ui::activate)
@@ -227,6 +230,7 @@ fn main() {
             )
                 .chain(),
             (
+                (replay::record, replay::show, replay::progress).chain(),
                 combat::effects,
                 (soldier::animate, horde::animate),
                 (soldier::paint, soldier::hold, hook::ropes),

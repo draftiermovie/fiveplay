@@ -8,6 +8,8 @@
 //!   `unfire`, `aim`, `unaim`
 //! - `at x y z yaw pitch` (feet; degrees), `look yaw pitch`, `weapon <n>`
 //! - `foe <bot> x y z yaw weapon pose speed`: keeps a bot there, posed
+//! - `click <button>` (see `play`), `end` (the clock runs out), `results`
+//!   (waits for them)
 //! - `hurt <bot>`: kills a bot (offline), `shot <file>`, `log <text>`, `exit`
 use crate::{
     combat::Bot,
@@ -25,6 +27,7 @@ pub struct Run {
     start: Option<String>,
     read: bool,
     since: f32,
+    begun: bool,
     foes: Vec<Foe>,
 }
 
@@ -87,13 +90,19 @@ pub fn play(
             });
         }
     }
-    if session.screen != Screen::Playing {
+    run.begun |= session.screen == Screen::Playing;
+    if !run.begun || session.screen == Screen::Loading {
         return;
     }
     // As slowly as the game itself runs on a machine without a graphics card.
     run.since += time.delta_secs().min(0.05);
     while run.lines.first().is_some_and(|l| l.0 <= run.since) {
-        let (_, line) = run.lines.remove(0);
+        let (at, line) = run.lines.remove(0);
+        if line == "results" && session.screen != Screen::Results {
+            run.lines.insert(0, (at, line));
+            run.since = at;
+            break;
+        }
         let (what, rest) = line.split_once(' ').unwrap_or((&line, ""));
         let numbers: Vec<f32> = rest
             .split_whitespace()
@@ -163,6 +172,18 @@ pub fn play(
                     session.kills,
                 );
             }
+            "results" => {}
+            "end" => session.remaining = 0.,
+            "click" => match rest {
+                "best" => actions.0.push(Action::WatchBest),
+                "save" => actions.0.push(Action::SaveReplay),
+                "eyes" => actions.0.push(Action::ReplayEyes),
+                "back" => actions.0.push(Action::Back),
+                "profile" => actions.0.push(Action::Profile),
+                "replays" => actions.0.push(Action::Replays),
+                "replay" => actions.0.push(Action::WatchReplay(0)),
+                other => error!("script: cannot click {other:?}"),
+            },
             "exit" => {
                 exit.write(AppExit::Success);
             }
@@ -175,8 +196,12 @@ pub fn play(
 
 #[derive(Resource, Default)]
 pub struct Posed(Vec<Foe>);
-pub fn pose(posed: Option<Res<Posed>>, mut bots: Query<(&mut Bot, &mut Transform)>) {
-    let Some(posed) = posed else {
+pub fn pose(
+    posed: Option<Res<Posed>>,
+    session: Res<Session>,
+    mut bots: Query<(&mut Bot, &mut Transform)>,
+) {
+    let Some(posed) = posed.filter(|_| session.screen == Screen::Playing) else {
         return;
     };
     for (mut bot, mut tr) in &mut bots {

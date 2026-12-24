@@ -194,7 +194,7 @@ impl Game {
     /// Adds or removes bots so the match has `cfg.bots` combatants while
     /// anyone is playing, and none when nobody is.
     pub(crate) fn manage_bots(&mut self) {
-        let slots = self.cfg.max_players.min(MAX_PLAYERS);
+        let slots = self.slots();
         // Against zombies people are on their own.
         let want = if self.humans() == 0 || self.mode() == MODE_HORDE {
             0
