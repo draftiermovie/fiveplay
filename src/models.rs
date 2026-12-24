@@ -91,9 +91,23 @@ pub enum Model {
     CityRowB,
     CitySkyscraperA,
     CitySkyscraperB,
+    MetroTrain,
+    MetroPlatform,
+    MetroSteps,
+    MetroPillar,
+    MetroBench,
+    MetroOffice,
+    MetroGates,
+    MetroVending,
+    MetroCart,
+    MetroWall,
+    MetroWallSign,
+    MetroTunnel,
+    MetroTrack,
+    MetroCeiling,
 }
 impl Model {
-    pub const ALL: [Model; 78] = [
+    pub const ALL: [Model; 92] = [
         Model::PlatformLargeGrass,
         Model::GroundTile,
         Model::Platform,
@@ -172,6 +186,20 @@ impl Model {
         Model::CityRowB,
         Model::CitySkyscraperA,
         Model::CitySkyscraperB,
+        Model::MetroTrain,
+        Model::MetroPlatform,
+        Model::MetroSteps,
+        Model::MetroPillar,
+        Model::MetroBench,
+        Model::MetroOffice,
+        Model::MetroGates,
+        Model::MetroVending,
+        Model::MetroCart,
+        Model::MetroWall,
+        Model::MetroWallSign,
+        Model::MetroTunnel,
+        Model::MetroTrack,
+        Model::MetroCeiling,
     ];
     pub fn path(self) -> &'static str {
         match self {
@@ -253,6 +281,20 @@ impl Model {
             Model::CityRowB => "models/city-row-b.glb",
             Model::CitySkyscraperA => "models/city-skyscraper-a.glb",
             Model::CitySkyscraperB => "models/city-skyscraper-b.glb",
+            Model::MetroTrain => "models/metro-train.glb",
+            Model::MetroPlatform => "models/metro-platform.glb",
+            Model::MetroSteps => "models/metro-steps.glb",
+            Model::MetroPillar => "models/metro-pillar.glb",
+            Model::MetroBench => "models/metro-bench.glb",
+            Model::MetroOffice => "models/metro-office.glb",
+            Model::MetroGates => "models/metro-gates.glb",
+            Model::MetroVending => "models/metro-vending.glb",
+            Model::MetroCart => "models/metro-cart.glb",
+            Model::MetroWall => "models/metro-wall.glb",
+            Model::MetroWallSign => "models/metro-wall-sign.glb",
+            Model::MetroTunnel => "models/metro-tunnel.glb",
+            Model::MetroTrack => "models/metro-track.glb",
+            Model::MetroCeiling => "models/metro-ceiling.glb",
         }
     }
     /// Unscaled bounds for models fitted to arena collision geometry. The
@@ -307,6 +349,18 @@ impl Models {
         self.parts
             .get(model as usize)
             .is_some_and(|parts| !parts.is_empty())
+    }
+    /// The same as `add`, casting no shadow: ceilings, and walls that stand
+    /// between the light and the room.
+    pub fn add_unshadowed(&self, parent: &mut ChildSpawnerCommands, model: Model) {
+        for part in self.parts.get(model as usize).into_iter().flatten() {
+            parent.spawn((
+                Mesh3d(part.mesh.clone()),
+                MeshMaterial3d(part.material.clone()),
+                part.transform,
+                bevy::light::NotShadowCaster,
+            ));
+        }
     }
     /// Spawns the meshes of `model` as children of the entity being built.
     pub fn add(&self, parent: &mut ChildSpawnerCommands, model: Model) {

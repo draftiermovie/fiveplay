@@ -143,7 +143,7 @@ impl Grenades {
             return Vec::new();
         };
         if self.cover.as_ref().is_none_or(|(m, _)| *m != map) {
-            self.cover = Some((map, arena::spawn_cover(crate::supply::map_id(map))));
+            self.cover = Some((map, arena::solids(crate::supply::map_id(map))));
         }
         self.cover.as_ref().map(|c| c.1.clone()).unwrap_or_default()
     }

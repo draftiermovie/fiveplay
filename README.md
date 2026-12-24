@@ -115,7 +115,7 @@ Every model is made for FivePlay in [Blender](https://www.blender.org) by the Py
 ![Some of the models](docs/models.png)
 
 - `kit.py`: the modelling helpers and every material's colour. Materials with the same name are shared by all models in the game; weapon skins repaint the one called `paint`, and `team` takes the player's colour.
-- `guns.py`, `scenery.py`, `sentinel.py`, `zombie.py`, `glacier.py`, `downtown.py`: the models themselves, in metres.
+- `guns.py`, `scenery.py`, `sentinel.py`, `zombie.py`, `glacier.py`, `downtown.py`, `metro.py`: the models themselves, in metres.
 - `build.py`: writes `assets/models/*.glb`, and `art/*.blend` for looking at and trying things in Blender.
 - `render.py`: renders pictures of the models.
 
@@ -214,7 +214,7 @@ Server settings (Dokploy **Environment** tab or `.env`):
 | `FIVEPLAY_NAME` | `FIVEPLAY SERVER` | Name shown in players' server browsers (letters, digits, spaces and `-_.!'#`, up to 24 characters) |
 | `FIVEPLAY_BOTS` | `4` | Bots fill each match up to this many combatants while anyone plays; `0` for none |
 | `FIVEPLAY_VOTE` | `1` | `1`: players vote on the next map and mode after each match; `0`: play `FIVEPLAY_ROTATION` in order |
-| `FIVEPLAY_ROTATION` | `sector05:ffa,skyreach:tdm,foundry:gun,foundry:ffa,sector05:tdm,skyreach:gun` | Maps (`sector05`, `skyreach`, `foundry`, `timberline`, `glacier`, `downtown`) and modes (`ffa`, `tdm`, `gun`, `ctf`, `koth`, `kc`, `zombies`) played in turn; with voting on, only the first match after the server starts comes from it |
+| `FIVEPLAY_ROTATION` | `sector05:ffa,skyreach:tdm,foundry:gun,foundry:ffa,sector05:tdm,skyreach:gun` | Maps (`sector05`, `skyreach`, `foundry`, `timberline`, `glacier`, `downtown`, `metro`) and modes (`ffa`, `tdm`, `gun`, `ctf`, `koth`, `kc`, `zombies`) played in turn; with voting on, only the first match after the server starts comes from it |
 | `FIVEPLAY_MATCH_SECONDS` | `300` | Match length |
 | `FIVEPLAY_MAX_PLAYERS` | `6` | 1–6 |
 | `FIVEPLAY_THREADS` | `2` | Worker threads for parallel work (Rayon); never more than the CPU cores present |
@@ -268,6 +268,7 @@ Each match's map is chosen in the pre-match vote.
 - **Timberline**: a woodland clearing at golden hour. A two-step rock outcrop in the middle (the hill), a 1 m stone ridge along each end, pines, boulders and fallen logs for cover, ringed by cliffs and forest. Its layout lives in the shared `net` crate (`arena::timberline_blocks`), so the client draws exactly what the server's bots walk on and see through; like Foundry it is point-symmetric and keeps every spawn, base, supply box and the hill clear (checked by a test).
 - **Glacier**: a polar station at night, under northern lights and light snow. A landing pad in the middle (the hill), station modules with warm windows whose roofs can be climbed from a crate, fuel tanks and blocks of ice for cover, ringed by the walls of a glacier. Its layout is `arena::glacier_blocks`, shared and tested like Timberline's.
 - **Downtown**: a city crossroads at nightfall. A square with fountains in the middle (the hill), corner shops whose roofs can be climbed from the dumpster beside them, apartment blocks, parked buses and taxis, roadworks and neon signs, closed in by street fronts with a skyline behind them. Point-symmetric, from `arena::downtown_blocks`.
+- **Metro**: the subway station under Downtown. Trains stand at an island platform (the hill), tracks run into dark tunnels, and the ticket halls beside them have offices to climb. It has a ceiling, so grenades bounce back down and the grappling hook has something to hold on to anywhere. Point-symmetric, from `arena::metro_blocks`.
 
 The vote card images in `assets/ui/maps/` are captured from the menu camera: `FIVEPLAY_THUMBNAIL=foundry cargo run` saves `foundry-thumbnail.png` with the UI hidden and exits; scale it to 640x360.
 

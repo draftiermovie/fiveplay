@@ -49,6 +49,7 @@ pub fn parse_rotation(text: &str) -> Rotation {
                 "timberline" => MAP_TIMBERLINE,
                 "glacier" => MAP_GLACIER,
                 "downtown" => MAP_DOWNTOWN,
+                "metro" => MAP_METRO,
                 _ => return None,
             };
             let mode = match mode.trim().to_ascii_lowercase().as_str() {
@@ -72,6 +73,7 @@ pub fn map_name(map: u8) -> &'static str {
         MAP_TIMBERLINE => "timberline",
         MAP_GLACIER => "glacier",
         MAP_DOWNTOWN => "downtown",
+        MAP_METRO => "metro",
         _ => "sector05",
     }
 }
@@ -904,7 +906,7 @@ impl Game {
     fn cover_boxes(&mut self) -> Vec<(V3, V3)> {
         let map = self.current().0;
         if self.cover.as_ref().is_none_or(|(m, _)| *m != map) {
-            self.cover = Some((map, arena::spawn_cover(map)));
+            self.cover = Some((map, arena::solids(map)));
         }
         self.cover.as_ref().map(|c| c.1.clone()).unwrap_or_default()
     }

@@ -199,6 +199,7 @@ pub struct UiAssets {
     pub map_timberline: Handle<Image>,
     pub map_glacier: Handle<Image>,
     pub map_downtown: Handle<Image>,
+    pub map_metro: Handle<Image>,
 }
 impl UiAssets {
     /// Every texture the loading screen waits on.
@@ -211,6 +212,7 @@ impl UiAssets {
             &self.map_timberline,
             &self.map_glacier,
             &self.map_downtown,
+            &self.map_metro,
         ]
         .into_iter()
     }
@@ -629,6 +631,7 @@ fn map_image(ui: &UiAssets, map: Map) -> Handle<Image> {
         Map::Timberline => ui.map_timberline.clone(),
         Map::Glacier => ui.map_glacier.clone(),
         Map::Downtown => ui.map_downtown.clone(),
+        Map::Metro => ui.map_metro.clone(),
         // Never shown: the range is not on the map strip.
         Map::Range => ui.map_sector05.clone(),
     }
@@ -3128,6 +3131,7 @@ pub fn setup(mut commands: Commands, assets: Res<AssetServer>, mut images: ResMu
         map_timberline: assets.load("ui/maps/timberline.png"),
         map_glacier: assets.load("ui/maps/glacier.png"),
         map_downtown: assets.load("ui/maps/downtown.png"),
+        map_metro: assets.load("ui/maps/metro.png"),
     });
     commands.insert_resource(Crosshairs {
         images: CROSSHAIRS
@@ -4260,6 +4264,7 @@ fn vote_cards(p: &mut ChildSpawnerCommands, ui: &UiAssets, vote: &crate::vote::V
                 Map::Timberline => ui.map_timberline.clone(),
                 Map::Glacier => ui.map_glacier.clone(),
                 Map::Downtown => ui.map_downtown.clone(),
+                Map::Metro => ui.map_metro.clone(),
             };
             let mut frame = ImageNode::new(image);
             frame.color = base;

@@ -886,6 +886,7 @@ pub(crate) fn map_of(id: u8) -> Map {
         proto::MAP_TIMBERLINE => Map::Timberline,
         proto::MAP_GLACIER => Map::Glacier,
         proto::MAP_DOWNTOWN => Map::Downtown,
+        proto::MAP_METRO => Map::Metro,
         _ => Map::Sector05,
     }
 }

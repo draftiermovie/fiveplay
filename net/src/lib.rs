@@ -55,14 +55,16 @@ pub const MAP_TIMBERLINE: u8 = 3;
 pub const MAP_RANGE: u8 = 4;
 pub const MAP_GLACIER: u8 = 5;
 pub const MAP_DOWNTOWN: u8 = 6;
+pub const MAP_METRO: u8 = 7;
 /// Every map, in menu order.
-pub const MAPS: [u8; 6] = [
+pub const MAPS: [u8; 7] = [
     MAP_SECTOR05,
     MAP_SKYREACH,
     MAP_FOUNDRY,
     MAP_TIMBERLINE,
     MAP_GLACIER,
     MAP_DOWNTOWN,
+    MAP_METRO,
 ];
 
 /// What a soldier is doing, for everyone else's animations.
@@ -308,12 +310,21 @@ pub fn supply_spot(map: u8, index: usize) -> [f32; 2] {
         [18., -20.],
         [-18., 20.],
     ];
+    const METRO: [[f32; 2]; SUPPLY_COUNT] = [
+        [0., 23.],
+        [0., -23.],
+        [17., 0.],
+        [-17., 0.],
+        [18., -21.],
+        [-18., 21.],
+    ];
     let spots = match map {
         MAP_SKYREACH => &SKYREACH,
         MAP_FOUNDRY => &FOUNDRY,
         MAP_TIMBERLINE => &TIMBERLINE,
         MAP_GLACIER => &GLACIER,
         MAP_DOWNTOWN => &DOWNTOWN,
+        MAP_METRO => &METRO,
         _ => &SECTOR05,
     };
     spots[index % SUPPLY_COUNT]
@@ -1561,7 +1572,7 @@ mod tests {
         points.extend([rules::base(0), rules::base(1)]);
         // The offline spawns (free for all, team) and the bots' probe.
         points.extend([[0., 0., 16.], [24., 0., 6.], [20., 0., 25.]]);
-        for map in [MAP_TIMBERLINE, MAP_GLACIER, MAP_DOWNTOWN] {
+        for map in [MAP_TIMBERLINE, MAP_GLACIER, MAP_DOWNTOWN, MAP_METRO] {
             let blocks = arena::spawn_cover(map);
             clear_and_symmetric(&blocks, &points);
         }

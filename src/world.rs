@@ -175,6 +175,18 @@ fn prop(
         })
         .id()
 }
+/// A piece of an indoor map's shell: like `prop`, but casts no shadow.
+fn shell(commands: &mut Commands, models: &Models, model: Model, pos: Vec3, yaw: f32, scale: Vec3) {
+    commands
+        .spawn((
+            Transform::from_translation(pos)
+                .with_rotation(Quat::from_rotation_y(yaw))
+                .with_scale(scale),
+            Visibility::default(),
+            MapPiece,
+        ))
+        .with_children(|p| models.add_unshadowed(p, model));
+}
 /// A model with a matching box collider.
 fn block(commands: &mut Commands, models: &Models, model: Model, pos: Vec3, yaw: f32, scale: f32) {
     prop(commands, models, model, pos, yaw, Vec3::splat(scale));
@@ -1215,6 +1227,119 @@ fn downtown(
     }
     glow(commands, Vec3::new(0., 4.5, 0.), blue, 700_000., 18.);
 }
+/// Metro: the subway station under Downtown, from the same blocks as the
+/// server (`fiveplay_net::arena::metro_blocks`), with tiled walls, tracks
+/// that vanish into tunnels, and a ceiling (which hooks hold on to).
+fn metro(commands: &mut Commands, meshes: &mut Assets<Mesh>, palette: &Palette, models: &Models) {
+    use fiveplay_net::arena::{METRO_CEILING, Metro, metro_blocks};
+    use std::f32::consts::FRAC_PI_2;
+    for (centre, size, metro) in metro_blocks() {
+        let (centre, size) = (Vec3::from(centre), Vec3::from(size));
+        let (model, paint) = match metro {
+            Metro::Floor => {
+                solid(commands, meshes, models.material("paving"), centre, size);
+                continue;
+            }
+            Metro::Wall => {
+                barrier(commands, centre, size, 0.);
+                continue;
+            }
+            Metro::Platform => (Model::MetroPlatform, &palette.concrete),
+            Metro::Steps => (Model::MetroSteps, &palette.concrete),
+            Metro::Train => (Model::MetroTrain, &palette.metal),
+            Metro::Pillar => (Model::MetroPillar, &palette.wall),
+            Metro::Kiosk => (Model::CityKiosk, &palette.teal),
+            Metro::Bench => (Model::MetroBench, &palette.stone),
+            Metro::Office => (Model::MetroOffice, &palette.wall),
+            Metro::Gates => (Model::MetroGates, &palette.metal),
+            Metro::Vending => (Model::MetroVending, &palette.teal),
+            Metro::Cart => (Model::MetroCart, &palette.hazard),
+            Metro::Barrier => (Model::CityBarrier, &palette.concrete),
+        };
+        if models.available(model) {
+            barrier(commands, centre, size, 0.);
+            fit_along(commands, models, model, centre, size);
+        } else {
+            solid(commands, meshes, paint.clone(), centre, size);
+        }
+    }
+    // The tracks, on a darker bed.
+    let bed = models.material("asphalt");
+    for side in [-1., 1.] {
+        commands.spawn((
+            Mesh3d(meshes.add(Cuboid::new(3.4, 0.02, 60.))),
+            MeshMaterial3d(bed.clone()),
+            Transform::from_xyz(side * 8.2, 0.01, 0.),
+            bevy::light::NotShadowCaster,
+            MapPiece,
+        ));
+        for k in 0..15 {
+            let at = Vec3::new(side * 8.2, 0., -28. + k as f32 * 4.);
+            let scale = Vec3::new(4., 0.1, 2.6);
+            prop(commands, models, Model::MetroTrack, at, FRAC_PI_2, scale);
+        }
+    }
+    // The walls, with a tunnel where a track runs into one.
+    for face in 0..4 {
+        let yaw = face as f32 * FRAC_PI_2;
+        let rotation = Quat::from_rotation_y(yaw);
+        let mut stretch = |model, x: f32, width: f32, deep: f32| {
+            let at = rotation * Vec3::new(x, 0., 30. - 0.05);
+            let scale = Vec3::new(width, METRO_CEILING, deep);
+            shell(commands, models, model, at, yaw, scale);
+        };
+        if face % 2 == 0 {
+            for x in [-8.2, 8.2] {
+                stretch(Model::MetroTunnel, x, 5., 0.6);
+            }
+            stretch(Model::MetroWallSign, 0., 11.4, 0.4);
+            for side in [-1., 1.] {
+                stretch(Model::MetroWall, side * 15.35, 9.3, 0.4);
+                stretch(Model::MetroWallSign, side * 25., 10., 0.4);
+            }
+        } else {
+            for index in 0..6 {
+                let model = if index % 2 == 0 {
+                    Model::MetroWall
+                } else {
+                    Model::MetroWallSign
+                };
+                stretch(model, (index as f32 - 2.5) * 10., 10., 0.4);
+            }
+        }
+    }
+    // The ceiling with its strip lights.
+    barrier(
+        commands,
+        Vec3::Y * (METRO_CEILING + 0.5),
+        Vec3::new(62., 1., 62.),
+        0.,
+    );
+    for i in 0..6 {
+        for k in 0..6 {
+            let at = Vec3::new((i as f32 - 2.5) * 10., 0., (k as f32 - 2.5) * 10.);
+            shell(
+                commands,
+                models,
+                Model::MetroCeiling,
+                at + Vec3::Y * (METRO_CEILING - 0.15),
+                0.,
+                Vec3::new(10., 0.6, 10.),
+            );
+        }
+    }
+    let white = Color::srgb(0.86, 0.93, 1.);
+    let warm = Color::srgb(1., 0.72, 0.42);
+    for side in [-1., 1.] {
+        let at = |x: f32, y: f32, z: f32| Vec3::new(x * side, y, z * side);
+        glow(commands, at(0., 5.8, 6.), white, 900_000., 20.);
+        glow(commands, at(-20., 5.8, 12.), white, 900_000., 22.);
+        glow(commands, at(-20., 5.8, -14.), white, 700_000., 20.);
+        glow(commands, at(-18.4, 2., 6.6), warm, 220_000., 9.);
+        // A train's headlights down the open track.
+        glow(commands, at(-8.2, 1.4, -2.4), warm, 300_000., 12.);
+    }
+}
 /// A coloured light without shadows.
 fn glow(commands: &mut Commands, pos: Vec3, color: Color, intensity: f32, range: f32) {
     commands.spawn((
@@ -1327,6 +1452,19 @@ pub fn switch_map(
                 ..default()
             });
         }
+        Map::Metro => {
+            metro(&mut commands, &mut meshes, &palette, &models);
+            // Underground: strip lights, and a cool even fill. The "sun" has
+            // no ceiling to get through, as the ceiling casts no shadow.
+            clear.0 = Color::srgb(0.01, 0.01, 0.015);
+            sun.illuminance = 2600.;
+            sun.color = Color::srgb(0.9, 0.95, 1.);
+            commands.insert_resource(GlobalAmbientLight {
+                color: Color::srgb(0.8, 0.86, 1.),
+                brightness: 420.,
+                ..default()
+            });
+        }
         Map::Skyreach => {
             skyreach(&mut commands, &mut meshes, &models);
             clear.0 = Color::srgb(0.47, 0.71, 0.94);
@@ -1427,7 +1565,7 @@ pub fn player_spawn(map: Map, mode: Mode) -> Vec3 {
         Map::Sector05 => Vec3::new(0., 1., 14.),
         Map::Skyreach => Vec3::new(0., 1., 24.),
         Map::Foundry => Vec3::new(0., 1., 16.),
-        Map::Timberline | Map::Glacier | Map::Downtown => Vec3::new(0., 1., 16.),
+        Map::Timberline | Map::Glacier | Map::Downtown | Map::Metro => Vec3::new(0., 1., 16.),
         Map::Range => Vec3::new(0., 1., 23.),
     }
 }
@@ -1479,8 +1617,14 @@ pub fn animate(
     // Orbit behind menus, but hold the player's view while a match is paused.
     if session.screen != Screen::Playing && !match_paused(&session) {
         let t = time.elapsed_secs() * 0.07;
-        camera.translation = Vec3::new(t.cos() * 27., 18., t.sin() * 27.);
-        camera.look_at(Vec3::ZERO, Vec3::Y);
+        // Under the ceiling where there is one.
+        let (radius, height, target) = if session.map == Map::Metro {
+            (22.5, 5.6, Vec3::Y * 2.2)
+        } else {
+            (27., 18., Vec3::ZERO)
+        };
+        camera.translation = Vec3::new(t.cos() * radius, height, t.sin() * radius);
+        camera.look_at(target, Vec3::Y);
     }
 }
 

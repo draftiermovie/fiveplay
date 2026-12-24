@@ -1,6 +1,8 @@
 //! Cover geometry and spawn scoring shared by the client and dedicated server.
 
-use crate::{MAP_DOWNTOWN, MAP_FOUNDRY, MAP_GLACIER, MAP_RANGE, MAP_SKYREACH, MAP_TIMBERLINE, V3};
+use crate::{
+    MAP_DOWNTOWN, MAP_FOUNDRY, MAP_GLACIER, MAP_METRO, MAP_RANGE, MAP_SKYREACH, MAP_TIMBERLINE, V3,
+};
 use std::cmp::Ordering;
 
 #[derive(Clone, Copy)]
@@ -338,6 +340,96 @@ pub fn downtown_blocks() -> Vec<(V3, V3, Street)> {
     blocks
 }
 
+/// What a Metro block is made of (how the client draws it).
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Metro {
+    Floor,
+    /// The tiled walls around the station.
+    Wall,
+    /// The island platform between the tracks (the hill) and the side ones.
+    Platform,
+    /// A big step up to something higher.
+    Steps,
+    /// A subway car.
+    Train,
+    /// A tiled column up to the ceiling.
+    Pillar,
+    /// The news stand on the platform.
+    Kiosk,
+    Bench,
+    /// The ticket office; the steps beside it lead onto its roof.
+    Office,
+    /// Ticket gates.
+    Gates,
+    Vending,
+    /// A track workers' cart.
+    Cart,
+    Barrier,
+}
+/// The underside of the Metro's ceiling (m).
+pub const METRO_CEILING: f32 = 7.;
+/// Metro's collidable geometry: (centre, size, metro). The subway station
+/// under Downtown: an island platform (the hill) between two tracks with
+/// trains standing in them, side platforms, and ticket halls whose offices
+/// can be climbed. Point-symmetric like the other layouts, and it keeps the
+/// same places clear (see the tests).
+pub fn metro_blocks() -> Vec<(V3, V3, Metro)> {
+    use Metro::*;
+    let mut blocks = vec![
+        ([0., -0.5, 0.], [60., 1., 60.], Floor),
+        ([0., 6., -30.5], [62., 12., 1.], Wall),
+        ([0., 6., 30.5], [62., 12., 1.], Wall),
+        ([-30.5, 6., 0.], [1., 12., 62.], Wall),
+        ([30.5, 6., 0.], [1., 12., 62.], Wall),
+        ([0., 0.5, 0.], [10., 1., 24.], Platform),
+    ];
+    // One half of the station; the other is the same turned 180 degrees.
+    let half = [
+        // The island platform.
+        ([0., 0.25, 12.7], [6., 0.5, 1.4], Steps),
+        ([-3.4, 3.5, 7.5], [0.8, 7., 0.8], Pillar),
+        ([3.4, 3.5, 7.5], [0.8, 7., 0.8], Pillar),
+        ([0., 2.2, 5.6], [2.4, 2.4, 1.8], Kiosk),
+        ([-3.4, 1.25, 3.2], [0.7, 0.5, 2.2], Bench),
+        // On the tracks: two coupled cars, and beyond them the work cart.
+        ([-8.2, 1.7, 5.], [2.8, 3.4, 12.], Train),
+        ([-8.2, 1.7, 18.], [2.8, 3.4, 12.], Train),
+        ([-8.2, 0.6, -12.], [2., 1.2, 3.4], Cart),
+        // The side platform.
+        ([-14.2, 0.5, -11.], [4.4, 1., 12.], Platform),
+        ([-14.2, 3.5, -7.], [0.8, 7., 0.8], Pillar),
+        ([-14.2, 3.5, -15.], [0.8, 7., 0.8], Pillar),
+        ([-15.6, 1.25, -11.], [0.7, 0.5, 2.2], Bench),
+        // The ticket hall.
+        ([-18.4, 1.6, 10.], [5., 3.2, 5.], Office),
+        ([-18.4, 1.1, 13.5], [3., 2.2, 2.], Steps),
+        ([-18.4, 0.55, 15.5], [3., 1.1, 2.], Steps),
+        ([-20., 0.55, -5.2], [3.6, 1.1, 0.6], Gates),
+        ([-28.4, 1.05, 11.], [1.1, 2.1, 2.6], Vending),
+        ([-24.6, 3.5, 13.], [0.8, 7., 0.8], Pillar),
+        ([-24.6, 3.5, -9.], [0.8, 7., 0.8], Pillar),
+        ([-13., 3.5, 5.], [0.8, 7., 0.8], Pillar),
+        ([-12.6, 0.55, 22.], [3.4, 1.1, 0.8], Barrier),
+        ([3.6, 0.55, 19.6], [3.4, 1.1, 0.8], Barrier),
+        ([-13., 0.55, 11.6], [0.8, 1.1, 3.4], Barrier),
+    ];
+    for (pos, size, metro) in half {
+        blocks.push((pos, size, metro));
+        blocks.push(([-pos[0], pos[1], -pos[2]], size, metro));
+    }
+    blocks
+}
+
+/// Everything a grenade bounces off: the cover, and the ceiling of a map
+/// that has one (bots neither see nor walk on ceilings).
+pub fn solids(map: u8) -> Vec<(V3, V3)> {
+    let mut boxes = spawn_cover(map);
+    if map == MAP_METRO {
+        boxes.push(([0., METRO_CEILING + 5., 0.], [62., 10., 62.]));
+    }
+    boxes
+}
+
 /// Interior cover bounding boxes. The server has no physics world, so the
 /// spawn check uses the same Foundry blocks and interior cover dimensions.
 pub fn spawn_cover(map: u8) -> Vec<(V3, V3)> {
@@ -361,6 +453,12 @@ pub fn spawn_cover(map: u8) -> Vec<(V3, V3)> {
     }
     if map == MAP_DOWNTOWN {
         return downtown_blocks()
+            .into_iter()
+            .map(|(p, size, _)| (p, size))
+            .collect();
+    }
+    if map == MAP_METRO {
+        return metro_blocks()
             .into_iter()
             .map(|(p, size, _)| (p, size))
             .collect();
