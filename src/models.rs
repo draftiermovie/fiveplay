@@ -105,9 +105,18 @@ pub enum Model {
     MetroTunnel,
     MetroTrack,
     MetroCeiling,
+    HavenHouse,
+    HavenHouseRed,
+    HavenHouseBlue,
+    HavenBarn,
+    HavenHay,
+    HavenFence,
+    HavenStep,
+    Glider,
+    ArmourPlate,
 }
 impl Model {
-    pub const ALL: [Model; 92] = [
+    pub const ALL: [Model; 101] = [
         Model::PlatformLargeGrass,
         Model::GroundTile,
         Model::Platform,
@@ -200,6 +209,15 @@ impl Model {
         Model::MetroTunnel,
         Model::MetroTrack,
         Model::MetroCeiling,
+        Model::HavenHouse,
+        Model::HavenHouseRed,
+        Model::HavenHouseBlue,
+        Model::HavenBarn,
+        Model::HavenHay,
+        Model::HavenFence,
+        Model::HavenStep,
+        Model::Glider,
+        Model::ArmourPlate,
     ];
     pub fn path(self) -> &'static str {
         match self {
@@ -295,6 +313,15 @@ impl Model {
             Model::MetroTunnel => "models/metro-tunnel.glb",
             Model::MetroTrack => "models/metro-track.glb",
             Model::MetroCeiling => "models/metro-ceiling.glb",
+            Model::HavenHouse => "models/haven-house.glb",
+            Model::HavenHouseRed => "models/haven-house-red.glb",
+            Model::HavenHouseBlue => "models/haven-house-blue.glb",
+            Model::HavenBarn => "models/haven-barn.glb",
+            Model::HavenHay => "models/haven-hay.glb",
+            Model::HavenFence => "models/haven-fence.glb",
+            Model::HavenStep => "models/haven-step.glb",
+            Model::Glider => "models/glider.glb",
+            Model::ArmourPlate => "models/armour-plate.glb",
         }
     }
     /// Unscaled bounds for models fitted to arena collision geometry. The
@@ -308,6 +335,7 @@ impl Model {
             Model::SectorRoof => Vec3::new(1., 0.24142136, 1.),
             Model::SectorCrate => Vec3::splat(0.5),
             Model::SkyRocks => Vec3::new(0.654, 0.4, 0.661),
+            Model::HavenFence => Vec3::new(1., 1., 0.55),
             _ => Vec3::ONE,
         }
     }

@@ -22,7 +22,8 @@ services:
       # Maps and modes played in turn: sector05 | skyreach | foundry | timberline |
       # glacier | downtown | metro,
       # ffa | tdm | gun (Gun Game) | ctf | koth | kc (Kill Confirmed) |
-      # zombies (waves of zombies, everyone together).
+      # zombies (waves of zombies, everyone together). Battle royale for 16:
+      # haven:royale.
       FIVEPLAY_ROTATION: ${FIVEPLAY_ROTATION:-sector05:ffa,skyreach:koth,foundry:ctf,sector05:kc,skyreach:tdm,foundry:gun}
       # Codes of maps made in the map editor (FPMAP-..., separated by commas):
       # custom1, custom2, ... in the rotation, and sometimes in the vote.

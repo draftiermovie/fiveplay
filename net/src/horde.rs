@@ -10,7 +10,7 @@
 //! `LAST_WAVE` waves wins; everyone down at once loses.
 use crate::{
     V3,
-    nav::{CELLS, Cell, Nav, STEP, cell_of, centre, index},
+    nav::{Cell, Nav, STEP},
 };
 use std::{cmp::Reverse, collections::BinaryHeap};
 
@@ -194,8 +194,8 @@ impl Horde {
             zombies: Vec::new(),
             waiting: 0,
             over: None,
+            way: Vec::new(),
             nav: Nav::crawling(map),
-            way: vec![None; CELLS * CELLS],
             think: 0.,
             spawn: 0.,
             next_id: *IDS.start(),
@@ -341,7 +341,7 @@ impl Horde {
             let Some(cell) = self.nav.nearest(x, z) else {
                 continue;
             };
-            let [x, z] = centre(cell);
+            let [x, z] = self.nav.centre(cell);
             let spot = [x, self.nav.height(cell).unwrap_or(0.), z];
             let near = prey
                 .iter()
@@ -389,19 +389,20 @@ impl Horde {
     /// Fills `way` from every living player outwards.
     fn find_ways(&mut self, prey: &[Prey]) {
         let nav = &self.nav;
-        let mut cost = vec![f32::INFINITY; CELLS * CELLS];
-        self.way = vec![None; CELLS * CELLS];
+        let cells = nav.size * nav.size;
+        let mut cost = vec![f32::INFINITY; cells];
+        self.way = vec![None; cells];
         let mut open = BinaryHeap::new();
         for p in prey {
             let (x, z) = (p.feet[0], p.feet[2]);
-            let cell = cell_of(x, z).filter(|&c| nav.height(c).is_some());
+            let cell = nav.cell_of(x, z).filter(|&c| nav.height(c).is_some());
             if let Some(cell) = cell.or_else(|| nav.nearest(x, z)) {
-                cost[index(cell)] = 0.;
+                cost[nav.index(cell)] = 0.;
                 open.push((Reverse(0u32), cell));
             }
         }
         while let Some((Reverse(key), to)) = open.pop() {
-            let here = cost[index(to)];
+            let here = cost[nav.index(to)];
             if key > (here * 100.) as u32 {
                 continue;
             }
@@ -417,7 +418,7 @@ impl Horde {
                 (-1, -1),
             ] {
                 let (i, j) = (to.0 as i32 + di, to.1 as i32 + dj);
-                if i < 0 || j < 0 || i >= CELLS as i32 || j >= CELLS as i32 {
+                if i < 0 || j < 0 || i >= nav.size as i32 || j >= nav.size as i32 {
                     continue;
                 }
                 let from = (i as usize, j as usize);
@@ -437,9 +438,9 @@ impl Horde {
                 let step = if straight { 1. } else { 1.415 }
                     + if rise > STEP { 3. + rise * 2. } else { 0. };
                 let total = here + step;
-                if total < cost[index(from)] {
-                    cost[index(from)] = total;
-                    self.way[index(from)] = Some(to);
+                if total < cost[nav.index(from)] {
+                    cost[nav.index(from)] = total;
+                    self.way[nav.index(from)] = Some(to);
                     open.push((Reverse((total * 100.) as u32), from));
                 }
             }
@@ -502,13 +503,13 @@ impl Horde {
                 return None;
             }
         }
-        let Some(here) = cell_of(z.feet[0], z.feet[2]) else {
+        let Some(here) = nav.cell_of(z.feet[0], z.feet[2]) else {
             return None;
         };
-        let next = self.way[index(here)];
+        let next = self.way[nav.index(here)];
         let aim = match (target, next) {
             (Some(p), _) => [p.feet[0], p.feet[2]],
-            (_, Some(cell)) => centre(cell),
+            (_, Some(cell)) => nav.centre(cell),
             // In the player's own cell, or boxed in: go straight for them.
             _ => prey
                 .iter()
@@ -627,9 +628,9 @@ mod tests {
         // Open floor, the hill, and a spread of everything one can stand on.
         let mut spots = vec![[0., 0.], [24., 6.]];
         spots.extend((0..6).map(|k| [spawn_point(k)[0], spawn_point(k)[2]]));
-        for j in (3..CELLS).step_by(9) {
-            for i in (3 + map as usize..CELLS).step_by(9) {
-                spots.push(centre((i, j)));
+        for j in (3..h.nav.size).step_by(9) {
+            for i in (3 + map as usize..h.nav.size).step_by(9) {
+                spots.push(h.nav.centre((i, j)));
             }
         }
         for [x, z] in spots {

@@ -28,7 +28,14 @@ const KNIFE_REACH: f32 = 2.;
 /// Seconds between target choices and between path searches.
 const THINK: f32 = 0.25;
 const REPATH: f32 = 1.;
-const NAMES: [&str; 6] = ["VIPER", "NOVA", "RAVEN", "ONYX", "BLITZ", "EMBER"];
+const NAMES: [&str; 16] = [
+    "VIPER", "NOVA", "RAVEN", "ONYX", "BLITZ", "EMBER", "ROOK", "SABLE", "FLINT", "ECHO", "JINX",
+    "COBRA", "MAKO", "ORBIT", "PIKE", "WREN",
+];
+/// How near another bot has to be before a bot in battle royale fights it.
+const BOTS_APART: f32 = 11.;
+/// Bots in battle royale jog when nobody is about: it is a long way.
+const JOG: f32 = 5.4;
 
 /// What a bot is thinking.
 pub struct Brain {
@@ -37,6 +44,8 @@ pub struct Brain {
     path: Vec<[f32; 2]>,
     path_goal: Option<[f32; 2]>,
     repath: f32,
+    /// No way there: do not look again before `repath` is up.
+    lost: bool,
     think: f32,
     cooldown: f32,
     target: Option<usize>,
@@ -60,6 +69,8 @@ pub struct Brain {
     climb: Option<(V3, V3, f32)>,
     /// Seconds of killstreak radar left: it knows where everyone is.
     pub radar: f32,
+    /// Where it wants to land (battle royale).
+    pub landing: Option<[f32; 2]>,
 }
 /// What a bot did to someone this tick.
 struct Attack {
@@ -88,6 +99,7 @@ impl Brain {
             path: Vec::new(),
             path_goal: None,
             repath: 0.,
+            lost: false,
             think: index as f32 * 0.05,
             cooldown: 1. + index as f32 * 0.15,
             target: None,
@@ -103,6 +115,7 @@ impl Brain {
             charge: false,
             climb: None,
             radar: 0.,
+            landing: None,
         }
     }
     pub fn name(&self) -> String {
@@ -119,6 +132,7 @@ struct Body {
     chest: V3,
     speed: f32,
     yaw: f32,
+    bot: bool,
 }
 
 /// Facing angle for a direction on the floor (the protocol's yaw: 0 looks
@@ -198,6 +212,13 @@ impl Game {
         // Against zombies people are on their own.
         let want = if self.humans() == 0 || self.mode() == MODE_HORDE {
             0
+        } else if let Some(r) = self.royale.as_ref().filter(|_| self.cfg.bots > 0) {
+            // A full island, but nobody new once the zone is closing.
+            if r.open() && self.phase == PHASE_PLAYING {
+                slots
+            } else {
+                self.count()
+            }
         } else {
             self.cfg.bots.min(slots)
         };
@@ -241,8 +262,7 @@ impl Game {
         };
         let playing = self.phase == PHASE_PLAYING;
         let now = self.now;
-        // Against zombies the dead wait for the end of the wave.
-        let respawns = self.mode() != MODE_HORDE;
+        let respawns = self.respawns();
         // Dead bots come back once the respawn delay is over.
         for &id in &bots {
             let ready = self.players[id]
@@ -266,6 +286,7 @@ impl Game {
                     chest: [feet[0], feet[1] + 1.2, feet[2]],
                     speed: p.vel[0].hypot(p.vel[2]),
                     yaw: p.yaw,
+                    bot: p.bot.is_some(),
                 })
             })
             .collect();
@@ -327,8 +348,12 @@ impl Game {
                 },
                 None,
             );
+            let damage = self
+                .royale
+                .as_ref()
+                .map_or(DAMAGE, |r| r.best_gun(shooter).1);
             if hit && !self.shielded(victim, from) {
-                self.damage(victim, shooter, DAMAGE, false);
+                self.damage(victim, shooter, damage, false);
             }
         }
     }
@@ -341,6 +366,9 @@ impl Game {
         let enemies = |b: &&Body| b.id != id && (!team_mode(mode) || b.team != me.team);
         // Smoke hides players from bots as it does from people.
         let clouds = self.smoke_centres();
+        if self.royale.is_some() && self.glide(id, me.feet, dt, nav) {
+            return None;
+        }
         let mut dice = || self.random() as f32 / (1u64 << 31) as f32;
         let (a, b, c, d) = (dice(), dice(), dice(), dice());
         let hurt_time = self.players[id].as_ref().map_or(99., |p| p.hurt_time);
@@ -375,6 +403,7 @@ impl Game {
         let panic = brain.blunder.is(Mistake::Panic);
         let blind = brain.blind > 0. || dreaming;
         let (radar, before) = (brain.radar > 0., brain.target);
+        let battle = self.royale.is_some();
         let visible = |b: &Body| {
             if blind {
                 return false;
@@ -382,11 +411,18 @@ impl Game {
             let (dx, dz) = (b.chest[0] - eye[0], b.chest[2] - eye[2]);
             let d = dx.hypot(dz);
             let facing = (dx * ahead.0 + dz * ahead.1) / d.max(0.01);
+            // In battle royale bots leave each other be from further off, or
+            // most would be gone before the zone moves.
+            if battle && b.bot && d > BOTS_APART && b.id as u8 != shot_by {
+                return false;
+            }
             let aware =
                 radar || before == Some(b.id) || b.id as u8 == shot_by || skill.notices(d, facing);
             aware && !nav.blocked(eye, b.chest) && !grenade::smoke_blocks(eye, b.chest, &clouds)
         };
         let goal = self.bot_goal(id, me, bodies);
+        // Somewhere in the next circle, to wander to.
+        let royale = self.royale.as_ref().map(|r| (r.zone, r.best_gun(id).0));
         let attacker = self.players[id].as_ref().map_or(NONE, |p| p.attacker);
         let health = self.players[id].as_ref().map_or(0., |p| p.health);
         // The nearest medkit that is there, not too far away.
@@ -448,6 +484,13 @@ impl Game {
         if brain.roam_time <= 0. || brain.roam.is_some_and(there) {
             brain.roam_time = 4. + r1 * 5.;
             brain.roam = (r2 > skill.sense).then(|| {
+                if let Some((zone, _)) = royale {
+                    let (angle, away) = (r3 * std::f32::consts::TAU, r4 * zone.next_radius * 0.8);
+                    return [
+                        zone.next[0] + angle.cos() * away,
+                        zone.next[1] + angle.sin() * away,
+                    ];
+                }
                 let spot = spawn_point((r3 * 5.99) as usize);
                 [spot[0], spot[2]]
             });
@@ -523,21 +566,23 @@ impl Game {
                     let moved_goal = brain
                         .path_goal
                         .is_none_or(|p| (p[0] - g.pos[0]).hypot(p[1] - g.pos[1]) > 2.);
-                    if brain.path.is_empty() || brain.repath <= 0. || moved_goal {
+                    let look = !brain.lost && (brain.path.is_empty() || moved_goal);
+                    if look || brain.repath <= 0. {
                         brain.repath = REPATH;
                         brain.path_goal = Some(g.pos);
                         brain.path = match (
                             nav.nearest(me.feet[0], me.feet[2]),
-                            nav.nearest(g.pos[0], g.pos[1]),
+                            nav.nearest_reached(g.pos[0], g.pos[1]),
                         ) {
                             (Some(a), Some(b)) => nav
                                 .path(a, b)
                                 .unwrap_or_default()
                                 .into_iter()
-                                .map(nav::centre)
+                                .map(|c| nav.centre(c))
                                 .collect(),
                             _ => Vec::new(),
                         };
+                        brain.lost = brain.path.is_empty();
                     }
                     while brain.path.first().is_some_and(|p| flat_to(*p) < 0.4) {
                         brain.path.remove(0);
@@ -545,7 +590,8 @@ impl Game {
                     if let Some(next) = brain.path.first() {
                         let (dx, dz) = (next[0] - me.feet[0], next[1] - me.feet[2]);
                         let d = dx.hypot(dz).max(0.01);
-                        want = [dx / d * RUN, dz / d * RUN];
+                        let run = if royale.is_some() { JOG } else { RUN };
+                        want = [dx / d * run, dz / d * run];
                     }
                 }
             }
@@ -639,6 +685,11 @@ impl Game {
                 let own_speed = want[0].hypot(want[1]);
                 let chance =
                     skill.hit_chance(distance, t.speed, own_speed) * if panic { 0.3 } else { 1. };
+                let chance = if battle && t.bot {
+                    chance * 0.35
+                } else {
+                    chance
+                };
                 let hit = r4 < chance;
                 let end = if hit {
                     t.chest
@@ -670,8 +721,12 @@ impl Game {
         p.weapon = if mode == MODE_GUN {
             gun_weapon(p.kills)
         } else {
-            0
+            royale.map_or(0, |(_, gun)| gun)
         };
+        if royale.is_some() {
+            self.bot_loot(id);
+            return shot;
+        }
         // A hurt bot walking over a medkit takes it.
         if health < 100. {
             let medkit = (0..SUPPLY_COUNT).find(|&i| {
@@ -685,6 +740,42 @@ impl Game {
             }
         }
         shot
+    }
+
+    /// Still in the air at the start of a battle royale: glides on towards
+    /// its landing. Returns whether it is.
+    fn glide(&mut self, id: usize, feet: V3, dt: f32, nav: &nav::Nav) -> bool {
+        let Some(p) = self.players[id].as_mut() else {
+            return false;
+        };
+        if p.pose != pose::GLIDE {
+            return false;
+        }
+        let wish = p
+            .bot
+            .as_ref()
+            .and_then(|b| b.landing)
+            .unwrap_or([feet[0], feet[2]]);
+        let Some(cell) = nav.nearest_open(wish[0], wish[1]) else {
+            return false;
+        };
+        let to = nav.centre(cell);
+        let floor = nav.height(cell).unwrap_or(0.);
+        let (dx, dz) = (to[0] - feet[0], to[1] - feet[2]);
+        let d = dx.hypot(dz).max(0.01);
+        let step = (royale::GLIDE_SPEED * 0.85 * dt).min(d);
+        // Never lower than it needs to be to still get there.
+        let left = (d - step) / (royale::GLIDE_SPEED * 0.85) * royale::GLIDE_FALL;
+        let down = (feet[1] - royale::GLIDE_FALL * dt).max(floor + left.min(feet[1]));
+        let landed = d - step < 0.05 && down <= floor + 0.05;
+        let y = if landed { floor } else { down };
+        p.pos = [feet[0] + dx / d * step, y + 0.87, feet[2] + dz / d * step];
+        p.vel = [dx / d * step / dt, 0., dz / d * step / dt];
+        p.yaw = turn(p.yaw, yaw_towards(dx, dz), 3. * dt);
+        if landed {
+            p.pose = pose::STAND;
+        }
+        true
     }
 
     /// Where the objective wants bot `id` (offline `bot_goal`).
@@ -742,6 +833,11 @@ impl Game {
                     rush: true,
                     radius: 0.5,
                 }),
+            MODE_ROYALE => self.royale_goal(id, me.feet).map(|(pos, rush)| Goal {
+                pos,
+                rush,
+                radius: 0.6,
+            }),
             _ => None,
         }
     }

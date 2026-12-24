@@ -253,7 +253,8 @@ def swing(x=0.0, y=0.0, z=0.0):
 def animate(objects, rest):
     """Clips in the game's order (`soldier::Clip`): idle, walk, run, crouch,
     crouch walk, slide, in the air, climb, wall run with the wall on the left
-    and on the right, and death (played once; the others loop)."""
+    and on the right, death (played once; the others loop), and hanging under
+    the glider."""
     def legs(out, right, left):
         """Hip and knee angles (forward and folded) of each leg."""
         for side, (hip, knee) in (("right", right), ("left", left)):
@@ -291,6 +292,14 @@ def animate(objects, rest):
             out["torso"] = ((0, 0, 0), swing(9 + b, 3 * b))
             out["head"] = ((0, 0, 0), swing(-6))
             legs(out, (48 + 5 * b, 74 + 4 * b), (2 - 5 * b, 42 + 5 * b))
+            return out
+        if clip == "glide":
+            # Flat behind the bar, legs trailing and swaying.
+            b = math.sin(a)
+            out["root"] = ((0.02 * b, 0.12, -0.2), swing(48 + 2 * b, 0, 3 * b))
+            out["torso"] = ((0, 0, 0), swing(6 + b, 2 * b))
+            out["head"] = ((0, 0, 0), swing(-44 - 2 * b, 3 * b))
+            legs(out, (-10 - 7 * b, 16 + 8 * b), (-10 + 7 * b, 24 - 8 * b))
             return out
         if clip == "climb":
             f = math.sin(a)
@@ -340,7 +349,7 @@ def animate(objects, rest):
     names = ["root", "torso", "head", "leg-right", "leg-left", "shin-right", "shin-left"]
     bake(objects, rest, names, (("idle", 3.2, 8), ("walk", 0.9, 12), ("run", 0.62, 12),
         ("crouch", 3.0, 8), ("crouchwalk", 1.0, 12), ("slide", 0.6, 6), ("air", 1.2, 8), ("climb", 0.5, 10),
-        ("wall-left", 0.56, 12), ("wall-right", 0.56, 12), ("death", 0.9, 18)), pose)
+        ("wall-left", 0.56, 12), ("wall-right", 0.56, 12), ("death", 0.9, 18), ("glide", 1.8, 12)), pose)
 
 
 def bake(objects, rest, names, clips, pose):

@@ -1,6 +1,7 @@
 use crate::{controls::Bind, game::*, world::ArenaCamera};
 use avian3d::prelude::*;
 use bevy::{input::mouse::AccumulatedMouseMotion, prelude::*};
+use fiveplay_net::royale::{DIVE_FALL, GLIDE_FALL, GLIDE_SPEED};
 #[derive(Component)]
 pub struct Player {
     pub health: f32,
@@ -15,6 +16,10 @@ pub struct Player {
     pub grenades: [u8; fiveplay_net::grenade::KINDS],
     /// Seconds of killstreak armour left (see `streaks`).
     pub armour: f32,
+    /// Battle royale: hanging under the glider on the way down, and the
+    /// armour from plates found.
+    pub gliding: bool,
+    pub plates: f32,
     /// Pulling up onto a ledge.
     pub climb: Option<Climb>,
     /// Running along a wall, and the last wall run on since the ground (its
@@ -115,7 +120,7 @@ impl Climb {
 /// A ledge the player at `centre` can pull up onto, looking along `yaw`:
 /// a wall within reach whose top is between `CLIMB_MIN` and `CLIMB_MAX`
 /// above the feet, with room to stand on it. Returns where to stand.
-fn find_ledge(spatial: &SpatialQuery, centre: Vec3, yaw: f32) -> Option<Vec3> {
+fn find_ledge(spatial: &SpatialQuery, centre: Vec3, yaw: f32, half: f32) -> Option<Vec3> {
     let filter = SpatialQueryFilter::default();
     let ahead = Quat::from_rotation_y(yaw) * Vec3::NEG_Z;
     let feet = centre.y - FEET_OFFSET;
@@ -139,7 +144,7 @@ fn find_ledge(spatial: &SpatialQuery, centre: Vec3, yaw: f32) -> Option<Vec3> {
         &filter,
     )?;
     let top = from.y - hit.distance;
-    if hit.distance < 0.3 || hit.normal.y < 0.7 || over.x.abs() > 28.8 || over.z.abs() > 28.8 {
+    if hit.distance < 0.3 || hit.normal.y < 0.7 || over.x.abs().max(over.z.abs()) > half {
         return None;
     }
     let to = Vec3::new(over.x, top + FEET_OFFSET + COLLISION_SKIN, over.z);
@@ -165,6 +170,8 @@ impl Default for Player {
             hurt_time: 0.,
             grenades: fiveplay_net::grenade::CARRY,
             armour: 0.,
+            gliding: false,
+            plates: 0.,
             climb: None,
             wall: None,
             last_wall: Vec3::ZERO,
@@ -211,7 +218,9 @@ impl Player {
     /// What others see the player do (`fiveplay_net::pose`).
     pub fn pose(&self, reloading: bool) -> u8 {
         use fiveplay_net::pose;
-        let doing = if self.climb.is_some() {
+        let doing = if self.gliding {
+            pose::GLIDE
+        } else if self.climb.is_some() {
             pose::CLIMB
         } else if let Some(wall) = self.wall {
             if wall.right {
@@ -301,7 +310,9 @@ pub fn movement(
     let (p, tr) = &mut *player;
     let binds = settings.bindings;
     let aiming = mouse.pressed(MouseButton::Right) || pad.aim;
-    let wants_crouch = binds.pressed(&keys, Bind::Crouch) || pad.crouch;
+    let down = binds.pressed(&keys, Bind::Crouch) || pad.crouch;
+    // Under the glider that key dives.
+    let wants_crouch = down && !p.gliding;
     let sprint = (binds.pressed(&keys, Bind::Sprint) || pad.sprint) && !aiming;
     if (binds.just_pressed(&keys, Bind::Crouch) || pad.crouch_just) && sprint && p.grounded {
         // Launch the slide at slide speed along the current direction of travel;
@@ -342,6 +353,7 @@ pub fn movement(
     } else {
         5.5
     } * crate::weapons::WEAPONS[arsenal.selected].speed;
+    let speed = if p.gliding { GLIDE_SPEED } else { speed };
     let axis = Vec3::new(
         (binds.pressed(&keys, Bind::Right) as i32 - binds.pressed(&keys, Bind::Left) as i32) as f32,
         0.,
@@ -359,7 +371,12 @@ pub fn movement(
         p.last_wall = Vec3::ZERO;
         p.fling = p.fling.min(0.1);
     }
-    let blend = 1. - (-if p.fling > 0. { 1.6 } else { 14. } * dt).exp();
+    let grip = match (p.gliding, p.fling > 0.) {
+        (true, _) => 2.5,
+        (_, true) => 1.6,
+        _ => 14.,
+    };
+    let blend = 1. - (-grip * dt).exp();
     if p.slide <= 0. && p.hook.is_none() {
         p.velocity.x = p.velocity.x.lerp(desired.x, blend);
         p.velocity.z = p.velocity.z.lerp(desired.z, blend);
@@ -367,7 +384,7 @@ pub fn movement(
     let jump_now = binds.just_pressed(&keys, Bind::Jump) || pad.jump;
     let half = fiveplay_net::arena_half(crate::supply::map_id(session.map)) - 0.7;
     // The grappling hook: grabs what the crosshair is on and pulls there.
-    let throw = (binds.just_pressed(&keys, Bind::Hook) || pad.hook) && !net.chat_open;
+    let throw = (binds.just_pressed(&keys, Bind::Hook) || pad.hook) && !net.chat_open && !p.gliding;
     let mut let_go = false;
     if let Some(mut hook) = p.hook {
         hook.age += dt;
@@ -417,9 +434,10 @@ pub fn movement(
         && jumping
         && forward
         && !p.grounded
+        && !p.gliding
         && p.hook.is_none()
         && p.velocity.y < 5.
-        && let Some(to) = find_ledge(&spatial, tr.translation, p.yaw)
+        && let Some(to) = find_ledge(&spatial, tr.translation, p.yaw, half)
     {
         p.climb = Some(Climb {
             from: tr.translation,
@@ -440,10 +458,11 @@ pub fn movement(
     let climbing = p.climb.is_some();
     // Running along a wall: jump beside one with some speed.
     let ahead = Quat::from_rotation_y(p.yaw) * Vec3::NEG_Z;
-    let beside = (!p.grounded && forward && !climbing && p.hook.is_none() && !wants_crouch)
-        .then(|| wall_beside(&spatial, tr.translation, p.yaw))
-        .flatten()
-        .filter(|(n, _)| ahead.dot(*n).abs() < 0.8);
+    let beside =
+        (!p.grounded && !p.gliding && forward && !climbing && p.hook.is_none() && !wants_crouch)
+            .then(|| wall_beside(&spatial, tr.translation, p.yaw))
+            .flatten()
+            .filter(|(n, _)| ahead.dot(*n).abs() < 0.8);
     match (p.wall, beside) {
         (Some(mut run), Some((normal, right))) if run.age < WALL_TIME => {
             run.age += dt;
@@ -489,6 +508,10 @@ pub fn movement(
     p.grounded = spatial
         .cast_ray(tr.translation, Dir3::NEG_Y, 1.08, true, &filter)
         .is_some();
+    if p.grounded && p.gliding {
+        p.gliding = false;
+        p.velocity.y = p.velocity.y.max(-4.);
+    }
     if p.grounded && !was_grounded && p.velocity.y < -3. {
         crate::audio::play(&mut commands, &settings, 0.9, |b| b.land.clone());
     }
@@ -503,7 +526,14 @@ pub fn movement(
             b.jumps[variant].clone()
         });
     }
-    if !climbing && p.wall.is_none() && p.hook.is_none() {
+    if p.gliding {
+        let fall = if down { DIVE_FALL } else { GLIDE_FALL };
+        p.velocity.y = p.velocity.y.lerp(-fall, 1. - (-2.5 * dt).exp());
+        // Leaning into the turn.
+        let aside = Quat::from_rotation_y(p.yaw) * Vec3::X;
+        let lean = -p.velocity.dot(aside) / GLIDE_SPEED * 0.12;
+        p.tilt = p.tilt.lerp(lean, 1. - (-4. * dt).exp());
+    } else if !climbing && p.wall.is_none() && p.hook.is_none() {
         p.velocity.y -= 20. * dt;
     }
     // Keep the player transform anchored to the standing centre for spawns
@@ -572,7 +602,7 @@ pub fn movement(
         proj.fov = proj.fov.lerp(fov.to_radians(), ease);
     }
     p.hurt_time += dt;
-    if p.hurt_time > 5. {
+    if p.hurt_time > 5. && session.mode != Mode::Royale {
         p.health = (p.health + dt * 8.).min(100.);
     }
 }
@@ -611,7 +641,7 @@ mod tests {
         app.add_systems(
             Last,
             move |spatial: SpatialQuery, mut found: ResMut<Found>| {
-                found.0 = find_ledge(&spatial, Vec3::Y * (FEET_OFFSET + up), 0.);
+                found.0 = find_ledge(&spatial, Vec3::Y * (FEET_OFFSET + up), 0., 28.8);
             },
         );
         app.update();

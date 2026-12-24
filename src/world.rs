@@ -1474,6 +1474,158 @@ pub fn plan_pieces(
         });
     }
 }
+/// Haven, the island of battle royale, from the shared layout
+/// (`fiveplay_net::haven`).
+fn haven(commands: &mut Commands, meshes: &mut Assets<Mesh>, models: &Models) {
+    use fiveplay_net::haven::{HALF, Kind};
+    let island = fiveplay_net::haven::haven();
+    for (centre, size) in &island.boxes {
+        barrier(commands, Vec3::from(*centre), Vec3::from(*size), 0.);
+    }
+    let mut paint =
+        |commands: &mut Commands, material: &str, centre: Vec3, size: Vec3, yaw: f32| {
+            commands.spawn((
+                Mesh3d(meshes.add(Cuboid::from_size(size))),
+                MeshMaterial3d(models.material(material)),
+                Transform::from_translation(centre).with_rotation(Quat::from_rotation_y(yaw)),
+                bevy::light::NotShadowCaster,
+                MapPiece,
+            ));
+        };
+    // Sea, beach and land.
+    let wide = 2. * HALF;
+    for (material, top, across) in [
+        ("water", -1.3, 1500.),
+        ("hay", -0.7, wide + 26.),
+        ("grass", 0., wide + 6.),
+    ] {
+        let size = Vec3::new(across, 1., across);
+        paint(commands, material, Vec3::Y * (top - 0.5), size, 0.);
+    }
+    // Patches: the wood's floor, fields, the port's concrete, the town's
+    // paving. Each a little higher than the last, so they do not flicker.
+    let patches = [
+        ("leaf", -66., -66., 66., 66.),
+        ("soil", -66., 70., 52., 36.),
+        ("concrete", 66., -70., 64., 38.),
+        ("paving", 0., 0., 30., 30.),
+        ("paving", 0., 0., 82., 11.),
+        ("paving", 0., 0., 11., 60.),
+    ];
+    for (i, (material, x, z, w, d)) in patches.into_iter().enumerate() {
+        let centre = Vec3::new(x, i as f32 * 0.006 - 0.005, z);
+        paint(commands, material, centre, Vec3::new(w, 0.03, d), 0.);
+    }
+    for i in 0..11 {
+        // The field's rows.
+        let centre = Vec3::new(-66., 0.03, 55. + i as f32 * 3.);
+        paint(commands, "cut-wood", centre, Vec3::new(50., 0.02, 0.7), 0.);
+    }
+    let quarter = std::f32::consts::FRAC_PI_2;
+    for (count, p) in island.props.iter().enumerate() {
+        let at = Vec3::from(p.at);
+        let size = Vec3::from(p.size);
+        let yaw = if p.turned { quarter } else { 0. };
+        let (model, yaw, scale) = match p.kind {
+            Kind::House => {
+                let paints = [
+                    Model::HavenHouse,
+                    Model::HavenHouseRed,
+                    Model::HavenHouseBlue,
+                ];
+                (paints[count % 3], yaw, Vec3::ONE)
+            }
+            Kind::Barn => (Model::HavenBarn, yaw, Vec3::ONE),
+            Kind::Pine => {
+                let model = if count % 4 == 0 {
+                    Model::SkyTree
+                } else {
+                    Model::SkyPine
+                };
+                let scale = 3.6 + (count % 5) as f32 * 0.35;
+                (model, count as f32 * 1.7, Vec3::splat(scale))
+            }
+            // The dome is made 12 m wide.
+            Kind::Radar => (Model::RadarDome, 0.6, Vec3::splat(size.x / 12.)),
+            Kind::Road => {
+                let up = Vec3::Y * if p.turned { 0.034 } else { 0.03 };
+                let flat = Vec3::new(size.x, 0.02, size.z);
+                paint(commands, "asphalt", at + up, flat, yaw);
+                // The line down the middle, not over the crossing.
+                for k in 0..(size.x / 6.) as i32 {
+                    let along = -size.x * 0.5 + 3. + k as f32 * 6.;
+                    if along.abs() > 6. {
+                        let way = Quat::from_rotation_y(yaw) * Vec3::X;
+                        let centre = at + way * along + Vec3::Y * 0.042;
+                        let dash = Vec3::new(2.6, 0.015, 0.16);
+                        paint(commands, "barn-white", centre, dash, yaw);
+                    }
+                }
+                continue;
+            }
+            // Models that fill a box, stretched to the size.
+            kind => {
+                let model = match kind {
+                    Kind::Terrace => Model::HavenStep,
+                    Kind::Container if count % 2 == 0 => Model::ContainerRust,
+                    Kind::Container => Model::ContainerTeal,
+                    Kind::Crate => Model::CrateTeal,
+                    Kind::Hay => Model::HavenHay,
+                    Kind::Fence => Model::HavenFence,
+                    Kind::Car if count % 2 == 0 => Model::CityCar,
+                    Kind::Car => Model::CityTaxi,
+                    Kind::Bus => Model::CityBus,
+                    Kind::Kiosk => Model::CityKiosk,
+                    _ => Model::SkyRocks,
+                };
+                (model, yaw, size / model.size())
+            }
+        };
+        prop(commands, models, model, at, yaw, scale);
+    }
+    let mut seed = 0x4a7e_u32;
+    let mut rand = move || {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (seed >> 8) as f32 / (1u32 << 24) as f32
+    };
+    // Grass, where nothing stands or is paved.
+    for _ in 0..320 {
+        let (x, z) = (rand() * 192. - 96., rand() * 192. - 96.);
+        let taken = x.abs().min(z.abs()) < 7.
+            || (x > 34. && z < -48.)
+            || island.props.iter().any(|p| {
+                let (c, s) = p.outline();
+                (x - c[0]).abs() < s[0] * 0.5 + 0.6 && (z - c[2]).abs() < s[2] * 0.5 + 0.6
+            });
+        if taken {
+            continue;
+        }
+        let model = if rand() < 0.5 {
+            Model::Grass
+        } else {
+            Model::GrassSmall
+        };
+        let scale = Vec3::splat(1.8 + rand() * 1.4);
+        let at = Vec3::new(x, 0., z);
+        prop(commands, models, model, at, rand() * 6., scale);
+    }
+    // Rocks along the beach, and clouds over the sea.
+    for k in 0..44 {
+        let along = (k / 4) as f32 * 19. - 95. + rand() * 8.;
+        let at = Quat::from_rotation_y((k % 4) as f32 * quarter)
+            * Vec3::new(along, -1.2, HALF + 6. + rand() * 5.);
+        let size = Vec3::new(3. + rand() * 4., 1.4 + rand() * 1.6, 2.5 + rand() * 3.);
+        let scale = size / Model::SkyRocks.size();
+        prop(commands, models, Model::SkyRocks, at, rand() * 6., scale);
+    }
+    for k in 0..16 {
+        let a = k as f32 / 16. * std::f32::consts::TAU;
+        let away = 150. + rand() * 90.;
+        let at = Vec3::new(a.cos() * away, 55. + rand() * 40., a.sin() * away);
+        let scale = Vec3::splat(12. + rand() * 10.);
+        prop(commands, models, Model::Cloud, at, a, scale);
+    }
+}
 fn glow(commands: &mut Commands, pos: Vec3, color: Color, intensity: f32, range: f32) {
     commands.spawn((
         PointLight {
@@ -1595,6 +1747,18 @@ pub fn switch_map(
             commands.insert_resource(GlobalAmbientLight {
                 color: Color::srgb(0.8, 0.86, 1.),
                 brightness: 420.,
+                ..default()
+            });
+        }
+        Map::Haven => {
+            haven(&mut commands, &mut meshes, &models);
+            // A clear morning over the sea.
+            clear.0 = Color::srgb(0.53, 0.75, 0.93);
+            sun.illuminance = 8500.;
+            sun.color = Color::srgb(1., 0.94, 0.83);
+            commands.insert_resource(GlobalAmbientLight {
+                color: Color::srgb(0.82, 0.9, 1.),
+                brightness: 480.,
                 ..default()
             });
         }
@@ -1751,6 +1915,7 @@ pub fn player_spawn(map: Map, mode: Mode) -> Vec3 {
         Map::Skyreach => Vec3::new(0., 1., 24.),
         Map::Foundry => Vec3::new(0., 1., 16.),
         Map::Timberline | Map::Glacier | Map::Downtown | Map::Metro => Vec3::new(0., 1., 16.),
+        Map::Haven => Vec3::new(0.5, 1., 0.5),
         Map::Custom(_) => Vec3::new(0., 1., 16.),
         Map::Range => Vec3::new(0., 1., 23.),
     }
@@ -1810,6 +1975,8 @@ pub fn animate(
         // Under the ceiling where there is one.
         let (radius, height, target) = if session.map == Map::Metro {
             (22.5, 5.6, Vec3::Y * 2.2)
+        } else if session.map == Map::Haven {
+            (78., 40., Vec3::ZERO)
         } else {
             (27., 18., Vec3::ZERO)
         };

@@ -47,8 +47,8 @@ const GRAVITY: f32 = 16.;
 const SIZE: f32 = 0.08;
 const BOUNCE: f32 = 0.42;
 const FRICTION: f32 = 0.72;
-/// Half the arena's width: the walls stand just inside.
-const WALL: f32 = 29.4;
+/// Grenades stay this far from the arena's edge.
+const EDGE: f32 = 0.6;
 
 /// A grenade in flight.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -130,12 +130,13 @@ pub fn blast_weapon(kind: u8) -> u8 {
 }
 
 impl Grenade {
-    /// Advances by `dt` seconds (in `STEP`s) against `boxes` (centre, size).
+    /// Advances by `dt` seconds (in `STEP`s) against `boxes` (centre, size)
+    /// in an arena reaching `half` metres from the middle.
     /// Returns true when the fuse runs out: the blast or cloud is at `pos`.
-    pub fn advance(&mut self, dt: f32, boxes: &[(V3, V3)]) -> bool {
+    pub fn advance(&mut self, dt: f32, boxes: &[(V3, V3)], half: f32) -> bool {
         let steps = (dt / STEP).round().max(1.) as u32;
         for _ in 0..steps {
-            let landed = self.step(boxes);
+            let landed = self.step(boxes, half - EDGE);
             if self.age >= FUSE[(self.kind as usize).min(KINDS)]
                 || (landed && self.kind == KIND_SHELL)
             {
@@ -145,7 +146,7 @@ impl Grenade {
         false
     }
     /// One step; true if it touched something.
-    fn step(&mut self, boxes: &[(V3, V3)]) -> bool {
+    fn step(&mut self, boxes: &[(V3, V3)], wall: f32) -> bool {
         let mut landed = false;
         self.age += STEP;
         self.vel[1] -= GRAVITY * STEP;
@@ -160,8 +161,8 @@ impl Grenade {
         }
         // Arena walls.
         for axis in [0, 2] {
-            if self.pos[axis].abs() > WALL {
-                self.pos[axis] = WALL.copysign(self.pos[axis]);
+            if self.pos[axis].abs() > wall {
+                self.pos[axis] = wall.copysign(self.pos[axis]);
                 self.land(axis);
                 landed = true;
             }
@@ -275,7 +276,7 @@ mod tests {
         let mut t = 0.;
         let mut blew = false;
         while t < 3. && !blew {
-            blew = g.advance(1. / 30., &[]);
+            blew = g.advance(1. / 30., &[], 30.);
             t += 1. / 30.;
         }
         assert!(blew);
@@ -295,7 +296,7 @@ mod tests {
             vel,
             age: 0.,
         };
-        assert!(g.advance(1.5, &[wall]));
+        assert!(g.advance(1.5, &[wall], 30.));
         assert!(g.age < 1., "at once: {}", g.age);
         assert!((g.pos[2] + 9.4).abs() < 0.3, "{:?}", g.pos);
         assert!(blast_damage(KIND_SHELL, 1.) >= 100.);
@@ -312,14 +313,14 @@ mod tests {
             vel,
             age: 0.,
         };
-        g.advance(1.2, &[wall]);
+        g.advance(1.2, &[wall], 30.);
         assert!(g.pos[2] > -3.4, "stayed in front of the wall: {:?}", g.pos);
         let mut far = g;
         far.pos = [28., 1., 0.];
         far.vel = [30., 0., 0.];
         far.age = 0.;
-        far.advance(0.5, &[]);
-        assert!(far.pos[0] <= WALL);
+        far.advance(0.5, &[], 30.);
+        assert!(far.pos[0] <= 29.4);
     }
     #[test]
     fn flashbangs_blind_most_up_close_and_when_looked_at() {

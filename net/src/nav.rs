@@ -10,9 +10,6 @@ use crate::{
 };
 use std::{cmp::Reverse, collections::BinaryHeap};
 
-/// Cells per side, and the world position of cell 0's centre.
-pub const CELLS: usize = 60;
-const ORIGIN: f32 = -29.5;
 /// Highest step a bot just takes.
 pub const STEP: f32 = 1.05;
 /// Head room a bot needs.
@@ -21,34 +18,40 @@ const HEADROOM: f32 = 1.9;
 const CRAWL: f32 = 1.05;
 /// How far a bot keeps its centre from a wall.
 const MARGIN: f32 = 0.35;
-/// The arena walls (every map is 60 m across, walls at ±30).
-const INSIDE: f32 = 28.6;
+/// How far from the arena's edge bots stay.
+const EDGE: f32 = 1.4;
 
 pub struct Nav {
+    /// Cells per side: one for every metre of the arena.
+    pub size: usize,
+    /// How far the arena reaches from the middle.
+    half: f32,
     /// Floor height per cell; `None` where a bot cannot stand.
     height: Vec<Option<f32>>,
     /// Cells with a roof too low to stand under.
     low: Vec<bool>,
+    /// Cells with any roof over them.
+    roofed: Vec<bool>,
+    /// Can be walked or climbed to from the ground.
+    reached: Vec<bool>,
     /// Cover boxes, for line of sight.
     pub cover: Vec<(V3, V3)>,
 }
 
 pub type Cell = (usize, usize);
 
-pub fn index((i, j): Cell) -> usize {
-    j * CELLS + i
-}
-pub fn centre((i, j): Cell) -> [f32; 2] {
-    [ORIGIN + i as f32, ORIGIN + j as f32]
-}
-pub fn cell_of(x: f32, z: f32) -> Option<Cell> {
-    let i = (x - ORIGIN + 0.5).floor();
-    let j = (z - ORIGIN + 0.5).floor();
-    (i >= 0. && j >= 0. && (i as usize) < CELLS && (j as usize) < CELLS)
-        .then_some((i as usize, j as usize))
-}
-
 impl Nav {
+    pub fn index(&self, (i, j): Cell) -> usize {
+        j * self.size + i
+    }
+    pub fn centre(&self, (i, j): Cell) -> [f32; 2] {
+        [i, j].map(|c| c as f32 + 0.5 - self.half)
+    }
+    pub fn cell_of(&self, x: f32, z: f32) -> Option<Cell> {
+        let (i, j) = ((x + self.half).floor(), (z + self.half).floor());
+        (i >= 0. && j >= 0. && (i as usize) < self.size && (j as usize) < self.size)
+            .then_some((i as usize, j as usize))
+    }
     /// The ground a bot can walk on, upright.
     pub fn new(map: u8) -> Self {
         Self::with_headroom(map, HEADROOM)
@@ -59,50 +62,111 @@ impl Nav {
     }
     /// Upright, on a map that is not installed (yet).
     pub fn with_cover(cover: Vec<(V3, V3)>) -> Self {
-        Self::build(cover, HEADROOM)
+        Self::build(cover, HEADROOM, 30.)
     }
     fn with_headroom(map: u8, headroom: f32) -> Self {
-        Self::build(arena::spawn_cover(map), headroom)
+        Self::build(arena::spawn_cover(map), headroom, crate::arena_half(map))
     }
-    fn build(cover: Vec<(V3, V3)>, headroom: f32) -> Self {
+    fn build(cover: Vec<(V3, V3)>, headroom: f32, half: f32) -> Self {
+        let size = (half * 2.) as usize;
         // Floor slabs and painted stripes (tops at or below 0.1 m) are not
         // obstacles.
         let cover: Vec<(V3, V3)> = cover
             .into_iter()
             .filter(|(c, s)| c[1] + s[1] * 0.5 > 0.1)
             .collect();
-        let mut height = vec![None; CELLS * CELLS];
-        let mut low = vec![false; CELLS * CELLS];
-        for j in 0..CELLS {
-            for i in 0..CELLS {
-                let [x, z] = centre((i, j));
-                if x.abs() > INSIDE || z.abs() > INSIDE {
+        let mut nav = Self {
+            size,
+            half,
+            height: vec![None; size * size],
+            low: vec![false; size * size],
+            roofed: vec![false; size * size],
+            reached: vec![false; size * size],
+            cover,
+        };
+        for j in 0..size {
+            for i in 0..size {
+                let [x, z] = nav.centre((i, j));
+                if x.abs() > half - EDGE || z.abs() > half - EDGE {
                     continue;
                 }
-                let (floor, room) = floor_at(&cover, x, z);
+                let (floor, room) = floor_at(&nav.cover, x, z);
                 if room >= headroom {
-                    height[index((i, j))] = Some(floor);
-                    low[index((i, j))] = room < HEADROOM;
+                    let k = nav.index((i, j));
+                    nav.height[k] = Some(floor);
+                    nav.low[k] = room < HEADROOM;
+                    nav.roofed[k] = room.is_finite();
                 }
             }
         }
-        Self { height, low, cover }
+        nav.explore();
+        nav
+    }
+    /// Marks every cell one can walk or climb to from the ground: some roofs
+    /// are too high.
+    fn explore(&mut self) {
+        let mut seen = vec![false; self.size * self.size];
+        let mut most = 0;
+        for start in 0..seen.len() {
+            if seen[start] || self.height[start].is_none_or(|h| h > 0.1) {
+                continue;
+            }
+            let mut found = vec![start];
+            seen[start] = true;
+            let mut at = 0;
+            while at < found.len() {
+                let cell = (found[at] % self.size, found[at] / self.size);
+                at += 1;
+                for (di, dj) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                    let (i, j) = (cell.0 as i32 + di, cell.1 as i32 + dj);
+                    if i < 0 || j < 0 || i >= self.size as i32 || j >= self.size as i32 {
+                        continue;
+                    }
+                    let next = (i as usize, j as usize);
+                    let k = self.index(next);
+                    if !seen[k] && (self.passable(cell, next) || self.climbable(cell, next)) {
+                        seen[k] = true;
+                        found.push(k);
+                    }
+                }
+            }
+            // The arena itself, not a gap behind some wall.
+            if found.len() > most {
+                most = found.len();
+                self.reached.fill(false);
+                for k in found {
+                    self.reached[k] = true;
+                }
+            }
+        }
     }
     pub fn height(&self, cell: Cell) -> Option<f32> {
-        self.height[index(cell)]
+        self.height[self.index(cell)]
     }
     /// Floor height under a point, if a bot can stand there.
     pub fn height_at(&self, x: f32, z: f32) -> Option<f32> {
-        cell_of(x, z).and_then(|c| self.height(c))
+        self.cell_of(x, z).and_then(|c| self.height(c))
     }
     /// Is the roof over a point too low to stand under?
     pub fn low_at(&self, x: f32, z: f32) -> bool {
-        cell_of(x, z).is_some_and(|c| self.low[index(c)])
+        self.cell_of(x, z).is_some_and(|c| self.low[self.index(c)])
     }
     /// The nearest standable cell to a point (searching outwards).
     pub fn nearest(&self, x: f32, z: f32) -> Option<Cell> {
-        let (ci, cj) = cell_of(x.clamp(-29.4, 29.4), z.clamp(-29.4, 29.4))?;
-        for r in 0..CELLS as i32 {
+        self.search(x, z, |k| self.height[k].is_some())
+    }
+    /// The nearest one that can be reached on foot.
+    pub fn nearest_reached(&self, x: f32, z: f32) -> Option<Cell> {
+        self.search(x, z, |k| self.reached[k])
+    }
+    /// The nearest one under the open sky.
+    pub fn nearest_open(&self, x: f32, z: f32) -> Option<Cell> {
+        self.search(x, z, |k| self.height[k].is_some() && !self.roofed[k])
+    }
+    fn search(&self, x: f32, z: f32, fits: impl Fn(usize) -> bool) -> Option<Cell> {
+        let edge = self.half - 0.6;
+        let (ci, cj) = self.cell_of(x.clamp(-edge, edge), z.clamp(-edge, edge))?;
+        for r in 0..self.size as i32 {
             let mut best: Option<(f32, Cell)> = None;
             for dj in -r..=r {
                 for di in -r..=r {
@@ -110,12 +174,12 @@ impl Nav {
                         continue;
                     }
                     let (i, j) = (ci as i32 + di, cj as i32 + dj);
-                    if i < 0 || j < 0 || i >= CELLS as i32 || j >= CELLS as i32 {
+                    if i < 0 || j < 0 || i >= self.size as i32 || j >= self.size as i32 {
                         continue;
                     }
                     let cell = (i as usize, j as usize);
-                    if self.height(cell).is_some() {
-                        let [cx, cz] = centre(cell);
+                    if fits(self.index(cell)) {
+                        let [cx, cz] = self.centre(cell);
                         let d = (cx - x).hypot(cz - z);
                         if best.is_none_or(|b| d < b.0) {
                             best = Some((d, cell));
@@ -153,25 +217,25 @@ impl Nav {
             let (dx, dz) = (c.0.abs_diff(to.0) as f32, c.1.abs_diff(to.1) as f32);
             dx.max(dz) + (std::f32::consts::SQRT_2 - 1.) * dx.min(dz)
         };
-        let mut cost = vec![f32::INFINITY; CELLS * CELLS];
-        let mut came = vec![usize::MAX; CELLS * CELLS];
+        let mut cost = vec![f32::INFINITY; self.size * self.size];
+        let mut came = vec![usize::MAX; self.size * self.size];
         let mut open = BinaryHeap::new();
-        cost[index(from)] = 0.;
+        cost[self.index(from)] = 0.;
         // Scores are kept as integers (millimetres) so the heap can order them.
         let key = |f: f32| Reverse((f * 1000.) as u64);
         open.push((key(estimate(from)), from));
         while let Some((_, cell)) = open.pop() {
             if cell == to {
                 let mut out = vec![to];
-                let mut at = index(to);
-                while came[at] != usize::MAX && came[at] != index(from) {
+                let mut at = self.index(to);
+                while came[at] != usize::MAX && came[at] != self.index(from) {
                     at = came[at];
-                    out.push((at % CELLS, at / CELLS));
+                    out.push((at % self.size, at / self.size));
                 }
                 out.reverse();
                 return Some(out);
             }
-            let here = cost[index(cell)];
+            let here = cost[self.index(cell)];
             for (di, dj) in [
                 (1, 0),
                 (-1, 0),
@@ -183,7 +247,7 @@ impl Nav {
                 (-1, -1),
             ] {
                 let (i, j) = (cell.0 as i32 + di, cell.1 as i32 + dj);
-                if i < 0 || j < 0 || i >= CELLS as i32 || j >= CELLS as i32 {
+                if i < 0 || j < 0 || i >= self.size as i32 || j >= self.size as i32 {
                     continue;
                 }
                 let next = (i as usize, j as usize);
@@ -206,9 +270,9 @@ impl Nav {
                     1.
                 } + if climb { 4. } else { 0. };
                 let total = here + step;
-                if total < cost[index(next)] {
-                    cost[index(next)] = total;
-                    came[index(next)] = index(cell);
+                if total < cost[self.index(next)] {
+                    cost[self.index(next)] = total;
+                    came[self.index(next)] = self.index(cell);
                     open.push((key(total + estimate(next)), next));
                 }
             }
@@ -280,7 +344,7 @@ mod tests {
             let from = nav.nearest(-22., -20.).unwrap();
             for g in goals {
                 let to = nav.nearest(g[0], g[1]).unwrap();
-                let [cx, cz] = centre(to);
+                let [cx, cz] = nav.centre(to);
                 assert!(
                     (cx - g[0]).hypot(cz - g[1]) < 2.,
                     "map {map}: {g:?} is far from open floor"
@@ -288,6 +352,24 @@ mod tests {
                 assert!(nav.path(from, to).is_some(), "map {map}: no path to {g:?}");
             }
         }
+    }
+    #[test]
+    fn goals_on_a_roof_too_high_become_the_ground_beside_it() {
+        // A 4 m block, and a 2 m one that can be climbed.
+        let nav = Nav::with_cover(vec![
+            ([0., 2., 0.], [6., 4., 6.]),
+            ([15., 1., 0.], [6., 2., 6.]),
+        ]);
+        let from = nav.nearest(-10., 0.).unwrap();
+        let top = nav.nearest(0., 0.).unwrap();
+        assert_eq!(nav.height(top), Some(4.));
+        assert!(nav.path(from, top).is_none());
+        let beside = nav.nearest_reached(0., 0.).unwrap();
+        assert_eq!(nav.height(beside), Some(0.));
+        assert!(nav.path(from, beside).is_some());
+        let low = nav.nearest_reached(15., 0.).unwrap();
+        assert_eq!(nav.height(low), Some(2.));
+        assert!(nav.path(from, low).is_some());
     }
     #[test]
     fn walls_and_low_roofs_block_and_steps_are_climbed() {
@@ -308,10 +390,10 @@ mod tests {
         // The 1.6 m crates near its spawns are climbed onto; a 3.6 m
         // block stays out of reach.
         assert_eq!(sky.height_at(8., 20.), Some(1.6));
-        let up = sky.path(sky.nearest(0., 25.).unwrap(), cell_of(8., 20.).unwrap());
+        let up = sky.path(sky.nearest(0., 25.).unwrap(), sky.cell_of(8., 20.).unwrap());
         assert!(up.is_some());
         assert!(
-            nav.path(nav.nearest(0., 20.).unwrap(), cell_of(13., 6.).unwrap())
+            nav.path(nav.nearest(0., 20.).unwrap(), nav.cell_of(13., 6.).unwrap())
                 .is_none()
         );
         // Cover blocks sight; open floor does not.

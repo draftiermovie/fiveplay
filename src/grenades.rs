@@ -272,7 +272,8 @@ pub fn update(
             || test.as_deref() == Some("flash"),
     ];
     for (kind, want) in wants.into_iter().enumerate() {
-        if !want || !playing || net.chat_open || p.health <= 0. || state.cooldown > 0. {
+        if !want || !playing || net.chat_open || p.gliding || p.health <= 0. || state.cooldown > 0.
+        {
             continue;
         }
         if p.grenades[kind] == 0 {
@@ -411,12 +412,15 @@ pub fn update(
     }
 
     // Flight.
+    let half = loaded.0.map_or(30., |map| {
+        fiveplay_net::arena_half(crate::supply::map_id(map))
+    });
     let mut blasts = Vec::new();
     let mut i = 0;
     while i < state.flying.len() {
         let f = &mut state.flying[i];
         let from = f.g.pos;
-        let mut done = f.g.advance(dt, &boxes);
+        let mut done = f.g.advance(dt, &boxes, half);
         let shell = f.g.kind == grenade::KIND_SHELL;
         if shell && f.local {
             // It goes off against whoever it runs into.

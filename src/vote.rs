@@ -106,6 +106,9 @@ impl Vote {
             (maps[1], modes[1]),
             (maps[2], modes[2]),
         ];
+        for (map, mode) in &mut self.options {
+            *map = map_for(*mode, *map);
+        }
         for i in 0..OFFLINE - 1 {
             self.bot_at[i] = 0.6 + self.rand() * 3.6;
             self.bot_pick[i] = self.pick(3);

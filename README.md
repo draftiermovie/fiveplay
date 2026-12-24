@@ -110,12 +110,12 @@ On the first start the game sets graphics quality, render scale and FPS limit fr
 
 ## 3D models
 
-Every model is made for FivePlay in [Blender](https://www.blender.org) by the Python scripts in `tools/blender`: the Sentinel with its idle, walk and run animations, the zombies, the seven guns and their attachments, the first-person arms, knife, grenades, supply boxes, the drone and the pieces the maps are built from.
+Every model is made for FivePlay in [Blender](https://www.blender.org) by the Python scripts in `tools/blender`: the Sentinel with its animations (walking, running, crouching, sliding, jumping, climbing, wall running, gliding and falling), the zombies, the ten weapons and their attachments, the glider, the first-person arms, knife, grenades, supply boxes, the drone and the pieces the maps are built from.
 
 ![Some of the models](docs/models.png)
 
 - `kit.py`: the modelling helpers and every material's colour. Materials with the same name are shared by all models in the game; weapon skins repaint the one called `paint`, and `team` takes the player's colour.
-- `guns.py`, `scenery.py`, `sentinel.py`, `zombie.py`, `glacier.py`, `downtown.py`, `metro.py`: the models themselves, in metres.
+- `guns.py`, `scenery.py`, `sentinel.py`, `zombie.py`, `glacier.py`, `downtown.py`, `metro.py`, `haven.py`: the models themselves, in metres.
 - `build.py`: writes `assets/models/*.glb`, and `art/*.blend` for looking at and trying things in Blender.
 - `render.py`: renders pictures of the models.
 
@@ -144,11 +144,13 @@ Defaults below. Everything except mouse, weapon keys and Escape can be rebound u
 | Crouch / sprint slide | Left Ctrl | B | Circle |
 | Fire / aim | Left / right mouse | RT / LT | R2 / L2 |
 | Reload | R | X | Square |
-| Select weapon | 1–7 / wheel | LB / RB / Y / D-pad right | L1 / R1 / Triangle / D-pad right |
+| Select weapon | 1–9, 0 / wheel | LB / RB / Y | L1 / R1 / Triangle |
 | Knife | V | RS click | R3 |
 | Scoreboard (hold) | Tab | View | Share |
 | Frag / smoke / flashbang | G / H / F | D-pad up / down / left | D-pad up / down / left |
 | Climb a ledge | Hold forward + Space | Hold forward + A | Hold forward + Cross |
+| Grappling hook | Q | D-pad right | D-pad right |
+| Run along a wall | Jump beside it, hold forward | Jump beside it | Jump beside it |
 | Pause / back | Escape | Menu / B | Options / Circle |
 
 ### Controllers
@@ -158,9 +160,19 @@ Xbox, PlayStation (DualShock 4, DualSense), Nintendo Switch Pro and most generic
 
 **Weapons:** seven guns: assault rifle, SMG, sniper, shotgun, sidearm, the TITAN machine gun (80 rounds, slow to reload, slows you down) and the TRIDENT burst rifle (three rounds per click). Every gun kicks the same way every time, so its recoil pattern can be learned; the **Loadout** draws it. Each gun takes one attachment there: a **scope** (stronger zoom, tighter aimed shots, slower to raise), a **silencer** (quiet, less recoil, off enemy minimaps, 25% less range) or an **extended magazine** (half as many rounds again, slower reload). An enemy who fires without a silencer within 22 m shows on your minimap for a second.
 
+**Crossbow, grenade launcher and riot shield** are weapons 8, 9 and 0. The crossbow's bolts fly and drop, and make no noise. The launcher's shells go off against whatever they hit. The shield stops everything from the front, slows you down, and can shove whoever stands close.
+
 **Knife:** V swings it, even during a reload: two hits from the front, one from behind. In Gun Game knife kills count too.
 
 **Climbing:** jump at a wall while moving forward and hold jump to pull yourself up onto anything up to 2.3 m above your feet that has room to stand.
+
+**Wall running:** jump next to a wall with some speed and keep moving forward to run along it for up to 1.4 seconds; jump again to leap off. The same wall only works once until you touch the ground.
+
+**Grappling hook:** Q shoots it at what the crosshair is on, up to 32 m away, and pulls you there. Jump or press Q again to let go early. It needs 6 seconds in between.
+
+**Replays:** after a match, **WATCH** shows your best kill again, from outside or through your own eyes, and **SAVE REPLAY** keeps it under **Profile → Replays**.
+
+**Map editor:** **MAP EDITOR** on the main menu lets you build your own arena from walls, crates and more, in one of several looks, and play it against bots in any mode but battle royale. A map can be copied as a code (`FPMAP-...`) to give to someone else, who pastes it in the same place. Online, **SUGGEST A MAP** in the pause menu puts one of your maps in the server's next vote.
 
 **Killstreaks:** kills in one life earn rewards that start by themselves: 3 for a **radar scan** (every enemy on the minimap for 10 s, shared with your team), 5 for a **resupply** (full health, grenades and reserve ammo) and 7 for **armour** (half damage for 15 s). Bots earn them too.
 
@@ -214,9 +226,11 @@ Server settings (Dokploy **Environment** tab or `.env`):
 | `FIVEPLAY_NAME` | `FIVEPLAY SERVER` | Name shown in players' server browsers (letters, digits, spaces and `-_.!'#`, up to 24 characters) |
 | `FIVEPLAY_BOTS` | `4` | Bots fill each match up to this many combatants while anyone plays; `0` for none |
 | `FIVEPLAY_VOTE` | `1` | `1`: players vote on the next map and mode after each match; `0`: play `FIVEPLAY_ROTATION` in order |
-| `FIVEPLAY_ROTATION` | `sector05:ffa,skyreach:tdm,foundry:gun,foundry:ffa,sector05:tdm,skyreach:gun` | Maps (`sector05`, `skyreach`, `foundry`, `timberline`, `glacier`, `downtown`, `metro`) and modes (`ffa`, `tdm`, `gun`, `ctf`, `koth`, `kc`, `zombies`) played in turn; with voting on, only the first match after the server starts comes from it |
-| `FIVEPLAY_MATCH_SECONDS` | `300` | Match length |
-| `FIVEPLAY_MAX_PLAYERS` | `6` | 1–16 |
+| `FIVEPLAY_ROTATION` | `sector05:ffa,skyreach:tdm,foundry:gun,foundry:ffa,sector05:tdm,skyreach:gun` | Maps (`sector05`, `skyreach`, `foundry`, `timberline`, `glacier`, `downtown`, `metro`, or `custom1`, `custom2`, ... from `FIVEPLAY_MAPS`) and modes (`ffa`, `tdm`, `gun`, `ctf`, `koth`, `kc`, `zombies`) played in turn, and `haven:royale` for battle royale; with voting on, only the first match after the server starts comes from it |
+| `FIVEPLAY_MAPS` | | Codes of maps made in the map editor (`FPMAP-...`), separated by commas |
+| `FIVEPLAY_PLAYER_MAPS` | `1` | `1`: players may suggest their own maps for the next vote |
+| `FIVEPLAY_MATCH_SECONDS` | `300` | Match length (battle royale lasts until one is left) |
+| `FIVEPLAY_MAX_PLAYERS` | `6` | 1–16; battle royale always has 16 places |
 | `FIVEPLAY_THREADS` | `2` | Worker threads for parallel work (Rayon); never more than the CPU cores present |
 | `FIVEPLAY_PORT` | `7777` | Published UDP port on the host |
 | `FIVEPLAY_AUTO_UPDATE` | `1` | `1`: run the newest release and restart onto each new one; `0`: always run the server built from the repository |
@@ -235,10 +249,11 @@ Without Dokploy: `docker compose up -d --build`, or run the binary directly with
 - **Gun Game**: everyone against everyone, but you can't choose your weapon. You start with the assault rifle and move to the next weapon every 2 kills: assault rifle, SMG, burst rifle, shotgun, machine gun, sniper, sidearm. The 14th kill (the second with the sidearm) wins. Each new weapon comes with a full magazine, and you never run out of reserve ammo. Also played online; the server only accepts hits from the weapon your kill count allows.
 - **Kill Confirmed**: Blue against Red. A kill doesn't score by itself: the victim drops a glowing tag in their team's colour. Run over an enemy tag to confirm the kill (a point for your team), or over a teammate's tag to deny it. Tags vanish after 30 s. First to 25 wins. Bots go for any tag within about 18 m.
 - **Zombies**: everyone together (or you alone, offline) against 15 waves of the undead. They climb out of the ground at the edges of the arena, clamber over anything to reach you, and tear at you with their claws. **Walkers** are slow, **runners** (from wave 3, in orange hoods) are quick and frail, and **brutes** (every fifth wave, and more often later) are big, slow and hard to bring down; aim for the head. Each wave is larger and tougher, and grows with the number of players. The minimap shows every zombie. When the last one falls you have 10 seconds: health, grenades and spare ammo are refilled and dead teammates come back. Everyone dead at once is the end. Your best wave is kept on the Profile screen; zombies do not count as career kills.
+- **Battle Royale**: sixteen fighters, one life, and the last one alive wins. Always on Haven, a 200 m island. Everyone drops by glider (crouch dives) with only a sidearm; guns, armour plates, medkits, grenades and ammunition lie in the houses and around the island, and walking over something takes it if it helps. A zone closes in step by step, and being outside it hurts more each time; the white circle on the minimap is where it ends up next, the purple one where it is now. Armour takes damage before your health does. There is no healing by itself and there are no killstreaks. It is made for online play: the server fills the empty places with bots, and whoever joins later takes over a bot that is still alive. Offline you play against 15 bots.
 
 The vote picks the mode and map for each match. In the team modes you deploy on Blue's side and bots respawn on their own side. Objective bots play the objective: one defender per team guards its base, the others go for the enemy flag, escort their carrier, chase whoever has their own flag and return it when dropped; flag carriers and hill holders don't retreat to cover. In King of the Hill every bot pushes into the zone.
 
-**Supply boxes** stand at six spots on every map: two medkits (green with a white cross, +50 health) and four ammo crates (orange, refill every weapon's reserve). Walk into one to take it; you only pick it up when it helps (hurt, or short of ammunition). A taken box comes back after 20 seconds. Bots grab medkits they pass while hurt. Boxes are in every mode, offline and online.
+**Supply boxes** stand at six spots on every map but Haven: two medkits (green with a white cross, +50 health) and four ammo crates (orange, refill every weapon's reserve). Walk into one to take it; you only pick it up when it helps (hurt, or short of ammunition). A taken box comes back after 20 seconds. Bots grab medkits they pass while hurt. Boxes are in every mode but battle royale, offline and online.
 
 **Hit feedback:** every hit ticks, a kill adds a chime, and the damage dealt floats up from where the shot landed (gold for headshots; shotgun pellets on one target add up into one number). Online the chime plays when the server confirms the kill.
 
@@ -269,6 +284,7 @@ Each match's map is chosen in the pre-match vote.
 - **Glacier**: a polar station at night, under northern lights and light snow. A landing pad in the middle (the hill), station modules with warm windows whose roofs can be climbed from a crate, fuel tanks and blocks of ice for cover, ringed by the walls of a glacier. Its layout is `arena::glacier_blocks`, shared and tested like Timberline's.
 - **Downtown**: a city crossroads at nightfall. A square with fountains in the middle (the hill), corner shops whose roofs can be climbed from the dumpster beside them, apartment blocks, parked buses and taxis, roadworks and neon signs, closed in by street fronts with a skyline behind them. Point-symmetric, from `arena::downtown_blocks`.
 - **Metro**: the subway station under Downtown. Trains stand at an island platform (the hill), tracks run into dark tunnels, and the ticket halls beside them have offices to climb. It has a ceiling, so grenades bounce back down and the grappling hook has something to hold on to anywhere. Point-symmetric, from `arena::metro_blocks`.
+- **Haven**: the battle royale island. A town on a crossroads, a container port, a forest, a farm and a radar station on a hill, with houses and barns to go into and climb. Its layout, colliders and loot spots are `net/src/haven.rs`.
 
 The vote card images in `assets/ui/maps/` are captured from the menu camera: `FIVEPLAY_THUMBNAIL=foundry cargo run` saves `foundry-thumbnail.png` with the UI hidden and exits; scale it to 640x360.
 
@@ -286,6 +302,8 @@ Settings has sliders for mouse sensitivity, field of view and audio volume (drag
 - `ai.rs`: navigation grid, A* pathfinding and bot behaviour (targeting, strafing, cover, high ground, shooting).
 - `attachments.rs`, `streaks.rs`, `lang.rs`: weapon attachments, killstreaks and translations.
 - `horde.rs`: zombie waves on the player's side (models, sounds, HUD, and running them offline). The rules, shared with the server, are in `net/src/horde.rs`, and the walking grid in `net/src/nav.rs`; `server/src/horde.rs` runs them online. `FIVEPLAY_TEST_WAVE=7:10` starts a smoke test 10 s into wave 7.
+- `royale.rs`: battle royale on the player's side (gliders, loot, the zone and its lines on the HUD). The rules are in `net/src/royale.rs` and `net/src/haven.rs`, and `server/src/royale.rs` runs them; offline the game runs that same server code itself (`Net::host` in `net.rs`).
+- `bolts.rs`, `hook.rs`, `replay.rs`, `editor.rs`: the crossbow's bolts, the grappling hook's rope, replays and the map editor (its maps are in `net/src/plan.rs`).
 - `practice.rs`, `skins.rs`, `suits.rs`: the practice range, weapon skins, and the Sentinel's armour and helmets.
 - `score.rs`: per-combatant standings, team scores, win conditions and the kill feed.
 - `objective.rs`: Capture the Flag, King of the Hill and Kill Confirmed rules, bot objective goals and the flag/hill/tag visuals.

@@ -44,11 +44,13 @@ pub enum Mode {
     KillConfirmed,
     /// Everyone together against waves of zombies (see `horde`).
     Zombies,
+    /// The last one alive wins (see `royale`): always on Haven.
+    Royale,
     /// The practice range (see `practice`): not a match, so not in `ALL`.
     Range,
 }
 impl Mode {
-    pub const ALL: [Mode; 7] = [
+    pub const ALL: [Mode; 8] = [
         Mode::FreeForAll,
         Mode::TeamDeathmatch,
         Mode::CaptureTheFlag,
@@ -56,6 +58,7 @@ impl Mode {
         Mode::GunGame,
         Mode::KillConfirmed,
         Mode::Zombies,
+        Mode::Royale,
     ];
     pub fn name(self) -> &'static str {
         match self {
@@ -66,6 +69,7 @@ impl Mode {
             Mode::GunGame => "GUN GAME",
             Mode::KillConfirmed => "KILL CONFIRMED",
             Mode::Zombies => "ZOMBIES",
+            Mode::Royale => "BATTLE ROYALE",
             Mode::Range => "PRACTICE",
         }
     }
@@ -79,6 +83,7 @@ impl Mode {
             Mode::GunGame => "gun",
             Mode::KillConfirmed => "kc",
             Mode::Zombies => "zombies",
+            Mode::Royale => "royale",
             Mode::Range => "range",
         }
     }
@@ -87,7 +92,10 @@ impl Mode {
     }
     /// Blue against Red (with zombies, Blue against the dead).
     pub fn teams(self) -> bool {
-        !matches!(self, Mode::FreeForAll | Mode::GunGame | Mode::Range)
+        !matches!(
+            self,
+            Mode::FreeForAll | Mode::GunGame | Mode::Royale | Mode::Range
+        )
     }
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -108,12 +116,26 @@ pub enum Map {
     Downtown,
     /// The subway station under it: trains, platforms and ticket halls.
     Metro,
+    /// The island of battle royale: only used with `Mode::Royale`.
+    Haven,
     /// One made in the map editor: its `fiveplay_net::plan` id.
     Custom(u8),
     /// The practice range: only used with `Mode::Range`, so not in `ALL`.
     Range,
 }
 impl Map {
+    /// The maps of the main menu.
+    pub const MENU: [Map; 8] = [
+        Map::Sector05,
+        Map::Skyreach,
+        Map::Foundry,
+        Map::Timberline,
+        Map::Glacier,
+        Map::Downtown,
+        Map::Metro,
+        Map::Haven,
+    ];
+    /// The maps every mode but battle royale can be played on.
     pub const ALL: [Map; 7] = [
         Map::Sector05,
         Map::Skyreach,
@@ -132,6 +154,7 @@ impl Map {
             Map::Glacier => "GLACIER",
             Map::Downtown => "DOWNTOWN",
             Map::Metro => "METRO",
+            Map::Haven => "HAVEN",
             Map::Range => "RANGE",
             Map::Custom(id) => fiveplay_net::plan::name(id),
         }
@@ -146,12 +169,29 @@ impl Map {
             Map::Glacier => "glacier",
             Map::Downtown => "downtown",
             Map::Metro => "metro",
+            Map::Haven => "haven",
             Map::Range => "range",
             Map::Custom(_) => "custom",
         }
     }
     pub fn from_key(key: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|m| m.key() == key)
+        Self::MENU.into_iter().find(|m| m.key() == key)
+    }
+}
+/// Battle royale and Haven only go together: what the other one becomes
+/// after picking `map` or `mode`.
+pub fn mode_for(map: Map, mode: Mode) -> Mode {
+    match (map, mode) {
+        (Map::Haven, _) => Mode::Royale,
+        (_, Mode::Royale) => Mode::FreeForAll,
+        _ => mode,
+    }
+}
+pub fn map_for(mode: Mode, map: Map) -> Map {
+    match (mode, map) {
+        (Mode::Royale, _) => Map::Haven,
+        (_, Map::Haven) => Map::Sector05,
+        _ => map,
     }
 }
 #[derive(Resource)]
@@ -323,7 +363,7 @@ pub fn input(
     // The match (clock, limits) keeps running while the player is dead.
     // Online, the server runs the clock and ends the match (see `net`).
     // Zombies go by waves instead (see `horde`).
-    let clock = !matches!(session.mode, Mode::Range | Mode::Zombies);
+    let clock = !matches!(session.mode, Mode::Range | Mode::Zombies | Mode::Royale);
     if (locked || session.screen == Screen::Dead) && !net.active() && clock {
         session.remaining = (session.remaining - time.delta_secs()).max(0.);
         if board.finished(&session) {

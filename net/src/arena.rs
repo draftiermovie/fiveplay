@@ -436,6 +436,9 @@ pub fn spawn_cover(map: u8) -> Vec<(V3, V3)> {
     if map >= crate::plan::FIRST {
         return crate::plan::get(map).unwrap_or_default().blocks();
     }
+    if map == crate::MAP_HAVEN {
+        return crate::haven::haven().boxes.clone();
+    }
     if map == MAP_RANGE {
         return range_blocks()
             .into_iter()

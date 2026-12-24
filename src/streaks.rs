@@ -83,7 +83,7 @@ pub fn update(
     net: Res<crate::net::Net>,
 ) {
     let dt = time.delta_secs();
-    if session.mode == Mode::Range {
+    if matches!(session.mode, Mode::Range | Mode::Royale) {
         *streaks = Streaks::default();
         return;
     }

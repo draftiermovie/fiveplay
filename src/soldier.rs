@@ -19,7 +19,7 @@ const SENTINEL: &str = "models/characters/sentinel.glb";
 const GRIP: Vec3 = Vec3::new(0.095, -0.09, 0.30);
 
 /// The clips in the file, in order (`animate` in the Blender script).
-const CLIPS: usize = 11;
+const CLIPS: usize = 12;
 const IDLE: usize = 0;
 const WALK: usize = 1;
 const RUN: usize = 2;
@@ -31,6 +31,7 @@ const CLIMB: usize = 7;
 const WALL_LEFT: usize = 8;
 const WALL_RIGHT: usize = 9;
 const DEATH: usize = 10;
+const GLIDE: usize = 11;
 /// The clip for a soldier moving at `speed`, in `pose`.
 fn clip_for(alive: bool, climbing: bool, pose: u8, speed: f32) -> usize {
     use fiveplay_net::pose;
@@ -46,12 +47,18 @@ fn clip_for(alive: bool, climbing: bool, pose: u8, speed: f32) -> usize {
         pose::WALL_RIGHT => WALL_RIGHT,
         pose::SLIDE => SLIDE,
         pose::AIR => AIR,
+        pose::GLIDE => GLIDE,
         pose::CROUCH if speed > 0.5 => CROUCH_WALK,
         pose::CROUCH => CROUCH,
         _ if speed > 6. => RUN,
         _ if speed > 0.5 => WALK,
         _ => IDLE,
     }
+}
+
+/// Is this soldier still on the way down?
+pub fn gliding(bot: &Bot) -> bool {
+    bot.health > 0. && bot.pose & !fiveplay_net::pose::RELOADING == fiveplay_net::pose::GLIDE
 }
 
 /// The weapon in a soldier's hand: whose, and which is shown.
@@ -273,6 +280,9 @@ pub fn animate(
         } else if climbing {
             // Reaching up, hand over hand.
             Quat::from_rotation_x(-1.5 + side * 0.35 * (t * 12.).sin())
+        } else if gliding(bot) {
+            // Both hands on the bar.
+            Quat::from_rotation_x(-0.75)
         } else if bot.hook.is_some() && left {
             Quat::from_rotation_x(-0.8 - bot.aim_pitch * 0.8)
         } else {
@@ -344,6 +354,7 @@ mod tests {
             "wall-left",
             "wall-right",
             "death",
+            "glide",
         ];
         assert_eq!(names.len(), CLIPS);
         let mut last = 0;
@@ -362,5 +373,6 @@ mod tests {
         assert_eq!(clip_for(true, false, pose::CROUCH, 3.), CROUCH_WALK);
         assert_eq!(clip_for(true, false, pose::RELOADING, 9.), RUN);
         assert_eq!(clip_for(true, false, pose::WALL_LEFT, 9.), WALL_LEFT);
+        assert_eq!(clip_for(true, false, pose::GLIDE, 9.), GLIDE);
     }
 }

@@ -13,8 +13,6 @@
 pub const MAGIC: [u8; 2] = *b"FP";
 pub const VERSION: u8 = 9;
 pub const DEFAULT_PORT: u16 = 7777;
-/// Players per server. The client shows remote players with its six bot
-/// avatars, so this is one local player plus six others at most.
 /// Places a server has at most (battle royale fills them all).
 pub const MAX_PLAYERS: usize = 16;
 /// Places in the other modes, unless the server's owner wants more.
@@ -45,10 +43,13 @@ pub const MODE_KOTH: u8 = 4;
 pub const MODE_KC: u8 = 5;
 /// Everyone together against waves of zombies (see `horde`).
 pub const MODE_HORDE: u8 = 6;
+/// Battle royale: one life each on a large map, the last one alive wins (see
+/// `royale`). Played on `MAP_HAVEN` only, and nothing else is played there.
+pub const MODE_ROYALE: u8 = 7;
 /// Blue against Red (everything but Free For All and Gun Game); against
 /// zombies everyone is Blue.
 pub const fn team_mode(mode: u8) -> bool {
-    !matches!(mode, MODE_FFA | MODE_GUN)
+    !matches!(mode, MODE_FFA | MODE_GUN | MODE_ROYALE)
 }
 pub const MAP_SECTOR05: u8 = 0;
 pub const MAP_SKYREACH: u8 = 1;
@@ -58,6 +59,8 @@ pub const MAP_TIMBERLINE: u8 = 3;
 pub const MAP_RANGE: u8 = 4;
 pub const MAP_GLACIER: u8 = 5;
 pub const MAP_DOWNTOWN: u8 = 6;
+/// The large island for battle royale.
+pub const MAP_HAVEN: u8 = 8;
 pub const MAP_METRO: u8 = 7;
 /// Every map, in menu order.
 pub const MAPS: [u8; 7] = [
@@ -79,13 +82,15 @@ pub mod pose {
     pub const CLIMB: u8 = 4;
     pub const WALL_LEFT: u8 = 5;
     pub const WALL_RIGHT: u8 = 6;
+    /// Gliding down at the start of a battle royale.
+    pub const GLIDE: u8 = 7;
     /// Added while reloading.
     pub const RELOADING: u8 = 0x80;
 }
 
 /// How far the playable ground of `map` reaches from the middle (m).
-pub fn arena_half(_map: u8) -> f32 {
-    30.
+pub fn arena_half(map: u8) -> f32 {
+    if map == MAP_HAVEN { haven::HALF } else { 30. }
 }
 
 /// What a player's soldier wears, in one byte: the armour's paint in the low
@@ -419,8 +424,10 @@ pub type V3 = [f32; 3];
 pub mod arena;
 pub mod combat;
 pub mod grenade;
+pub mod haven;
 pub mod horde;
 pub mod nav;
+pub mod royale;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ClientMsg {
@@ -641,6 +648,8 @@ pub struct Snapshot {
     pub tags: Vec<(V3, u8)>,
     /// Zombie waves only.
     pub horde: Option<horde::HordeState>,
+    /// Battle royale only.
+    pub royale: Option<royale::RoyaleState>,
     pub players: Vec<PlayerState>,
 }
 
@@ -1054,6 +1063,22 @@ impl ServerMsg {
                         w.u8((z.yaw / TURN).round() as i32 as u8);
                     }
                 }
+                w.u8(s.royale.is_some() as u8);
+                if let Some(r) = &s.royale {
+                    w.u32(r.seed);
+                    w.u32(r.taken as u32);
+                    w.u32((r.taken >> 32) as u32);
+                    let z = &r.zone;
+                    // The first circle reaches past what two bytes hold.
+                    for v in [z.centre[0], z.centre[1], z.radius] {
+                        w.f32(v);
+                    }
+                    w.near([z.next[0], z.next[1], z.next_radius]);
+                    w.f32(z.timer);
+                    w.u8(z.stage << 1 | z.closing as u8);
+                    r.guns.iter().for_each(|g| w.u16(*g));
+                    r.plates.iter().chain(&r.places).for_each(|b| w.u8(*b));
+                }
                 w.u8(s.players.len() as u8);
                 for p in &s.players {
                     w.u8(p.id);
@@ -1201,6 +1226,7 @@ impl ServerMsg {
                     hill: 0,
                     tags: Vec::new(),
                     horde: None,
+                    royale: None,
                     players: Vec::new(),
                 };
                 for f in &mut s.flags {
@@ -1246,6 +1272,35 @@ impl ServerMsg {
                         left,
                         zombies,
                     });
+                }
+                if r.u8()? != 0 {
+                    let seed = r.u32()?;
+                    let taken = r.u32()? as u64 | (r.u32()? as u64) << 32;
+                    let (x, z, radius) = (r.f32()?, r.f32()?, r.f32()?);
+                    let next = r.near()?;
+                    let (timer, stage) = (r.f32()?, r.u8()?);
+                    let zone = royale::Zone::shown(
+                        [x, z],
+                        radius,
+                        [next[0], next[1]],
+                        next[2],
+                        timer,
+                        stage >> 1,
+                        stage & 1 != 0,
+                    );
+                    let mut state = royale::RoyaleState {
+                        seed,
+                        taken,
+                        zone,
+                        ..Default::default()
+                    };
+                    for g in &mut state.guns {
+                        *g = r.u16()?;
+                    }
+                    for b in state.plates.iter_mut().chain(&mut state.places) {
+                        *b = r.u8()?;
+                    }
+                    s.royale = Some(state);
                 }
                 let count = r.u8()? as usize;
                 if count > MAX_PLAYERS {
@@ -1432,6 +1487,14 @@ mod tests {
             ],
             hill: HILL_CONTESTED,
             tags: vec![([1., 0., 1.], 0), ([-7., 2., 3.], 1)],
+            royale: Some(royale::RoyaleState {
+                seed: 77,
+                taken: 1 << 40 | 5,
+                zone: royale::Zone::shown([1.5, -2.], 145., [20., -30.], 70., 12.5, 1, true),
+                guns: [16; MAX_PLAYERS],
+                plates: [50; MAX_PLAYERS],
+                places: [3; MAX_PLAYERS],
+            }),
             horde: Some(horde::HordeState {
                 wave: 5,
                 left: 300,
@@ -1580,7 +1643,7 @@ mod tests {
     ];
     const FINGERPRINT_V7: u64 = 0x632b_21b8_24ad_374d;
     const FINGERPRINT_V8: u64 = 0x9cae_b04e_a740_80ef;
-    const FINGERPRINT_V9: u64 = 0x7452_096a_1b07_95f4;
+    const FINGERPRINT_V9: u64 = 0xd85c_a55b_997c_715b;
     #[test]
     fn the_wire_layout_matches_the_protocol_version() {
         let now = fingerprint();

@@ -62,6 +62,7 @@ pub fn parse_rotation(text: &str, customs: &[u8]) -> Rotation {
                 "glacier" => MAP_GLACIER,
                 "downtown" => MAP_DOWNTOWN,
                 "metro" => MAP_METRO,
+                "haven" => MAP_HAVEN,
                 _ => return None,
             };
             let mode = match mode.trim().to_ascii_lowercase().as_str() {
@@ -72,9 +73,15 @@ pub fn parse_rotation(text: &str, customs: &[u8]) -> Rotation {
                 "koth" => MODE_KOTH,
                 "kc" => MODE_KC,
                 "zombies" => MODE_HORDE,
+                "royale" | "br" => MODE_ROYALE,
                 _ => return None,
             };
-            Some((map, mode))
+            // Battle royale and its island go together.
+            Some(if map == MAP_HAVEN || mode == MODE_ROYALE {
+                (MAP_HAVEN, MODE_ROYALE)
+            } else {
+                (map, mode)
+            })
         })
         .collect()
 }
@@ -86,6 +93,7 @@ pub fn map_name(map: u8) -> &'static str {
         MAP_GLACIER => "glacier",
         MAP_DOWNTOWN => "downtown",
         MAP_METRO => "metro",
+        MAP_HAVEN => "haven",
         _ if map >= plan::FIRST => plan::name(map),
         _ => "sector05",
     }
@@ -98,6 +106,7 @@ pub fn mode_name(mode: u8) -> &'static str {
         MODE_KOTH => "koth",
         MODE_KC => "kc",
         MODE_HORDE => "zombies",
+        MODE_ROYALE => "royale",
         _ => "ffa",
     }
 }
@@ -204,6 +213,7 @@ pub struct Game {
     pub(crate) lineup: [f32; skill::BOTS],
     /// The zombies of a zombie match.
     pub(crate) horde: Option<horde::Horde>,
+    pub(crate) royale: Option<crate::royale::Royale>,
 }
 
 pub(crate) fn distance(a: V3, b: V3) -> f32 {
@@ -241,6 +251,7 @@ impl Game {
             kill_weapon: NONE,
             lineup: [0.5; skill::BOTS],
             horde: None,
+            royale: None,
             seed: 0x9e37_79b9_7f4a_7c15,
             outbox: Vec::new(),
             log: Vec::new(),
@@ -255,6 +266,11 @@ impl Game {
     }
     pub(crate) fn mode(&self) -> u8 {
         self.current().1
+    }
+    /// Against zombies the dead wait for the end of the wave, in battle
+    /// royale for the next match.
+    pub(crate) fn respawns(&self) -> bool {
+        !matches!(self.mode(), MODE_HORDE | MODE_ROYALE)
     }
     pub fn count(&self) -> usize {
         self.players.iter().flatten().count()
@@ -362,8 +378,7 @@ impl Game {
                 let ready = self.players[id]
                     .as_ref()
                     .is_some_and(|p| !p.alive && now - p.died_at >= RESPAWN_DELAY - 0.1);
-                // Against zombies the dead wait for the end of the wave.
-                if ready && self.phase == PHASE_PLAYING && self.mode() != MODE_HORDE {
+                if ready && self.phase == PHASE_PLAYING && self.respawns() {
                     self.spawn(id);
                 }
             }
@@ -473,6 +488,10 @@ impl Game {
     /// Gives supply box `index` to player `id` if it is available and the
     /// player is (nearly) standing on it.
     pub(crate) fn pickup(&mut self, id: usize, index: usize) {
+        if self.royale.is_some() {
+            self.take_loot(id, index);
+            return;
+        }
         if self.phase != PHASE_PLAYING || index >= SUPPLY_COUNT || self.supplies[index] > 0. {
             return;
         }
@@ -520,6 +539,10 @@ impl Game {
             (maps[1], modes[1]),
             (maps[2], modes[2]),
         ];
+        // Battle royale has a map of its own.
+        if self.random() % 2 == 0 {
+            self.vote_options[1] = (MAP_HAVEN, MODE_ROYALE);
+        }
         // A player's own map comes first, and the server's own now and then.
         let own = self.cfg.customs.len();
         let custom = match self.suggested.take() {
@@ -555,6 +578,9 @@ impl Game {
 
     /// Places in the match being played.
     pub(crate) fn slots(&self) -> usize {
+        if self.mode() == MODE_ROYALE {
+            return MAX_PLAYERS;
+        }
         self.cfg.max_players.min(MAX_PLAYERS)
     }
     fn join(&mut self, addr: SocketAddr, name: &str, token: u64) {
@@ -589,6 +615,13 @@ impl Game {
             return;
         }
         let slots = self.slots();
+        // Battle royale under way: into the shoes of a bot still in it.
+        let late = self.humans() > 0 && self.royale.as_ref().is_some_and(|r| !r.open());
+        let shoes = if late && self.phase == PHASE_PLAYING {
+            self.take_over_bot()
+        } else {
+            None
+        };
         let free = (0..slots).find(|&i| self.players[i].is_none());
         // A full server makes room by sending a bot home.
         let Some(id) = free.or_else(|| self.drop_bot()) else {
@@ -611,7 +644,21 @@ impl Game {
         if let Some(p) = self.players[id].as_mut() {
             p.token = token;
         }
-        self.spawn(id);
+        let kept = self.royale.as_ref().map(|r| (r.guns[id], r.plates[id]));
+        if !late {
+            self.spawn(id);
+        } else if let Some((_, pos, health)) = shoes {
+            self.spawn(id);
+            if let (Some(p), Some(r), Some((guns, plates))) =
+                (self.players[id].as_mut(), self.royale.as_mut(), kept)
+            {
+                (p.pos, p.health) = (pos, health);
+                (r.guns[id], r.plates[id]) = (guns, plates);
+            }
+        } else if let Some(r) = &mut self.royale {
+            // Nobody left to be: they watch until the next match.
+            r.places[id] = MAX_PLAYERS as u8;
+        }
         self.send(addr, ServerMsg::Welcome { id: id as u8 });
     }
     /// Puts a new person or bot in slot `id` (not yet spawned).
@@ -740,6 +787,7 @@ impl Game {
         for (w, rule) in WEAPON_RULES.iter().enumerate() {
             p.ammo[w] = bucket(rule);
         }
+        self.royale_spawn(id);
     }
 
     /// Where player `id` was at server `tick` (within the last
@@ -846,6 +894,13 @@ impl Game {
         if self.mode() == MODE_GUN && weapon != gun_weapon(a.kills) {
             return;
         }
+        if self
+            .royale
+            .as_ref()
+            .is_some_and(|r| !r.has(attacker, weapon))
+        {
+            return;
+        }
         let a = self.players[attacker].as_mut().unwrap();
         if a.ammo[weapon as usize] < 1. {
             return;
@@ -868,6 +923,12 @@ impl Game {
     }
     /// `attacker` hurts `victim` (a validated hit or a bot's shot).
     pub(crate) fn damage(&mut self, victim: usize, attacker: usize, amount: f32, headshot: bool) {
+        let mut amount = amount;
+        if let Some(r) = &mut self.royale {
+            let soaked = amount.min(r.plates[victim]);
+            r.plates[victim] -= soaked;
+            amount -= soaked;
+        }
         let Some(v) = self.players[victim].as_mut().filter(|v| v.alive) else {
             return;
         };
@@ -902,8 +963,12 @@ impl Game {
                 self.team_score[team] += 1;
             }
             self.objective_kill(victim);
-            self.streak(k);
+            // No radar or free armour in battle royale.
+            if mode != MODE_ROYALE {
+                self.streak(k);
+            }
         }
+        self.royale_out(victim);
         self.log.push(line);
         // The weapon: a validated hit's or a grenade's, else what the
         // killer holds (bots).
@@ -1042,6 +1107,10 @@ impl Game {
     fn launch(&mut self, id: usize, yaw: f32, pitch: f32) {
         if self.phase != PHASE_PLAYING
             || self.mode() == MODE_GUN
+            || self
+                .royale
+                .as_ref()
+                .is_some_and(|r| !r.has(id, WEAPON_LAUNCHER))
             || !yaw.is_finite()
             || !pitch.is_finite()
         {
@@ -1090,6 +1159,7 @@ impl Game {
             return;
         }
         let boxes = self.cover_boxes();
+        let half = arena_half(self.current().0);
         let mut blasts = Vec::new();
         // A shell goes off against whoever it runs into.
         let mut bodies: Vec<(usize, V3, f32)> = (0..MAX_PLAYERS)
@@ -1116,7 +1186,7 @@ impl Game {
         };
         self.grenades.retain_mut(|g| {
             let from = g.pos;
-            let mut done = g.advance(dt, &boxes);
+            let mut done = g.advance(dt, &boxes, half);
             if g.kind == grenade::KIND_SHELL {
                 let into = bodies
                     .iter()
@@ -1198,6 +1268,9 @@ impl Game {
         if let Some(horde) = &self.horde {
             return horde.over.is_some();
         }
+        if self.royale.is_some() {
+            return self.royale_over();
+        }
         let limit = score_limit(self.mode());
         self.remaining <= 0.
             || if team_mode(self.mode()) {
@@ -1208,7 +1281,7 @@ impl Game {
     }
 
     /// Starts the next match: scores reset, teams rebalanced, everyone respawns.
-    fn restart_match(&mut self, advance: bool) {
+    pub(crate) fn restart_match(&mut self, advance: bool) {
         self.grenades.clear();
         self.smokes.clear();
         if advance {
@@ -1228,6 +1301,8 @@ impl Game {
         self.objective = Default::default();
         let (map, mode) = self.current();
         self.horde = (mode == MODE_HORDE).then(|| horde::Horde::new(map, self.random() as u64));
+        self.royale =
+            (mode == MODE_ROYALE).then(|| crate::royale::Royale::new(self.random() as u32));
         self.deal_skills();
         // People alternate between the teams, then bots even them out.
         let mut n = 0;
@@ -1295,7 +1370,7 @@ impl Game {
             }
             p.chat = (p.chat + dt / CHAT_REFILL).min(CHAT_BURST);
             p.hurt_time += dt;
-            if p.alive && p.hurt_time > 5. {
+            if p.alive && p.hurt_time > 5. && self.royale.is_none() {
                 p.health = (p.health + 8. * dt).min(100.);
             }
         }
@@ -1306,6 +1381,7 @@ impl Game {
         if self.phase == PHASE_PLAYING {
             self.objective_step(dt);
             self.horde_step(dt);
+            self.royale_step(dt);
         }
         self.step_bots(dt);
         self.step_grenades(dt);
@@ -1326,14 +1402,17 @@ impl Game {
         for t in &mut self.supplies {
             *t = (*t - dt).max(0.);
         }
-        self.remaining = match &self.horde {
-            // No clock: the time until the next wave.
-            Some(horde) if self.phase == PHASE_PLAYING => horde.pause,
+        let playing = self.phase == PHASE_PLAYING;
+        self.remaining = match (&self.horde, &self.royale) {
+            // No clock: the time until the next wave, or for the zone.
+            (Some(horde), _) if playing => horde.pause,
+            (_, Some(royale)) if playing => royale.zone.timer,
             _ => (self.remaining - dt).max(0.),
         };
         match self.phase {
             PHASE_PLAYING => {
                 if self.finished() {
+                    self.royale_places();
                     self.phase = PHASE_RESULTS;
                     self.remaining = self.cfg.results_seconds;
                     self.log.push(format!("match {} over", self.match_id));
@@ -1391,6 +1470,7 @@ impl Game {
                 .map(|&(pos, team, _)| (pos, team))
                 .collect(),
             horde: self.horde.as_ref().map(|h| h.state()),
+            royale: self.royale.as_ref().map(|r| r.state()),
             players: self
                 .players
                 .iter()

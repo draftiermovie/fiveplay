@@ -58,6 +58,7 @@ pub fn map_id(map: Map) -> u8 {
         Map::Glacier => proto::MAP_GLACIER,
         Map::Downtown => proto::MAP_DOWNTOWN,
         Map::Metro => proto::MAP_METRO,
+        Map::Haven => proto::MAP_HAVEN,
         Map::Custom(id) => id,
         Map::Range => proto::MAP_RANGE,
     }
@@ -76,6 +77,12 @@ fn spot(spatial: &SpatialQuery, map: Map, index: usize) -> Vec3 {
         )
         .map_or(0., |hit| 20. - hit.distance);
     Vec3::new(x, y, z)
+}
+
+/// Are there boxes in this mode? The practice range has endless ammunition,
+/// battle royale its own loot (see `royale`).
+fn boxed(mode: Mode) -> bool {
+    !matches!(mode, Mode::Range | Mode::Royale)
 }
 
 /// Close enough to `box_pos` (feet on roughly the same floor) to collect it.
@@ -131,8 +138,7 @@ pub fn update(
     spatial: SpatialQuery,
 ) {
     let in_match = matches!(session.screen, Screen::Playing | Screen::Dead);
-    // The practice range has none: ammunition is endless there.
-    if !in_match || loaded.0 != Some(session.map) || session.mode == Mode::Range {
+    if !in_match || loaded.0 != Some(session.map) || !boxed(session.mode) {
         return;
     }
     let dt = time.delta_secs();
@@ -226,7 +232,7 @@ pub fn visuals(
     let t = time.elapsed_secs();
     for (model, mut tr, mut visibility) in &mut models {
         let show = in_match
-            && session.mode != Mode::Range
+            && boxed(session.mode)
             && loaded.0 == Some(session.map)
             && supplies.available(model.0);
         let want = if show {

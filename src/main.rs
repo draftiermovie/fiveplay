@@ -30,6 +30,7 @@ mod platform;
 mod player;
 mod practice;
 mod replay;
+mod royale;
 mod save;
 mod score;
 mod script;
@@ -80,7 +81,7 @@ fn main() {
     saved.settings.apply(&mut settings);
     let mut session = Session::default();
     session.mode = saved.mode;
-    session.map = saved.map;
+    session.map = map_for(saved.mode, saved.map);
     let mut arsenal = weapons::Arsenal {
         selected: saved.weapon,
         attachments: saved.attachments,
@@ -189,7 +190,7 @@ fn main() {
             minimap::setup,
             touch::setup,
             objective::setup,
-            supply::setup,
+            (supply::setup, royale::setup),
             soldier::setup,
             horde::setup,
             gamepad::setup,
@@ -227,7 +228,7 @@ fn main() {
                     horde::update,
                 ),
                 objective::update,
-                supply::update,
+                (supply::update, royale::pick_up),
                 spectate::camera,
             )
                 .chain(),
@@ -267,7 +268,13 @@ fn main() {
                 ),
                 ui::sliders,
                 objective::visuals,
-                (supply::dress, supply::visuals),
+                (
+                    supply::dress,
+                    supply::visuals,
+                    royale::lay,
+                    royale::zone,
+                    royale::wings,
+                ),
                 (world::animate, world::snowfall),
                 audio::music,
                 (audio::footsteps, audio::steps, audio::place).chain(),
@@ -555,8 +562,7 @@ fn smoke_test(
             .spawn(Screenshot::primary_window())
             .observe(save_to_disk("metro-preview.png"));
         *stage = 15;
-    } else if *stage == 15 && t > 33.0 + soak {
-        info!("objective: blue {} red {}", session.blue, session.red);
+    } else if *stage == 15 && t > 32.0 + soak {
         for id in board.standings() {
             info!(
                 "standings: {} kills {} deaths {}",
@@ -565,6 +571,17 @@ fn smoke_test(
                 board.deaths[id]
             );
         }
+        session.map = Map::Haven;
+        session.mode = Mode::Royale;
+        actions.0.push(ui::Action::Launch);
+        *stage = 16;
+    } else if *stage == 16 && t > 36.0 + soak {
+        commands
+            .spawn(Screenshot::primary_window())
+            .observe(save_to_disk("haven-preview.png"));
+        *stage = 17;
+    } else if *stage == 17 && t > 38.0 + soak {
+        info!("objective: blue {} red {}", session.blue, session.red);
         exit.write(AppExit::Success);
     }
 }

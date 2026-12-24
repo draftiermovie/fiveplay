@@ -2899,6 +2899,7 @@ dependencies = [
  "avian3d",
  "bevy",
  "fiveplay-net",
+ "fiveplay-server",
  "js-sys",
  "serde_json",
  "sha2",
@@ -2913,6 +2914,13 @@ dependencies = [
 [[package]]
 name = "fiveplay-net"
 version = "0.1.0"
+
+[[package]]
+name = "fiveplay-server"
+version = "0.1.0"
+dependencies = [
+ "fiveplay-net",
+]
 
 [[package]]
 name = "fixedbitset"

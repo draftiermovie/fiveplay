@@ -14,12 +14,14 @@ use avian3d::prelude::*;
 use bevy::prelude::*;
 
 /// Size on screen (px) and the half-width of the area it covers (m): every
-/// arena is about 60 m square.
+/// arena but Haven is about 60 m square.
 const SIZE: f32 = 168.;
 const HALF: f32 = 31.;
 const BLIP: f32 = 7.;
 /// Enough blips for every other combatant.
-const BLIPS: usize = 8;
+const BLIPS: usize = score::COMBATANTS - 1;
+/// In battle royale, how far away others show up when in sight (m).
+const NEAR: f32 = 45.;
 
 #[derive(Component)]
 pub struct Minimap;
@@ -30,10 +32,21 @@ pub struct Blip(usize);
 #[derive(Component)]
 pub struct Me;
 
-/// Where world point (x, z) lands on the minimap (px from its top left).
-pub fn to_map(x: f32, z: f32) -> Vec2 {
-    Vec2::new(x + HALF, z + HALF) * (SIZE / (2. * HALF))
+/// Where world point (x, z) lands on the minimap (px from its top left), if
+/// that covers `half` metres each way.
+pub fn to_map(x: f32, z: f32, half: f32) -> Vec2 {
+    Vec2::new(x + half, z + half) * (SIZE / (2. * half))
 }
+/// The half-width of the area shown of `map`.
+fn half(map: Option<Map>) -> f32 {
+    match map {
+        Some(Map::Haven) => fiveplay_net::haven::HALF + 4.,
+        _ => HALF,
+    }
+}
+/// The edge of the zone now (false) and next (true).
+#[derive(Component)]
+pub struct Ring(bool);
 
 pub fn setup(mut commands: Commands) {
     commands
@@ -68,6 +81,24 @@ pub fn setup(mut commands: Commands) {
                     BackgroundColor(Color::WHITE),
                     Visibility::Hidden,
                     ZIndex(2),
+                ));
+            }
+            for next in [false, true] {
+                p.spawn((
+                    Ring(next),
+                    Node {
+                        position_type: PositionType::Absolute,
+                        border: UiRect::all(px(if next { 1.5 } else { 2.5 })),
+                        border_radius: BorderRadius::MAX,
+                        ..default()
+                    },
+                    BorderColor::all(if next {
+                        Color::srgba(1., 1., 1., 0.9)
+                    } else {
+                        Color::srgb(0.72, 0.4, 1.)
+                    }),
+                    Visibility::Hidden,
+                    ZIndex(1),
                 ));
             }
             // You: a dot with a pointer, turned to where you look.
@@ -108,16 +139,25 @@ pub fn setup(mut commands: Commands) {
 
 /// Draws the arena's walls and cover when a map loads.
 fn build(commands: &mut Commands, root: Entity, map: Map) {
+    let half = half(Some(map));
+    let boxes = match map {
+        // Whole houses, not each of their walls.
+        Map::Haven => {
+            let props = &fiveplay_net::haven::haven().props;
+            props.iter().map(|p| p.outline()).collect()
+        }
+        _ => fiveplay_net::arena::spawn_cover(crate::supply::map_id(map)),
+    };
     commands.entity(root).with_children(|p| {
-        for (centre, size) in fiveplay_net::arena::spawn_cover(crate::supply::map_id(map)) {
+        for (centre, size) in boxes {
             // Thin roofs and ledges duplicate what is under them, and
             // ground slabs are not obstacles.
             let top = centre[1] + size[1] * 0.5;
             if size[1] < 0.2 || top <= 0.35 || size[0] * size[2] > 900. {
                 continue;
             }
-            let corner = to_map(centre[0] - size[0] * 0.5, centre[2] - size[2] * 0.5);
-            let span = to_map(centre[0] + size[0] * 0.5, centre[2] + size[2] * 0.5) - corner;
+            let corner = to_map(centre[0] - size[0] * 0.5, centre[2] - size[2] * 0.5, half);
+            let span = to_map(centre[0] + size[0] * 0.5, centre[2] + size[2] * 0.5, half) - corner;
             // Walls stand out; low cover and platforms are fainter.
             let alpha = if size[1] >= 1.4 { 0.55 } else { 0.3 };
             p.spawn((
@@ -139,12 +179,13 @@ fn build(commands: &mut Commands, root: Entity, map: Map) {
 #[allow(clippy::too_many_arguments)]
 pub fn update(
     mut commands: Commands,
-    (settings, session, loaded, streaks, waves): (
+    (settings, session, loaded, streaks, waves, net): (
         Res<Settings>,
         Res<Session>,
         Res<LoadedMap>,
         Res<crate::streaks::Streaks>,
         Res<crate::horde::Waves>,
+        Res<crate::net::Net>,
     ),
     mut built: Local<Option<Map>>,
     mut root: Single<(Entity, &mut Visibility), (With<Minimap>, Without<Blip>)>,
@@ -157,6 +198,10 @@ pub fn update(
         (Without<Minimap>, Without<Me>, Without<Bot>),
     >,
     mut me: Single<(&mut Node, &mut UiTransform), (With<Me>, Without<Blip>)>,
+    mut rings: Query<
+        (&Ring, &mut Node, &mut Visibility),
+        (Without<Blip>, Without<Me>, Without<Minimap>, Without<Bot>),
+    >,
     spatial: SpatialQuery,
 ) {
     let playing = matches!(session.screen, Screen::Playing | Screen::Dead);
@@ -180,6 +225,28 @@ pub fn update(
             build(&mut commands, root.0, map);
         }
         *built = loaded.0;
+    }
+
+    let half = half(loaded.0);
+    let to_map = |x, z| to_map(x, z, half);
+    let zone = net.royale().map(|r| r.zone);
+    for (ring, mut node, mut visibility) in &mut rings {
+        let circle = zone.map(|z| match ring.0 {
+            true => (z.next, z.next_radius),
+            false => (z.centre, z.radius),
+        });
+        // A circle around the whole map is left out.
+        let Some((centre, radius)) = circle.filter(|c| c.1 > 0.1 && c.1 < half * 1.4) else {
+            *visibility = Visibility::Hidden;
+            continue;
+        };
+        let corner = to_map(centre[0] - radius, centre[1] - radius);
+        let across = radius * SIZE / half;
+        node.left = px(corner.x);
+        node.top = px(corner.y);
+        node.width = px(across);
+        node.height = px(across);
+        *visibility = Visibility::Inherited;
     }
 
     let (me_player, me_tr) = *player;
@@ -215,6 +282,11 @@ pub fn update(
         // Enemies only while in sight, just after an unsilenced shot, or
         // during a radar scan.
         let given_away = streaks.radar > 0. || streaks.heard[bot.id()] > 0.;
+        let far = session.mode == Mode::Royale && eye.distance(tr.translation) > NEAR;
+        if !ally && far {
+            *visibility = Visibility::Hidden;
+            continue;
+        }
         if !ally && !given_away && !in_sight(&spatial, eye, tr.translation + Vec3::Y * 1.2) {
             *visibility = Visibility::Hidden;
             continue;
@@ -248,9 +320,9 @@ mod tests {
     use super::*;
     #[test]
     fn the_arena_fits_the_minimap() {
-        assert_eq!(to_map(-HALF, -HALF), Vec2::ZERO);
-        assert_eq!(to_map(HALF, HALF), Vec2::splat(SIZE));
+        assert_eq!(to_map(-HALF, -HALF, HALF), Vec2::ZERO);
+        assert_eq!(to_map(HALF, HALF, HALF), Vec2::splat(SIZE));
         // North (-Z) is up.
-        assert!(to_map(0., -10.).y < to_map(0., 10.).y);
+        assert!(to_map(0., -10., HALF).y < to_map(0., 10., HALF).y);
     }
 }

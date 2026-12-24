@@ -213,6 +213,7 @@ impl Editor {
     }
     fn open(&mut self, plan: Plan, session: &mut Session) {
         session.map = Map::Custom(plan::install(&plan));
+        session.mode = mode_for(session.map, session.mode);
         *self = Self {
             draft: plan,
             saved: std::mem::take(&mut self.saved),
@@ -236,6 +237,7 @@ impl Editor {
         self.draft.theme = ui::step(&all, self.draft.theme, forward);
         self.unsaved = true;
         session.map = Map::Custom(plan::install(&self.draft));
+        session.mode = mode_for(session.map, session.mode);
     }
     /// The editor's buttons (see `ui::interact`).
     pub fn act(
@@ -272,6 +274,7 @@ impl Editor {
                         self.say(problem);
                     } else {
                         session.map = Map::Custom(plan::install(&plan));
+                        session.mode = mode_for(session.map, session.mode);
                         vote.start_direct(session.map, session.mode);
                     }
                 }
@@ -314,6 +317,7 @@ impl Editor {
                     None => {
                         self.testing = true;
                         session.map = Map::Custom(plan::install(&self.draft));
+                        session.mode = mode_for(session.map, session.mode);
                         vote.start_direct(session.map, session.mode);
                     }
                 }

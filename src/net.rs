@@ -34,6 +34,7 @@ use bevy::{
     prelude::*,
 };
 use fiveplay_net::{self as proto, ClientMsg, ServerMsg, Snapshot};
+use fiveplay_server::game::{Config, Game};
 use std::net::{SocketAddr, UdpSocket};
 use tokio::sync::mpsc::{self, error::TrySendError};
 
@@ -228,6 +229,8 @@ pub struct Net {
     /// Connect as soon as the main menu is reached (`--connect`).
     pub auto_connect: bool,
     conn: Option<Conn>,
+    /// The match runs in this game: battle royale against bots.
+    local: Option<Box<Home>>,
     my_id: u8,
     clock: f32,
     since_hello: f32,
@@ -294,9 +297,54 @@ impl Net {
         self.rejoin = Some(rejoin);
         self.status = rejoin.status(self.clock);
     }
-    /// Connected (or connecting) to a server.
+    /// Starts a battle royale against bots, run right here: the same match
+    /// a server runs, reached through the same messages.
+    pub fn host(&mut self) {
+        self.disconnect("");
+        self.finish_name();
+        let (out, from_me) = mpsc::channel(OUT_QUEUE);
+        let (to_me, events) = mpsc::channel(IN_QUEUE);
+        self.conn = Some(Conn {
+            out,
+            events,
+            bye: None,
+        });
+        self.local = Some(Box::new(Home {
+            game: Game::new(Config {
+                rotation: vec![(proto::MAP_HAVEN, proto::MODE_ROYALE)],
+                bots: proto::MAX_PLAYERS,
+                vote: false,
+                // Until the player leaves or plays again.
+                results_seconds: 1e9,
+                ..Config::default()
+            }),
+            from_me,
+            to_me,
+            step: 0.,
+            send: 0.,
+        }));
+        self.link = Link::Connecting;
+        self.started = self.clock;
+        self.last_recv = self.clock;
+        self.since_hello = 99.;
+    }
+    /// Connected (or connecting) to a server, or playing a match run by the
+    /// server's rules in this game (see `host`).
     pub fn active(&self) -> bool {
         self.link != Link::Offline
+    }
+    /// On a real server, with others.
+    pub fn online(&self) -> bool {
+        self.active() && self.local.is_none()
+    }
+    /// Battle royale: the match in the latest snapshot.
+    pub fn royale(&self) -> Option<&proto::royale::RoyaleState> {
+        self.latest.as_ref()?.royale.as_ref()
+    }
+    /// How many are alive in the latest snapshot.
+    pub fn alive(&self) -> usize {
+        let players = self.latest.iter().flat_map(|s| &s.players);
+        players.filter(|p| p.alive).count()
     }
     /// Puts a server at the top of the recent list (at most eight).
     pub fn remember(&mut self, address: String) {
@@ -610,7 +658,9 @@ impl Net {
             }
             roster.teams[id] = if Some(p.team) == my_team { BLUE } else { RED };
             // Our own ping is measured here and fresher than the server's copy.
-            let ping = if id == PLAYER {
+            let ping = if self.local.is_some() {
+                0
+            } else if id == PLAYER {
                 self.ping_ms.unwrap_or(p.ping)
             } else {
                 p.ping
@@ -623,6 +673,40 @@ impl Net {
             };
         }
         roster
+    }
+}
+
+/// A match run in this game, at the other end of a `Conn`.
+struct Home {
+    game: Game,
+    from_me: mpsc::Receiver<ClientMsg>,
+    to_me: mpsc::Sender<Event>,
+    step: f32,
+    send: f32,
+}
+impl Home {
+    /// Goes on `dt` seconds, as the server's main loop does.
+    fn run(&mut self, dt: f32) {
+        // Any address will do: there is only one player.
+        const ADDRESS: ([u8; 4], u16) = ([127, 0, 0, 1], 1);
+        while let Ok(msg) = self.from_me.try_recv() {
+            self.game.handle(ADDRESS.into(), msg);
+        }
+        let tick = 1. / proto::TICK_RATE;
+        self.step = (self.step + dt).min(0.2);
+        while self.step >= tick {
+            self.step -= tick;
+            self.game.step(tick);
+        }
+        self.send += dt;
+        if self.send >= 0.05 {
+            self.send = (self.send - 0.05).min(0.05);
+            self.game.send_snapshots();
+        }
+        for (_, msg) in self.game.outbox.drain(..) {
+            let _ = self.to_me.try_send(Event::Message(msg));
+        }
+        self.game.log.clear();
     }
 }
 
@@ -781,8 +865,9 @@ pub fn edit_address(
     {
         pasted = Some(text);
     }
-    let can_chat =
-        net.link == Link::Online && matches!(session.screen, Screen::Playing | Screen::Dead);
+    let can_chat = net.link == Link::Online
+        && net.online()
+        && matches!(session.screen, Screen::Playing | Screen::Dead);
     if !can_chat && net.chat_open {
         net.chat_open = false;
         net.chat_draft.clear();
@@ -896,6 +981,7 @@ pub(crate) fn map_of(id: u8) -> Map {
         proto::MAP_GLACIER => Map::Glacier,
         proto::MAP_DOWNTOWN => Map::Downtown,
         proto::MAP_METRO => Map::Metro,
+        proto::MAP_HAVEN => Map::Haven,
         // A player-made map, not known here (yet).
         _ if id >= proto::plan::FIRST => Map::Custom(0),
         _ => Map::Sector05,
@@ -909,6 +995,7 @@ pub(crate) fn mode_of(id: u8) -> Mode {
         proto::MODE_KOTH => Mode::KingOfTheHill,
         proto::MODE_KC => Mode::KillConfirmed,
         proto::MODE_HORDE => Mode::Zombies,
+        proto::MODE_ROYALE => Mode::Royale,
         _ => Mode::FreeForAll,
     }
 }
@@ -1010,6 +1097,13 @@ pub fn update(
     (mut objective, mut meshes, mut supplies, mut vote, mut state, teams, models): Extras,
 ) {
     let dt = time.delta_secs();
+    if let Some(local) = &mut net.local {
+        // Pausing stops a match that runs here.
+        if match_paused(&session) && session.screen != Screen::Dead {
+            return;
+        }
+        local.run(dt);
+    }
     net.clock += dt;
     if net.auto_connect && session.screen == Screen::Menu {
         net.auto_connect = false;
@@ -1020,7 +1114,8 @@ pub fn update(
     }
     // Leaving to the main menu ends the online session.
     if net.in_match && session.screen == Screen::Menu {
-        net.disconnect("LEFT THE SERVER");
+        let online = net.online();
+        net.disconnect(if online { "LEFT THE SERVER" } else { "" });
         return;
     }
     let messages = match net.receive() {
@@ -1041,8 +1136,10 @@ pub fn update(
                     net.plans.clear();
                     net.link = Link::Joining;
                     net.status = "JOINING MATCH".into();
-                    let joined = net.address.trim().to_string();
-                    net.remember(joined);
+                    if net.online() {
+                        let joined = net.address.trim().to_string();
+                        net.remember(joined);
+                    }
                 }
             }
             ServerMsg::Reject { reason } => {
@@ -1190,7 +1287,16 @@ pub fn update(
             }
             ServerMsg::Pickup { player: who, index } => {
                 let index = index as usize;
-                if index < proto::SUPPLY_COUNT {
+                if session.mode == Mode::Royale {
+                    if who == net.my_id
+                        && let Some(seed) = net.royale().map(|r| r.seed)
+                    {
+                        let kind = proto::royale::loot(seed, index);
+                        let (p, _) = &mut *player;
+                        crate::royale::collect(kind, p, &mut arsenal, &mut session);
+                        crate::audio::play(&mut commands, &settings, 0.7, |b| b.land.clone());
+                    }
+                } else if index < proto::SUPPLY_COUNT {
                     supplies.timers[index] = proto::SUPPLY_RESPAWN;
                     if who == net.my_id {
                         let (p, _) = &mut *player;
@@ -1462,8 +1568,12 @@ fn apply(
     // Standings, team scores and the clock come from the server.
     board.kills = [0; COMBATANTS];
     board.deaths = [0; COMBATANTS];
+    board.places = [0; COMBATANTS];
     for p in &snap.players {
         if let Some(id) = net.local_id(p.id) {
+            if let Some(r) = &snap.royale {
+                board.places[id] = r.places[p.id as usize];
+            }
             board.kills[id] = p.kills as u32;
             board.deaths[id] = p.deaths as u32;
         }
@@ -1535,6 +1645,9 @@ fn apply(
 
     // The local player: respawns, damage and death.
     let (p, tr) = &mut **player;
+    if let Some(r) = &snap.royale {
+        p.plates = r.plates[me.id as usize] as f32;
+    }
     if me.alive && net.life != Some(me.life) {
         net.life = Some(me.life);
         let pos = Vec3::from(me.pos);
@@ -1553,6 +1666,17 @@ fn apply(
         p.yaw = me.yaw;
         p.pitch = 0.;
         arsenal.deploy();
+        if snap.royale.is_some() {
+            // Out of the sky, facing the middle, with next to nothing.
+            tr.translation = pos;
+            p.gliding = pos.y > ground + 3.;
+            if p.gliding {
+                p.yaw = pos.x.atan2(pos.z);
+                p.pitch = -0.35;
+            }
+            p.grenades = [0; proto::grenade::KINDS];
+            arsenal.strip();
+        }
         *spectate = default();
         session.damage = 0.;
         match session.screen {
@@ -1579,6 +1703,7 @@ fn apply(
         p.health = health;
     } else if p.health > 0. {
         p.health = 0.;
+        p.gliding = false;
         let killer = (me.attacker != proto::NONE)
             .then(|| net.local_id(me.attacker))
             .flatten()
@@ -1592,6 +1717,12 @@ fn apply(
             Screen::Playing => session.screen = Screen::Dead,
             _ => session.paused_from = Screen::Dead,
         }
+    }
+
+    if me.alive
+        && let Some(r) = &snap.royale
+    {
+        arsenal.own(r.guns[me.id as usize]);
     }
 
     // Match over: show the results once, then wait for the next match.
@@ -1623,6 +1754,36 @@ mod tests {
             );
             std::thread::sleep(Duration::from_millis(5));
         }
+    }
+    #[test]
+    fn a_match_against_bots_runs_without_a_server() {
+        let mut net = Net::new("example.com".into(), "ANNA".into());
+        net.host();
+        assert!(net.active() && !net.online());
+        net.send_now(&ClientMsg::Hello {
+            name: net.name.clone(),
+            token: net.token,
+        });
+        net.local.as_mut().unwrap().run(0.1);
+        let messages = net.receive().unwrap();
+        assert!(matches!(messages[0], ServerMsg::Welcome { .. }));
+        let snap = messages
+            .iter()
+            .find_map(|m| match m {
+                ServerMsg::Snapshot(s) => Some(s),
+                _ => None,
+            })
+            .expect("a snapshot");
+        assert_eq!(snap.players.len(), proto::MAX_PLAYERS);
+        assert_eq!(
+            (snap.map, snap.mode),
+            (proto::MAP_HAVEN, proto::MODE_ROYALE)
+        );
+        assert!(snap.royale.is_some());
+        // Leaving ends it, and the server's address is still there.
+        net.disconnect("");
+        assert!(net.local.is_none() && net.address == "example.com");
+        assert!(net.recent.is_empty());
     }
     #[test]
     fn connection_task_relays_both_ways_and_reports_bad_addresses() {

@@ -51,6 +51,7 @@ pub fn play(
     (mut arsenal, mut editor): (ResMut<Arsenal>, ResMut<crate::editor::Editor>),
     mut player: Single<(&mut Player, &mut Transform), Without<Bot>>,
     mut bots: Query<&mut Bot>,
+    mut net: ResMut<crate::net::Net>,
     mut exit: MessageWriter<AppExit>,
 ) {
     use bevy::render::view::screenshot::{Screenshot, save_to_disk};
@@ -87,6 +88,7 @@ pub fn play(
             if let Some(map) = words.next().and_then(Map::from_key) {
                 session.map = map;
             }
+            session.map = map_for(session.mode, session.map);
             actions.0.push(if mode == Mode::Range {
                 Action::Practice
             } else {
@@ -189,7 +191,9 @@ pub fn play(
                 editor.view = (n(3).to_radians(), n(4).to_radians());
             }
             "end" => session.remaining = 0.,
+            "fall" => net.queue(fiveplay_net::ClientMsg::Fall),
             "click" => match rest {
+                "play" => actions.0.push(Action::Play),
                 "best" => actions.0.push(Action::WatchBest),
                 "save" => actions.0.push(Action::SaveReplay),
                 "eyes" => actions.0.push(Action::ReplayEyes),

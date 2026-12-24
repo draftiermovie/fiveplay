@@ -41,6 +41,8 @@ pub struct Scoreboard {
     pub deaths: [u32; COMBATANTS],
     /// Newest last: (text, seconds left).
     pub feed: Vec<(FeedLine, f32)>,
+    /// Battle royale: the place each finished in (0: still in it).
+    pub places: [u8; COMBATANTS],
     /// Who killed the player most recently.
     pub killed_by: Option<usize>,
 }
@@ -62,23 +64,13 @@ fn roster<T>(f: impl FnOnce(&Roster) -> T) -> Option<T> {
     ROSTER.read().ok()?.as_ref().map(f)
 }
 
-/// How many take part in the offline match being played (see `Bot::bench`).
-static FIGHTERS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(OFFLINE);
-pub fn set_fighters(count: usize) {
-    FIGHTERS.store(count, std::sync::atomic::Ordering::Relaxed);
-}
-/// Everyone in the offline match being played, the player included.
-pub fn fighters() -> usize {
-    FIGHTERS.load(std::sync::atomic::Ordering::Relaxed)
-}
-
 pub fn name(id: usize) -> String {
     if let Some(name) = roster(|r| r.names[id].clone()) {
         return name;
     }
     if id == PLAYER {
         "YOU".into()
-    } else if id >= fighters() {
+    } else if id >= OFFLINE {
         "-".into()
     } else {
         format!("SENTINEL {:02}", id)
@@ -206,13 +198,24 @@ impl Scoreboard {
         self.feed.retain(|e| e.1 > 0.);
     }
     /// Combatant ids, best first: most kills, then fewest deaths, then id.
+    /// In battle royale by place, those still in it first.
     pub fn standings(&self) -> Vec<usize> {
         let mut ids: Vec<usize> = (0..COMBATANTS).collect();
-        ids.sort_by_key(|&i| (std::cmp::Reverse(self.kills[i]), self.deaths[i], i));
+        ids.sort_by_key(|&i| {
+            (
+                self.places[i],
+                std::cmp::Reverse(self.kills[i]),
+                self.deaths[i],
+                i,
+            )
+        });
         ids
     }
     /// 1-based place; combatants with equal kills share a place.
     pub fn place(&self, id: usize) -> usize {
+        if self.places[id] > 0 {
+            return self.places[id] as usize;
+        }
         1 + (0..COMBATANTS)
             .filter(|&i| self.kills[i] > self.kills[id])
             .count()
@@ -227,6 +230,8 @@ impl Scoreboard {
                 Mode::GunGame => self.kills.iter().any(|&k| k >= GUN_GAME_LIMIT),
                 // Decided in `horde`.
                 Mode::Zombies => false,
+                // Decided by the server's side of it (see `net`).
+                Mode::Royale => false,
                 mode => {
                     let limit = match mode {
                         Mode::CaptureTheFlag => crate::objective::CTF_LIMIT,
@@ -244,6 +249,8 @@ impl Scoreboard {
             // Blue's score is the waves survived.
             Mode::Zombies if session.blue >= fiveplay_net::horde::LAST_WAVE as u32 => Outcome::Win,
             Mode::Zombies => Outcome::Loss,
+            Mode::Royale if self.place(PLAYER) == 1 => Outcome::Win,
+            Mode::Royale => Outcome::Loss,
             mode if !mode.teams() => {
                 let top = *self.kills.iter().max().unwrap_or(&0);
                 let tied = self.kills.iter().filter(|&&k| k == top).count() > 1;
@@ -309,6 +316,21 @@ mod tests {
         assert!(!enemies(Mode::TeamDeathmatch, PLAYER, 2));
         assert!(enemies(Mode::TeamDeathmatch, PLAYER, 1));
         assert!(enemies(Mode::FreeForAll, PLAYER, 2));
+    }
+    #[test]
+    fn battle_royale_goes_by_place() {
+        let s = session(Mode::Royale);
+        let mut b = Scoreboard::default();
+        b.kills[3] = 9;
+        b.places[3] = 4;
+        b.places[PLAYER] = 2;
+        b.places[5] = 1;
+        assert_eq!(b.outcome(&s), Outcome::Loss);
+        assert_eq!((b.place(PLAYER), b.place(3)), (2, 4));
+        b.places = std::array::from_fn(|i| i as u8 + 1);
+        assert_eq!(b.outcome(&s), Outcome::Win);
+        assert_eq!(b.leader(), PLAYER);
+        assert!(!b.finished(&s));
     }
     #[test]
     fn limits_and_ties() {

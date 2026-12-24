@@ -572,7 +572,7 @@ pub fn record(
         .unwrap_or_default();
     // Menus over a running online match do not stop it.
     let running = matches!(session.screen, Screen::Playing | Screen::Dead)
-        || (net.active() && match_paused(&session));
+        || (net.online() && match_paused(&session));
     let over = session.screen == Screen::Results;
     if session.mode == Mode::Range || !(running || over) {
         return;

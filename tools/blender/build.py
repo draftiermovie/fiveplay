@@ -15,6 +15,7 @@ import bpy
 import downtown
 import glacier
 import guns
+import haven
 import metro
 import scenery
 import sentinel
@@ -74,3 +75,4 @@ family(scenery, "scenery.blend")
 family(glacier, "glacier.blend")
 family(downtown, "downtown.blend")
 family(metro, "metro.blend")
+family(haven, "haven.blend")

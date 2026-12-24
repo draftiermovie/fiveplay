@@ -33,7 +33,6 @@ You + {} bots | Jij + {} bots | Du + {} Bots | Vous + {} bots | Tú + {} bots | 
 offline | offline | offline | hors ligne | sin conexión | offline | offline | offline | çevrimdışı | офлайн | офлайн
 OFFLINE | OFFLINE | OFFLINE | HORS LIGNE | SIN CONEXIÓN | OFFLINE | OFFLINE | OFFLINE | ÇEVRİMDIŞI | ОФЛАЙН | ОФЛАЙН
 ONLINE | ONLINE | ONLINE | EN LIGNE | EN LÍNEA | ONLINE | ONLINE | ONLINE | ÇEVRİMİÇİ | ОНЛАЙН | ОНЛАЙН
-Up to 6 players per server | Tot 6 spelers per server | Bis zu 6 Spieler pro Server | Jusqu'à 6 joueurs par serveur | Hasta 6 jugadores por servidor | Fino a 6 giocatori per server | Até 6 jogadores por servidor | Do 6 graczy na serwerze | Sunucu başına en fazla 6 oyuncu | До 6 игроков на сервере | До 6 гравців на сервері
 Looking for servers... | Servers zoeken... | Suche Server... | Recherche de serveurs... | Buscando servidores... | Ricerca server... | Procurando servidores... | Szukanie serwerów... | Sunucular aranıyor... | Поиск серверов... | Пошук серверів...
 Recent servers, this game's server and the public list | Recente servers, de server van dit spel en de openbare lijst | Letzte Server, der Server dieses Spiels und die öffentliche Liste | Serveurs récents, serveur de ce jeu et liste publique | Servidores recientes, el de este juego y la lista pública | Server recenti, il server del gioco e la lista pubblica | Servidores recentes, o servidor do jogo e a lista pública | Ostatnie serwery, serwer gry i lista publiczna | Son sunucular, oyunun sunucusu ve genel liste | Недавние серверы, сервер игры и общий список | Недавні сервери, сервер гри та загальний список
 refreshes every 10 s | ververst elke 10 s | alle 10 s aktualisiert | actualisé toutes les 10 s | se actualiza cada 10 s | si aggiorna ogni 10 s | atualiza a cada 10 s | odświeżane co 10 s | 10 saniyede bir yenilenir | обновляется каждые 10 с | оновлюється кожні 10 с
@@ -430,3 +429,19 @@ U UNDO | U ONGEDAAN | U RÜCKGÄNGIG | U ANNULER | U DESHACER | U ANNULLA | U AN
 {} FLY DOWN | {} OMLAAG | {} RUNTER | {} BAS | {} ABAJO | {} GIÙ | {} BAIXO | {} W DÓŁ | {} AŞAĞI | {} ВНИЗ | {} ВНИЗ
 ESC MENU | ESC MENU | ESC MENÜ | ÉCHAP MENU | ESC MENÚ | ESC MENU | ESC MENU | ESC MENU | ESC MENÜ | ESC МЕНЮ | ESC МЕНЮ
 PIECES {} OF {} | STUKKEN {} VAN {} | TEILE {} VON {} | ÉLÉMENTS {} SUR {} | PIEZAS {} DE {} | PEZZI {} DI {} | PEÇAS {} DE {} | ELEMENTY {} Z {} | PARÇA {} / {} | ДЕТАЛЕЙ {} ИЗ {} | ДЕТАЛЕЙ {} З {}
+BATTLE ROYALE | BATTLE ROYALE | BATTLE ROYALE | BATTLE ROYALE | BATTLE ROYALE | BATTLE ROYALE | BATTLE ROYALE | BATTLE ROYALE | BATTLE ROYALE | КОРОЛЕВСКАЯ БИТВА | КОРОЛІВСЬКА БИТВА
+ROYALE | ROYALE | ROYALE | ROYALE | ROYALE | ROYALE | ROYALE | ROYALE | ROYALE | БИТВА | БИТВА
+the last one alive wins | de laatste overlevende wint | wer zuletzt lebt, gewinnt | le dernier en vie gagne | gana el último en pie | vince l'ultimo rimasto vivo | ganha o último a sobreviver | wygrywa ostatni żywy | hayatta kalan son kişi kazanır | побеждает последний выживший | перемагає останній живий
+Up to 16 players per server | Tot 16 spelers per server | Bis zu 16 Spieler pro Server | Jusqu'à 16 joueurs par serveur | Hasta 16 jugadores por servidor | Fino a 16 giocatori per server | Até 16 jogadores por servidor | Do 16 graczy na serwerze | Sunucu başına en fazla 16 oyuncu | До 16 игроков на сервере | До 16 гравців на сервері
+1 KILL | 1 KILL | 1 KILL | 1 KILL | 1 BAJA | 1 UCCISIONE | 1 ABATE | 1 ZABÓJSTWO | 1 ÖLDÜRME | 1 УБИЙСТВО | 1 ВБИВСТВО
+ZONE {} | ZONE {} | ZONE {} | ZONE {} | ZONA {} | ZONA {} | ZONA {} | STREFA {} | BÖLGE {} | ЗОНА {} | ЗОНА {}
+OUTSIDE THE ZONE | BUITEN DE ZONE | AUSSERHALB DER ZONE | HORS DE LA ZONE | FUERA DE LA ZONA | FUORI DALLA ZONA | FORA DA ZONA | POZA STREFĄ | BÖLGENİN DIŞINDA | ВНЕ ЗОНЫ | ПОЗА ЗОНОЮ
+{} M TO GO | NOG {} M | NOCH {} M | ENCORE {} M | FALTAN {} M | ANCORA {} M | FALTAM {} M | JESZCZE {} M | {} M KALDI | ЕЩЁ {} М | ЩЕ {} М
+THE ZONE IS CLOSING | DE ZONE SLUIT | DIE ZONE SCHLIESST SICH | LA ZONE SE REFERME | LA ZONA SE CIERRA | LA ZONA SI CHIUDE | A ZONA ESTÁ FECHANDO | STREFA SIĘ ZAMYKA | BÖLGE DARALIYOR | ЗОНА СУЖАЕТСЯ | ЗОНА ЗВУЖУЄТЬСЯ
+THE ZONE CLOSES IN {} | DE ZONE SLUIT OVER {} | DIE ZONE SCHLIESST IN {} | LA ZONE SE REFERME DANS {} | LA ZONA SE CIERRA EN {} | LA ZONA SI CHIUDE TRA {} | A ZONA FECHA EM {} | STREFA ZAMKNIE SIĘ ZA {} | BÖLGENİN DARALMASINA {} | ЗОНА СУЗИТСЯ ЧЕРЕЗ {} | ЗОНА ЗВУЗИТЬСЯ ЧЕРЕЗ {}
+THE ZONE GOT YOU | DE ZONE WERD JE TE VEEL | DIE ZONE HAT DICH ERWISCHT | LA ZONE VOUS A EU | LA ZONA ACABÓ CONTIGO | LA ZONA TI HA PRESO | A ZONA PEGOU VOCÊ | DOPADŁA CIĘ STREFA | BÖLGE SENİ YAKALADI | ВАС ДОБИЛА ЗОНА | ВАС ДОБИЛА ЗОНА
+YOU PLACED {} | JE WERD {} | DU WURDEST {} | VOUS FINISSEZ {} | QUEDASTE {} | SEI ARRIVATO {} | VOCÊ FICOU EM {} | TWOJE MIEJSCE: {} | SIRALAMAN: {} | ВАШЕ МЕСТО: {} | ВАШЕ МІСЦЕ: {}
+ARMOUR PLATE | PANTSERPLAAT | PANZERPLATTE | PLAQUE DE BLINDAGE | PLACA DE BLINDAJE | PIASTRA ANTIPROIETTILE | PLACA DE BLINDAGEM | PŁYTA PANCERZA | ZIRH PLAKASI | БРОНЕПЛАСТИНА | БРОНЕПЛАСТИНА
++{} ARMOUR | +{} PANTSER | +{} PANZERUNG | +{} BLINDAGE | +{} BLINDAJE | +{} CORAZZA | +{} BLINDAGEM | +{} PANCERZA | +{} ZIRH | +{} БРОНИ | +{} БРОНІ
+GRENADES | GRANATEN | GRANATEN | GRENADES | GRANADAS | GRANATE | GRANADAS | GRANATY | EL BOMBALARI | ГРАНАТЫ | ГРАНАТИ
+{}  DIVE | {}  DUIKEN | {}  STURZFLUG | {}  PIQUER | {}  PICAR | {}  PICCHIATA | {}  MERGULHAR | {}  NURKUJ | {}  DALIŞ | {}  ПИКИРОВАТЬ | {}  ПІКІРУВАТИ

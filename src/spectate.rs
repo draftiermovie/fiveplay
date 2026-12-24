@@ -190,7 +190,10 @@ pub fn camera(
     if let Projection::Perspective(p) = &mut **projection {
         p.fov = p.fov.lerp(settings.fov.to_radians(), ease(4.));
     }
-    if spec.ready() && (binds.just_pressed(&keys, Bind::Jump) || pad.jump) {
+    if spec.ready()
+        && session.mode != Mode::Royale
+        && (binds.just_pressed(&keys, Bind::Jump) || pad.jump)
+    {
         actions.0.push(crate::ui::Action::Respawn);
     }
 }

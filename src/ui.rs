@@ -211,6 +211,7 @@ pub struct UiAssets {
     pub map_glacier: Handle<Image>,
     pub map_downtown: Handle<Image>,
     pub map_metro: Handle<Image>,
+    pub map_haven: Handle<Image>,
 }
 impl UiAssets {
     /// Every texture the loading screen waits on.
@@ -224,6 +225,7 @@ impl UiAssets {
             &self.map_glacier,
             &self.map_downtown,
             &self.map_metro,
+            &self.map_haven,
         ]
         .into_iter()
     }
@@ -643,6 +645,7 @@ fn mode_goal(mode: Mode) -> String {
         Mode::GunGame => "a kill with every weapon".into(),
         Mode::KillConfirmed => format!("first to {} tags", crate::objective::KC_LIMIT),
         Mode::Zombies => format!("survive {} waves", fiveplay_net::horde::LAST_WAVE),
+        Mode::Royale => "the last one alive wins".into(),
         Mode::Range => String::new(),
     }
 }
@@ -655,6 +658,7 @@ fn map_image(ui: &UiAssets, map: Map) -> Handle<Image> {
         Map::Glacier => ui.map_glacier.clone(),
         Map::Downtown => ui.map_downtown.clone(),
         Map::Metro => ui.map_metro.clone(),
+        Map::Haven => ui.map_haven.clone(),
         Map::Custom(id) => match fiveplay_net::plan::get(id).map_or(0, |p| p.theme) {
             1 => ui.map_downtown.clone(),
             2 => ui.map_glacier.clone(),
@@ -819,6 +823,8 @@ fn main_menu(
                         heading(t, ui, "SINGLEPLAYER", 38., Color::WHITE);
                         let against = if session.mode == Mode::Zombies {
                             "You against the zombies  /  offline".into()
+                        } else if session.mode == Mode::Royale {
+                            format!("You + {} bots  /  offline", score::COMBATANTS - 1)
                         } else {
                             format!("You + {} bots  /  offline", score::OFFLINE - 1)
                         };
@@ -934,7 +940,7 @@ fn main_menu(
                 })
                 .with_children(|h| {
                     heading(h, ui, "MULTIPLAYER", 30., theme::TEXT);
-                    body(h, "Up to 6 players per server", 13., theme::TEXT_MUTED);
+                    body(h, "Up to 16 players per server", 13., theme::TEXT_MUTED);
                 });
                 if web {
                     body(
@@ -1078,8 +1084,8 @@ fn main_menu(
                                 "{}  /  {}{}",
                                 session.mode.name(),
                                 mode_goal(session.mode),
-                                // Zombies have no clock.
-                                if session.mode == Mode::Zombies {
+                                // These have no clock.
+                                if matches!(session.mode, Mode::Zombies | Mode::Royale) {
                                     ""
                                 } else {
                                     "  /  5 min"
@@ -1096,7 +1102,7 @@ fn main_menu(
                 ..default()
             })
             .with_children(|strip| {
-                for map in Map::ALL {
+                for map in Map::MENU {
                     let chosen = map == session.map;
                     let look = theme::Look {
                         fill: Color::NONE,
@@ -1775,7 +1781,7 @@ fn menu_screen(
                 primary_button(p, ui, "RESUME", Action::Resume);
                 button(p, ui, "SETTINGS", Action::Settings);
                 button(p, ui, "CONTROLS", Action::Controls);
-                if net.active() {
+                if net.online() {
                     let act = crate::editor::Act::List;
                     button(p, ui, "SUGGEST A MAP", Action::Editor(act));
                 }
@@ -1879,7 +1885,7 @@ fn menu_screen(
                     ..default()
                 })
                 .with_children(|b| {
-                    if net.active() {
+                    if net.online() {
                         cell(b, Val::Auto, |p| {
                             text(p, "NEXT MATCH STARTS SHORTLY", 15., theme::ONLINE_TEXT)
                         });
@@ -1895,7 +1901,7 @@ fn menu_screen(
         Screen::Editor => crate::editor::building(root),
         Screen::EditorMenu => crate::editor::menu(root, ui, editor, session),
         Screen::Maps => {
-            let online = net.active();
+            let online = net.online();
             let title = if online { "SUGGEST A MAP" } else { "MY MAPS" };
             screen_header(root, ui, "MAP EDITOR", title, true, |_| {});
             crate::editor::list(root, editor, session, online);
@@ -2122,7 +2128,7 @@ fn death_hud(root: &mut ChildSpawnerCommands, ui: &UiAssets, title: &str, mode: 
                 }
             });
             label(p, "", 14., theme::ONLINE_TEXT, 9);
-            if mode != Mode::Zombies {
+            if !matches!(mode, Mode::Zombies | Mode::Royale) {
                 primary_button(p, ui, "REDEPLOY", Action::Respawn);
             }
             button(p, ui, "MAIN MENU", Action::Back);
@@ -2255,6 +2261,7 @@ fn mode_short(mode: Mode) -> &'static str {
         Mode::GunGame => "GUN GAME",
         Mode::KillConfirmed => "KC",
         Mode::Zombies => "ZOMBIES",
+        Mode::Royale => "ROYALE",
         Mode::Range => "PRACTICE",
     }
 }
@@ -2747,6 +2754,15 @@ pub fn hud_widgets(
         } else {
             plate_colour(0.7)
         };
+        // In battle royale, only what one has found.
+        let shown = if arsenal.has(slot.0) {
+            Display::Flex
+        } else {
+            Display::None
+        };
+        if node.display != shown {
+            node.display = shown;
+        }
         let pad = px(if active { 10. } else { 0. });
         if node.padding.left != pad {
             node.padding = UiRect::horizontal(pad);
@@ -3219,6 +3235,7 @@ pub fn setup(mut commands: Commands, assets: Res<AssetServer>, mut images: ResMu
         map_glacier: assets.load("ui/maps/glacier.png"),
         map_downtown: assets.load("ui/maps/downtown.png"),
         map_metro: assets.load("ui/maps/metro.png"),
+        map_haven: assets.load("ui/maps/haven.png"),
     });
     commands.insert_resource(Crosshairs {
         images: CROSSHAIRS
@@ -3265,7 +3282,7 @@ pub fn refresh(
     arsenal: Res<Arsenal>,
     career: Res<Career>,
     progress: Res<BuildProgress>,
-    player: Single<&Player>,
+    me: Single<(&Player, &Transform)>,
     crosshairs: Res<Crosshairs>,
     ui: Res<UiAssets>,
     (mut state, mut failed): (ResMut<UiState>, Local<bool>),
@@ -3308,6 +3325,7 @@ pub fn refresh(
         Res<crate::editor::Editor>,
     ),
 ) {
+    let (player, at) = *me;
     let screen = session.screen;
     for mut bar in &mut bars {
         bar.width = percent(progress.done as f32 / progress.total.max(1) as f32 * 100.);
@@ -3353,6 +3371,15 @@ pub fn refresh(
                         format!("{key}  HOOK READY")
                     }
                 }
+                31 if session.mode == Mode::Royale => {
+                    if player.gliding {
+                        format!("{}  DIVE", settings.bindings.name(Bind::Crouch))
+                    } else if player.plates > 0. {
+                        format!("ARMOUR {:.0}", player.plates)
+                    } else {
+                        String::new()
+                    }
+                }
                 31 => streaks.status(player.armour),
                 25 if arsenal.selected == crate::weapons::SHIELD => String::new(),
                 25 => format!("/ {:03}", arsenal.reserve[arsenal.selected]),
@@ -3382,6 +3409,8 @@ pub fn refresh(
                             "WEAPON {} OF {ladder}  /  NEXT: {next}",
                             (step + 1).min(ladder)
                         )
+                    } else if let Some(r) = net.royale().filter(|_| session.mode == Mode::Royale) {
+                        crate::royale::status(r, at.translation)
                     } else {
                         objective.hud_status(&session).unwrap_or_default()
                     }
@@ -3399,6 +3428,14 @@ pub fn refresh(
                             board.kills[PLAYER],
                             career.best_wave,
                         )
+                    } else if session.mode == Mode::Royale {
+                        let kills = board.kills[PLAYER];
+                        match (part, kills) {
+                            (0, _) => format!("{} LEFT", net.alive()),
+                            (1, 1) => "1 KILL".into(),
+                            (1, _) => format!("{kills} KILLS"),
+                            _ => format!("ZONE {}", net.royale().map_or(1, |r| r.zone.stage + 1)),
+                        }
                     } else if session.mode.teams() {
                         match part {
                             0 => format!("BLUE {:02}", session.blue),
@@ -3485,6 +3522,9 @@ pub fn refresh(
                     .join("\n")
                 }
                 7 if session.mode == Mode::Zombies => "THE ZOMBIES GOT YOU".into(),
+                7 if session.mode == Mode::Royale && spectate.killer.is_none() => {
+                    "THE ZONE GOT YOU".into()
+                }
                 7 => spectate.killer_line(),
                 8 => spectate.focus_line(&settings, &pad),
                 9 if session.mode == Mode::Zombies => if net.active() {
@@ -3493,6 +3533,9 @@ pub fn refresh(
                     "THE ZOMBIES WIN"
                 }
                 .into(),
+                9 if session.mode == Mode::Royale => {
+                    format!("YOU PLACED {}", score::ordinal(board.place(PLAYER)))
+                }
                 9 => spectate.redeploy_line(&settings, &pad),
                 11 => vote.status(&pad),
                 12 => net.status.clone(),
@@ -3645,7 +3688,9 @@ pub fn interact(
     for action in actions.0.drain(..) {
         match action {
             // Online, the server starts every match.
-            Action::Play if net.active() => {}
+            Action::Play if net.online() => {}
+            // Battle royale again: everyone drops once more.
+            Action::Play if net.active() => net.host(),
             // Singleplayer starts the mode and map picked on the main menu.
             Action::Play => {
                 vote.start_direct(session.map, session.mode);
@@ -3657,8 +3702,19 @@ pub fn interact(
             }
             Action::Cycle(pick, forward) => {
                 match pick {
-                    Pick::Mode => session.mode = step(&Mode::ALL, session.mode, forward),
-                    Pick::Map => session.map = step(&Map::ALL, session.map, forward),
+                    Pick::Mode => {
+                        session.mode = step(&Mode::ALL, session.mode, forward);
+                        // A player-made map stays: it has every other mode.
+                        let own = matches!(session.screen, Screen::EditorMenu | Screen::Maps);
+                        if own && session.mode == Mode::Royale {
+                            session.mode = step(&Mode::ALL, session.mode, forward);
+                        }
+                        session.map = map_for(session.mode, session.map);
+                    }
+                    Pick::Map => {
+                        session.map = step(&Map::MENU, session.map, forward);
+                        session.mode = mode_for(session.map, session.mode);
+                    }
                     Pick::Quality => {
                         settings.quality =
                             step(&crate::graphics::Quality::ALL, settings.quality, forward)
@@ -3703,6 +3759,7 @@ pub fn interact(
             }
             Action::PickMap(map) => {
                 session.map = map;
+                session.mode = mode_for(map, session.mode);
                 state.0 = Screen::Loading;
             }
             Action::PickCrosshair(i) => {
@@ -3731,6 +3788,11 @@ pub fn interact(
             }
             Action::Launch => {
                 board.reset();
+                if session.mode == Mode::Royale && !net.active() {
+                    // The match runs like a server's, which launches this
+                    // again once it is there (see `Net::host`).
+                    net.host();
+                }
                 if !net.active() {
                     // Offline, Blue's base is always on the east side.
                     crate::objective::set_blue_west(false);
@@ -3763,7 +3825,7 @@ pub fn interact(
                     transform.translation = crate::world::spawn_point(bot.index);
                     *visibility = Visibility::Inherited;
                     // Only the player and the dead.
-                    if session.mode == Mode::Zombies || bot.id() >= score::fighters() {
+                    if session.mode == Mode::Zombies || bot.id() >= score::OFFLINE {
                         bot.bench();
                         *visibility = Visibility::Hidden;
                     }
@@ -3841,7 +3903,7 @@ pub fn interact(
             Action::Respawn => {
                 // Not before the kill-cam and countdown are over.
                 // Among zombies, only the end of a wave brings you back.
-                if !spectate.ready() || session.mode == Mode::Zombies {
+                if !spectate.ready() || matches!(session.mode, Mode::Zombies | Mode::Royale) {
                     continue;
                 }
                 if net.active() {

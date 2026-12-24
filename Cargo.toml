@@ -43,6 +43,8 @@ mesa-vulkan-drivers = "*"
 bevy = { version = "0.20.1", features = ["wav"] }
 avian3d = "0.8.0"
 fiveplay-net = { path = "net" }
+# The match itself, for battle royale against bots without a server.
+fiveplay-server = { path = "server", default-features = false }
 # Only for the window icon type; the same version Bevy uses.
 winit = { version = "0.30", default-features = false }
 # Only for the graphics adapter types (first-start quality); the same

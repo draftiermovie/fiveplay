@@ -9,6 +9,7 @@ use crate::{
 };
 use avian3d::prelude::*;
 use bevy::prelude::*;
+use fiveplay_net::royale::FIRST_GUN;
 use fiveplay_net::{
     ClientMsg,
     combat::{MELEE_COOLDOWN, MELEE_RANGE, WEAPON_MELEE, melee_damage},
@@ -263,6 +264,8 @@ pub struct Arsenal {
     pub selected: usize,
     pub ammo: [u32; WEAPONS.len()],
     pub reserve: [u32; WEAPONS.len()],
+    /// The guns one has (bits): all of them, except in battle royale.
+    pub owned: u16,
     /// What is fitted to each gun (Loadout).
     pub attachments: [Attachment; WEAPONS.len()],
     /// Each gun's paint (see `skins`).
@@ -295,6 +298,7 @@ impl Default for Arsenal {
             selected: 0,
             ammo: WEAPONS.map(|w| w.magazine),
             reserve: RESERVE,
+            owned: u16::MAX,
             attachments: default(),
             skins: default(),
             suit: default(),
@@ -338,6 +342,48 @@ impl Arsenal {
         };
         self.ammo = std::array::from_fn(|i| self.gun(i).magazine);
     }
+    pub fn has(&self, i: usize) -> bool {
+        self.owned & (1 << i) != 0
+    }
+    /// Battle royale: only the gun everyone drops with.
+    pub fn strip(&mut self) {
+        self.owned = 1 << FIRST_GUN;
+        self.select(FIRST_GUN);
+    }
+    /// The guns the server says one has; new ones come loaded.
+    pub fn own(&mut self, guns: u16) {
+        for i in (0..WEAPONS.len()).filter(|i| guns & (1 << i) != 0) {
+            if !self.has(i) {
+                self.ammo[i] = self.gun(i).magazine;
+                self.reserve[i] = RESERVE[i] / 2;
+            }
+        }
+        // Never fewer: a snapshot can be older than the last find.
+        self.owned |= guns;
+    }
+    /// Found gun `i`: into the hands, if all one had was the first; its
+    /// rounds, if one has it already.
+    pub fn find(&mut self, i: usize) {
+        if self.has(i) {
+            self.reserve[i] = (self.reserve[i] + RESERVE[i] / 2).min(RESERVE[i]);
+            return;
+        }
+        self.own(self.owned | 1 << i);
+        if self.selected == FIRST_GUN && i != SHIELD {
+            self.select(i);
+        }
+    }
+    /// The next gun one has, forwards or back.
+    fn step(&self, by: i32) -> usize {
+        let count = WEAPONS.len() as i32;
+        let mut i = self.selected as i32;
+        loop {
+            i = (i + by).rem_euclid(count);
+            if self.has(i as usize) || i as usize == self.selected {
+                return i as usize;
+            }
+        }
+    }
     /// Takes gun `i` in hand (its reload and burst start afresh).
     fn select(&mut self, i: usize) {
         self.selected = i;
@@ -367,7 +413,10 @@ impl Arsenal {
     }
     /// Any weapon's reserve below what a fresh deploy carries.
     pub fn needs_ammo(&self) -> bool {
-        (0..WEAPONS.len()).any(|i| self.reserve[i] < RESERVE[i])
+        (0..WEAPONS.len()).any(|i| self.has(i) && self.needs_rounds(i))
+    }
+    pub fn needs_rounds(&self, i: usize) -> bool {
+        self.reserve[i] < RESERVE[i]
     }
     /// Tops every weapon's reserve back up to a fresh deploy's (an ammo
     /// crate); never takes ammunition away.
@@ -552,6 +601,7 @@ fn gun_parts(gun: &mut ChildSpawnerCommands, models: &Models, i: usize) {
 /// Shows only the selected weapon's model, with what is fitted to it.
 pub fn skins(
     arsenal: Res<Arsenal>,
+    player: Single<&Player>,
     mut skins: Query<(&GunSkin, &mut Visibility), Without<AttachmentPart>>,
     mut parts: Query<(&AttachmentPart, &mut Visibility)>,
 ) {
@@ -566,7 +616,7 @@ pub fn skins(
         }
     }
     for (skin, mut visibility) in &mut skins {
-        let target = if skin.0 == arsenal.selected {
+        let target = if skin.0 == arsenal.selected && !player.gliding {
             Visibility::Inherited
         } else {
             Visibility::Hidden
@@ -731,7 +781,7 @@ pub fn update(
     .enumerate()
     {
         // Re-pressing the current weapon's key must not cancel its reload.
-        if keys.just_pressed(*key) && arsenal.selected != i && !gun_game {
+        if keys.just_pressed(*key) && arsenal.selected != i && !gun_game && arsenal.has(i) {
             arsenal.select(i);
         }
     }
@@ -744,8 +794,14 @@ pub fn update(
         0
     };
     if step != 0 && !gun_game {
-        let next = (arsenal.selected as i32 + step).rem_euclid(WEAPONS.len() as i32);
-        arsenal.select(next as usize);
+        let next = arsenal.step(step);
+        if next != arsenal.selected {
+            arsenal.select(next);
+        }
+    }
+    // Both hands on the glider.
+    if player.gliding {
+        return;
     }
     let index = arsenal.selected;
     let weapon = arsenal.gun(index);

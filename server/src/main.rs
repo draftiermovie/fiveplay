@@ -7,7 +7,8 @@
 //! - `FIVEPLAY_ROTATION`        maps and modes played in turn, e.g.
 //!   `sector05:ffa,skyreach:tdm,foundry:gun`; maps `sector05`, `skyreach`,
 //!   `foundry`, `timberline`, `glacier`, `downtown`, `metro`, modes `ffa`, `tdm`, `gun`, `ctf`,
-//!   `koth`, `kc`, `zombies` (default `sector05:ffa,skyreach:ffa`);
+//!   `koth`, `kc`, `zombies`, and `haven:royale` for battle royale (up to 16
+//!   players, whatever `FIVEPLAY_MAX_PLAYERS` says) (default `sector05:ffa,skyreach:ffa`);
 //!   with voting on, only the first match comes from the rotation
 //! - `FIVEPLAY_MAPS`            maps from the map editor: their codes
 //!   (`FPMAP-...`), separated by commas; `custom1`, `custom2`, ... in the
@@ -26,15 +27,11 @@
 //!
 //! `fiveplay-server --health` probes the status port and exits 0 when the
 //! server answers (used by the container health check).
-mod bots;
-mod game;
-mod horde;
-mod objective;
 mod update;
 mod workers;
 
 use fiveplay_net::*;
-use game::{Config, Game, parse_rotation};
+use fiveplay_server::game::{self, Config, Game, parse_rotation};
 use std::{
     io::{ErrorKind, Read, Write},
     net::{SocketAddr, TcpListener, TcpStream, UdpSocket},
