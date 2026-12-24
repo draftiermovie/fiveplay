@@ -46,6 +46,7 @@
               ./assets
               ./src
               ./net
+              ./server
               ./packaging
             ];
           };

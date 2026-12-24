@@ -19,7 +19,7 @@ cd /repo
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
 mkdir -p /build/packaging
 # abuild writes next to the APKBUILD: work on a link farm, not in the repo.
-for f in Cargo.toml Cargo.lock build.rs assets src net; do ln -s "/repo/$f" "/build/$f"; done
+for f in Cargo.toml Cargo.lock build.rs assets src net server; do ln -s "/repo/$f" "/build/$f"; done
 cp -r packaging/. /build/packaging/
 cd /build/packaging/alpine
 sed -i "s/^pkgver=.*/pkgver=$version/" APKBUILD
