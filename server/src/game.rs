@@ -19,6 +19,10 @@ pub struct Config {
     pub bots: usize,
     /// Shown in players' server browsers.
     pub name: String,
+    /// Player-made maps this server offers (installed `plan` ids), and
+    /// whether players may suggest theirs for the vote.
+    pub customs: Vec<u8>,
+    pub suggestions: bool,
 }
 impl Default for Config {
     fn default() -> Self {
@@ -30,12 +34,15 @@ impl Default for Config {
             vote: true,
             bots: 4,
             name: clean_server_name(""),
+            customs: Vec::new(),
+            suggestions: true,
         }
     }
 }
 
-/// Parses `sector05:ffa,skyreach:tdm`; unknown entries are skipped.
-pub fn parse_rotation(text: &str) -> Rotation {
+/// Parses `sector05:ffa,skyreach:tdm,custom1:ffa`; unknown entries are
+/// skipped.
+pub fn parse_rotation(text: &str, customs: &[u8]) -> Rotation {
     text.split(',')
         .filter_map(|entry| {
             let (map, mode) = entry
@@ -43,6 +50,11 @@ pub fn parse_rotation(text: &str) -> Rotation {
                 .split_once(':')
                 .unwrap_or((entry.trim(), "ffa"));
             let map = match map.trim().to_ascii_lowercase().as_str() {
+                // Maps from `FIVEPLAY_MAPS`, by their place in it.
+                name if name.starts_with("custom") => {
+                    let place: usize = name[6..].parse().ok()?;
+                    *customs.get(place.checked_sub(1)?)?
+                }
                 "sector05" => MAP_SECTOR05,
                 "skyreach" => MAP_SKYREACH,
                 "foundry" => MAP_FOUNDRY,
@@ -74,6 +86,7 @@ pub fn map_name(map: u8) -> &'static str {
         MAP_GLACIER => "glacier",
         MAP_DOWNTOWN => "downtown",
         MAP_METRO => "metro",
+        _ if map >= plan::FIRST => plan::name(map),
         _ => "sector05",
     }
 }
@@ -157,6 +170,8 @@ pub struct Game {
     pub now: f32,
     pub tick: u32,
     pub match_id: u16,
+    /// A player's map for the next vote.
+    suggested: Option<u8>,
     pub rotation_index: usize,
     pub phase: u8,
     pub remaining: f32,
@@ -208,6 +223,7 @@ impl Game {
             now: 0.,
             tick: 0,
             match_id: 1,
+            suggested: None,
             rotation_index: 0,
             phase: PHASE_PLAYING,
             remaining,
@@ -359,9 +375,55 @@ impl Game {
             ClientMsg::Bye => self.leave(id, "left"),
             ClientMsg::Chat { text } => self.chat(id, &text),
             ClientMsg::Vote { option } => self.vote(id, option),
+            ClientMsg::WantPlan { map } => {
+                if let Some(plan) = plan::get(map) {
+                    let plan = plan.to_bytes();
+                    self.send(addr, ServerMsg::Plan { map, plan });
+                }
+            }
+            ClientMsg::OfferPlan { plan } => self.suggest(id, &plan),
             ClientMsg::Pickup { index } => self.pickup(id, index as usize),
             ClientMsg::Throw { kind, yaw, pitch } => self.throw(id, kind, yaw, pitch),
         }
+    }
+
+    /// Someone's own map for the next vote. The last one suggested counts.
+    fn suggest(&mut self, id: usize, bytes: &[u8]) {
+        let Some(p) = self.players[id].as_mut() else {
+            return;
+        };
+        // Checking a map takes a moment: a few at a time.
+        if p.chat < 1. {
+            return;
+        }
+        p.chat -= 1.;
+        let (addr, name) = (p.addr, p.name.clone());
+        let problem = if !self.cfg.suggestions || !self.cfg.vote {
+            Some("THIS SERVER TAKES NO PLAYER MAPS")
+        } else {
+            match plan::Plan::from_bytes(bytes) {
+                None => Some("THAT MAP CANNOT BE READ"),
+                Some(plan) => {
+                    let problem = plan.problem();
+                    if problem.is_none() {
+                        self.suggested = Some(plan::install(&plan));
+                        self.log.push(format!("{name} suggested map {}", plan.name));
+                    }
+                    problem
+                }
+            }
+        };
+        if let Some(problem) = problem {
+            if let Some(addr) = addr {
+                let text = problem.to_string();
+                self.send(addr, ServerMsg::Chat { from: NONE, text });
+            }
+            return;
+        }
+        let map = self.suggested.map_or("", plan::name);
+        let text = format!("MY MAP {map} IS IN THE NEXT VOTE");
+        let from = id as u8;
+        self.broadcast(ServerMsg::Chat { from, text }, None);
     }
 
     /// Relays a cleaned chat message to everyone, within the sender's
@@ -458,6 +520,19 @@ impl Game {
             (maps[1], modes[1]),
             (maps[2], modes[2]),
         ];
+        // A player's own map comes first, and the server's own now and then.
+        let own = self.cfg.customs.len();
+        let custom = match self.suggested.take() {
+            Some(map) => Some(map),
+            None if own == 0 => None,
+            None => {
+                let k = self.random() % (own + 1);
+                self.cfg.customs.get(k).copied()
+            }
+        };
+        if let Some(map) = custom {
+            self.vote_options[2].0 = map;
+        }
         self.vote_winner = NONE;
         for p in self.players.iter_mut().flatten() {
             p.vote = NONE;
@@ -2045,11 +2120,11 @@ mod tests {
         }
         assert!(maps.contains(&MAP_TIMBERLINE));
         assert_eq!(
-            parse_rotation("timberline:koth"),
+            parse_rotation("timberline:koth", &[]),
             [(MAP_TIMBERLINE, MODE_KOTH)]
         );
         assert_eq!(
-            parse_rotation("foundry:ctf, skyreach:koth, sector05:kc"),
+            parse_rotation("foundry:ctf, skyreach:koth, sector05:kc", &[]),
             [
                 (MAP_FOUNDRY, MODE_CTF),
                 (MAP_SKYREACH, MODE_KOTH),
@@ -2255,7 +2330,7 @@ mod tests {
     #[test]
     fn tdm_limit_ends_match_and_next_one_rotates() {
         let mut g = Game::new(Config {
-            rotation: parse_rotation("sector05:tdm, skyreach:ffa, moon:ffa"),
+            rotation: parse_rotation("sector05:tdm, skyreach:ffa, moon:ffa", &[]),
             results_seconds: 1.,
             vote: false,
             ..Default::default()
@@ -2318,6 +2393,58 @@ mod tests {
         assert_eq!(g.current(), o[2]);
         assert_eq!(g.snapshot().vote_winner, NONE);
         assert!(g.players.iter().flatten().all(|p| p.kills == 0 && p.alive));
+    }
+
+    #[test]
+    fn a_players_own_map_goes_to_the_vote_and_is_played() {
+        let plan = plan::Plan {
+            name: "TESTVILLE".into(),
+            theme: 1,
+            pieces: vec![plan::Piece {
+                kind: 2,
+                x: 24,
+                z: 20,
+                ..Default::default()
+            }],
+        };
+        let mut g = game(MODE_FFA);
+        hello(&mut g, 1, "a");
+        hello(&mut g, 2, "b");
+        let offer = |plan: &plan::Plan| ClientMsg::OfferPlan {
+            plan: plan.to_bytes(),
+        };
+        // One that nobody could play: only its maker hears about it.
+        let mut bad = plan.clone();
+        bad.pieces[0].x = 44;
+        bad.pieces[0].z = 0;
+        g.outbox.clear();
+        g.handle(addr(1), offer(&bad));
+        assert_eq!(g.outbox.len(), 1);
+        g.start_vote();
+        assert!(g.vote_options.iter().all(|o| o.0 < plan::FIRST));
+        g.handle(addr(1), offer(&plan));
+        g.start_vote();
+        let map = g.vote_options[2].0;
+        assert_eq!(map_name(map), "TESTVILLE");
+        g.outbox.clear();
+        g.handle(addr(2), ClientMsg::WantPlan { map });
+        assert!(g.outbox.iter().any(|(_, m)| *m
+            == ServerMsg::Plan {
+                map,
+                plan: plan.to_bytes()
+            }));
+        g.handle(addr(1), ClientMsg::Vote { option: 2 });
+        g.handle(addr(2), ClientMsg::Vote { option: 2 });
+        run(&mut g, &[1, 2], VOTE_REVEAL + 0.3);
+        assert_eq!((g.phase, g.current().0), (PHASE_PLAYING, map));
+        // It is offered once.
+        g.start_vote();
+        assert!(g.vote_options.iter().all(|o| o.0 < plan::FIRST));
+        // The server's own maps have names in the rotation.
+        assert_eq!(
+            parse_rotation("custom1:tdm,custom2", &[map]),
+            [(map, MODE_TDM)]
+        );
     }
 
     #[test]
@@ -2542,7 +2669,7 @@ mod tests {
         let c = hello(&mut g, 3, "c");
         assert!(g.enemies(a, c));
         assert_eq!(
-            parse_rotation("foundry:gun, skyreach:gungame"),
+            parse_rotation("foundry:gun, skyreach:gungame", &[]),
             vec![(MAP_FOUNDRY, MODE_GUN), (MAP_SKYREACH, MODE_GUN)]
         );
         assert_eq!(

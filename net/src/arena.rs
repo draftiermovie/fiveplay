@@ -433,6 +433,9 @@ pub fn solids(map: u8) -> Vec<(V3, V3)> {
 /// Interior cover bounding boxes. The server has no physics world, so the
 /// spawn check uses the same Foundry blocks and interior cover dimensions.
 pub fn spawn_cover(map: u8) -> Vec<(V3, V3)> {
+    if map >= crate::plan::FIRST {
+        return crate::plan::get(map).unwrap_or_default().blocks();
+    }
     if map == MAP_RANGE {
         return range_blocks()
             .into_iter()

@@ -117,6 +117,8 @@ pub enum Action {
     DeleteReplay(usize),
     ReplayPause,
     ReplayEyes,
+    /// The map editor and the list of player-made maps.
+    Editor(crate::editor::Act),
 }
 /// Window sizes offered in Settings (physical pixels).
 const RESOLUTIONS: [(u32, u32); 3] = [(1920, 1080), (2560, 1440), (3840, 2160)];
@@ -346,16 +348,26 @@ pub fn flat_button(
         ))
         .with_children(|p| text(p, title, size, kind.ink()));
 }
-fn button(parent: &mut ChildSpawnerCommands, _ui: &UiAssets, title: &str, action: Action) {
+pub fn button(parent: &mut ChildSpawnerCommands, _ui: &UiAssets, title: &str, action: Action) {
     flat_button(parent, title, action, Kind::Secondary, 50., 15.);
 }
-fn primary_button(parent: &mut ChildSpawnerCommands, _ui: &UiAssets, title: &str, action: Action) {
+pub fn primary_button(
+    parent: &mut ChildSpawnerCommands,
+    _ui: &UiAssets,
+    title: &str,
+    action: Action,
+) {
     flat_button(parent, title, action, Kind::Primary, 56., 15.);
 }
 fn online_button(parent: &mut ChildSpawnerCommands, title: &str, action: Action) {
     flat_button(parent, title, action, Kind::Multiplayer, 50., 14.);
 }
-fn danger_button(parent: &mut ChildSpawnerCommands, _ui: &UiAssets, title: &str, action: Action) {
+pub fn danger_button(
+    parent: &mut ChildSpawnerCommands,
+    _ui: &UiAssets,
+    title: &str,
+    action: Action,
+) {
     flat_button(parent, title, action, Kind::Danger, 50., 15.);
 }
 /// A small square icon button (the back arrow).
@@ -440,7 +452,7 @@ pub fn cell(
         .with_children(children);
 }
 /// A settings row: a label on the left and the control on the right.
-fn setting_row(
+pub fn setting_row(
     parent: &mut ChildSpawnerCommands,
     title: &str,
     control: impl FnOnce(&mut ChildSpawnerCommands),
@@ -479,7 +491,7 @@ fn setting_row(
         });
 }
 /// `‹ value ›`: the arrows step back and forward through the choices.
-fn selector(parent: &mut ChildSpawnerCommands, value: &str, prev: Action, next: Action) {
+pub fn selector(parent: &mut ChildSpawnerCommands, value: &str, prev: Action, next: Action) {
     let arrow = |p: &mut ChildSpawnerCommands, glyph: &str, action: Action| {
         let mut look = Kind::Secondary.look();
         look.fill = Color::NONE;
@@ -601,6 +613,7 @@ fn screen_title(screen: Screen, session: &Session, board: &Scoreboard) -> String
         Screen::Servers => "SERVER BROWSER",
         Screen::Profile => "SERVICE RECORD",
         Screen::Replay | Screen::Replays => "REPLAYS",
+        Screen::Editor | Screen::EditorMenu | Screen::Maps => "MAP EDITOR",
         Screen::Paused => "MATCH PAUSED",
         Screen::Dead => {
             return match board.killed_by {
@@ -642,12 +655,18 @@ fn map_image(ui: &UiAssets, map: Map) -> Handle<Image> {
         Map::Glacier => ui.map_glacier.clone(),
         Map::Downtown => ui.map_downtown.clone(),
         Map::Metro => ui.map_metro.clone(),
+        Map::Custom(id) => match fiveplay_net::plan::get(id).map_or(0, |p| p.theme) {
+            1 => ui.map_downtown.clone(),
+            2 => ui.map_glacier.clone(),
+            3 => ui.map_timberline.clone(),
+            _ => ui.map_foundry.clone(),
+        },
         // Never shown: the range is not on the map strip.
         Map::Range => ui.map_sector05.clone(),
     }
 }
 /// A text field look-alike: clicking it starts typing (Kit1: TextField).
-fn text_field(
+pub fn text_field(
     parent: &mut ChildSpawnerCommands,
     caption: &str,
     value: &str,
@@ -807,14 +826,20 @@ fn main_menu(
                     });
                     text(b, "->", 30., Color::WHITE);
                 });
-                flat_button(
-                    sp,
-                    "PRACTICE RANGE",
-                    Action::Practice,
-                    Kind::Secondary,
-                    46.,
-                    14.,
-                );
+                sp.spawn(Node {
+                    column_gap: px(10),
+                    ..default()
+                })
+                .with_children(|row| {
+                    for (title, action) in [
+                        ("PRACTICE RANGE", Action::Practice),
+                        ("MAP EDITOR", Action::Editor(crate::editor::Act::List)),
+                    ] {
+                        cell(row, Val::Auto, |p| {
+                            flat_button(p, title, action, Kind::Secondary, 46., 14.)
+                        });
+                    }
+                });
                 sp.spawn(Node {
                     flex_direction: FlexDirection::Row,
                     column_gap: px(10),
@@ -1135,6 +1160,7 @@ fn menu_screen(
     updater: &crate::update::Updater,
     browser: &crate::browser::Browser,
     replays: &crate::replay::Replays,
+    editor: &crate::editor::Editor,
     window_size: UVec2,
 ) {
     let screen = session.screen;
@@ -1749,6 +1775,10 @@ fn menu_screen(
                 primary_button(p, ui, "RESUME", Action::Resume);
                 button(p, ui, "SETTINGS", Action::Settings);
                 button(p, ui, "CONTROLS", Action::Controls);
+                if net.active() {
+                    let act = crate::editor::Act::List;
+                    button(p, ui, "SUGGEST A MAP", Action::Editor(act));
+                }
                 danger_button(p, ui, "LEAVE MATCH", Action::Back);
             });
         }
@@ -1861,6 +1891,14 @@ fn menu_screen(
                     cell(b, Val::Auto, |p| button(p, ui, "MAIN MENU", Action::Back));
                 });
             });
+        }
+        Screen::Editor => crate::editor::building(root),
+        Screen::EditorMenu => crate::editor::menu(root, ui, editor, session),
+        Screen::Maps => {
+            let online = net.active();
+            let title = if online { "SUGGEST A MAP" } else { "MY MAPS" };
+            screen_header(root, ui, "MAP EDITOR", title, true, |_| {});
+            crate::editor::list(root, editor, session, online);
         }
         Screen::Replay => crate::replay::watching(root, replays),
         Screen::Replays => {
@@ -1988,7 +2026,8 @@ fn menu_screen(
         }
         Screen::Dead | Screen::Playing => {}
     }
-    if screen != Screen::Replay && (!from_match || screen != Screen::Settings) {
+    let own_help = matches!(screen, Screen::Replay | Screen::Editor | Screen::EditorMenu);
+    if !own_help && (!from_match || screen != Screen::Settings) {
         label(root, &help(settings), 12., theme::HUD_DIM, 10);
     }
 }
@@ -3251,6 +3290,7 @@ pub fn refresh(
         range,
         waves,
         replays,
+        editor,
     ): (
         Res<Scoreboard>,
         Res<Rebind>,
@@ -3265,6 +3305,7 @@ pub fn refresh(
         Res<crate::practice::Range>,
         Res<crate::horde::Waves>,
         Res<crate::replay::Replays>,
+        Res<crate::editor::Editor>,
     ),
 ) {
     let screen = session.screen;
@@ -3513,8 +3554,10 @@ pub fn refresh(
             } else if dead {
                 // A faint red wash over the kill-cam and spectator view.
                 Color::srgba(0.35, 0.02, 0.02, 0.12)
-            } else if screen == Screen::Replay {
+            } else if matches!(screen, Screen::Replay | Screen::Editor) {
                 Color::NONE
+            } else if screen == Screen::EditorMenu {
+                theme::BG.with_alpha(0.6)
             } else if screen == Screen::Paused {
                 theme::BG.with_alpha(0.86)
             } else {
@@ -3548,6 +3591,7 @@ pub fn refresh(
                     &updater,
                     &browser,
                     &replays,
+                    &editor,
                     window.physical_size(),
                 );
             }
@@ -3578,6 +3622,8 @@ pub fn interact(
         career,
         mut waves,
         mut replays,
+        mut editor,
+        mut clipboard,
     ): (
         ResMut<Scoreboard>,
         ResMut<Rebind>,
@@ -3592,6 +3638,8 @@ pub fn interact(
         Res<Career>,
         ResMut<crate::horde::Waves>,
         ResMut<crate::replay::Replays>,
+        ResMut<crate::editor::Editor>,
+        Option<ResMut<bevy::clipboard::Clipboard>>,
     ),
 ) {
     for action in actions.0.drain(..) {
@@ -3768,6 +3816,11 @@ pub fn interact(
                 replays.toggle_eyes();
                 state.0 = Screen::Loading;
             }
+            Action::Editor(act) => {
+                let clipboard = clipboard.as_mut().map(|c| c.reborrow());
+                editor.act(act, &mut session, &mut vote, &mut net, clipboard);
+                state.0 = Screen::Loading;
+            }
             Action::Quit => {
                 exit.write(AppExit::Success);
             }
@@ -3778,6 +3831,7 @@ pub fn interact(
                     Screen::Controls => Screen::Settings,
                     Screen::Replay => session.replay_from,
                     Screen::Replays => Screen::Profile,
+                    Screen::Maps => session.maps_from,
                     _ => Screen::Menu,
                 };
             }
@@ -4369,15 +4423,7 @@ fn vote_cards(p: &mut ChildSpawnerCommands, ui: &UiAssets, vote: &crate::vote::V
             } else {
                 Color::WHITE
             };
-            let image = match map {
-                Map::Sector05 | Map::Range => ui.map_sector05.clone(),
-                Map::Skyreach => ui.map_skyreach.clone(),
-                Map::Foundry => ui.map_foundry.clone(),
-                Map::Timberline => ui.map_timberline.clone(),
-                Map::Glacier => ui.map_glacier.clone(),
-                Map::Downtown => ui.map_downtown.clone(),
-                Map::Metro => ui.map_metro.clone(),
-            };
+            let image = map_image(ui, *map);
             let mut frame = ImageNode::new(image);
             frame.color = base;
             let outline = if winner {

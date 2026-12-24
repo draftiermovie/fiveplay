@@ -166,7 +166,7 @@ impl Replays {
             .into_iter()
             .map(|name| {
                 let text = files::read(FOLDER, &name).unwrap_or_default();
-                let title = text.lines().take(6).find_map(|l| l.strip_prefix("title "));
+                let title = text.lines().take(5).find_map(|l| l.strip_prefix("title "));
                 let title = title.unwrap_or_default().chars().take(60).collect();
                 (name, title)
             })
@@ -383,9 +383,15 @@ impl Clip {
     /// The file: a line per moment, in centimetres and hundredths of a radian.
     fn write(&self) -> String {
         use std::fmt::Write;
+        let map = match self.map {
+            Map::Custom(id) => {
+                let plan = fiveplay_net::plan::get(id).unwrap_or_default();
+                format!("plan {}", plan.code())
+            }
+            map => format!("map {}", map.key()),
+        };
         let mut out = format!(
-            "fiveplay-replay 1\nmap {}\nmode {}\ntitle {}\nkill {:.2}\n",
-            self.map.key(),
+            "fiveplay-replay 1\n{map}\nmode {}\ntitle {}\nkill {:.2}\n",
             self.mode.key(),
             self.title,
             self.kill
@@ -468,6 +474,11 @@ impl Clip {
             };
             match what {
                 "map" => clip.map = Map::from_key(rest)?,
+                // A player-made map comes along in the file.
+                "plan" => {
+                    let plan = fiveplay_net::plan::Plan::from_code(rest)?;
+                    clip.map = Map::Custom(fiveplay_net::plan::install(&plan));
+                }
                 "mode" => clip.mode = Mode::from_key(rest)?,
                 "title" => clip.title = rest.chars().take(60).collect(),
                 "kill" => clip.kill = time()?,

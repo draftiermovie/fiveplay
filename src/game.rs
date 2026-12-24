@@ -24,6 +24,10 @@ pub enum Screen {
     /// Watching a replay, and the list of saved ones.
     Replay,
     Replays,
+    /// The map editor, its menu, and the list of player-made maps.
+    Editor,
+    EditorMenu,
+    Maps,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Mode {
@@ -104,6 +108,8 @@ pub enum Map {
     Downtown,
     /// The subway station under it: trains, platforms and ticket halls.
     Metro,
+    /// One made in the map editor: its `fiveplay_net::plan` id.
+    Custom(u8),
     /// The practice range: only used with `Mode::Range`, so not in `ALL`.
     Range,
 }
@@ -127,6 +133,7 @@ impl Map {
             Map::Downtown => "DOWNTOWN",
             Map::Metro => "METRO",
             Map::Range => "RANGE",
+            Map::Custom(id) => fiveplay_net::plan::name(id),
         }
     }
     /// Short name used in the save file.
@@ -140,6 +147,7 @@ impl Map {
             Map::Downtown => "downtown",
             Map::Metro => "metro",
             Map::Range => "range",
+            Map::Custom(_) => "custom",
         }
     }
     pub fn from_key(key: &str) -> Option<Self> {
@@ -168,6 +176,8 @@ pub struct Session {
     pub paused_from: Screen,
     /// Where a replay was started: the results or the list.
     pub replay_from: Screen,
+    /// Where the list of maps was opened: the main menu or the pause menu.
+    pub maps_from: Screen,
 }
 impl Default for Session {
     fn default() -> Self {
@@ -189,6 +199,7 @@ impl Default for Session {
             settings_from: Screen::Menu,
             paused_from: Screen::Playing,
             replay_from: Screen::Menu,
+            maps_from: Screen::Menu,
         }
     }
 }
@@ -285,6 +296,9 @@ pub fn input(
             Screen::Settings => session.settings_from,
             Screen::Controls => Screen::Settings,
             Screen::Replay => session.replay_from,
+            Screen::Editor => Screen::EditorMenu,
+            Screen::EditorMenu => Screen::Editor,
+            Screen::Maps => session.maps_from,
             Screen::Replays => Screen::Profile,
             _ => Screen::Menu,
         };
@@ -292,7 +306,8 @@ pub fn input(
     let locked = session.screen == Screen::Playing;
     // Touch controls need the pointer free: a locked pointer reports no
     // positions, for fingers too.
-    let capture = locked && !options.smoke_test && !touch.active;
+    let hands = locked || session.screen == Screen::Editor;
+    let capture = hands && !options.smoke_test && !touch.active;
     if cursor.visible == capture {
         cursor.visible = !capture;
     }
@@ -325,6 +340,7 @@ pub fn match_paused(session: &Session) -> bool {
     match session.screen {
         Screen::Paused | Screen::Dead => true,
         Screen::Settings | Screen::Controls => session.settings_from == Screen::Paused,
+        Screen::Maps => session.maps_from == Screen::Paused,
         _ => false,
     }
 }

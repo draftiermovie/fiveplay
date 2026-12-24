@@ -1341,6 +1341,139 @@ fn metro(commands: &mut Commands, meshes: &mut Assets<Mesh>, palette: &Palette, 
     }
 }
 /// A coloured light without shadows.
+/// Floor and walls of a player-made map, in one of its themes.
+fn planned(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    palette: &Palette,
+    models: &Models,
+    theme: u8,
+) {
+    use std::f32::consts::FRAC_PI_2;
+    let (floor, wall, face) = match theme {
+        1 => (palette.floor.clone(), palette.wall.clone(), Model::CityRowA),
+        2 => (
+            models.material("snow"),
+            palette.stone.clone(),
+            Model::IceCliff,
+        ),
+        3 => (
+            palette.earth.clone(),
+            palette.stone.clone(),
+            Model::SkyCliff,
+        ),
+        _ => (
+            palette.concrete.clone(),
+            palette.metal.clone(),
+            Model::Smokestack,
+        ),
+    };
+    for (centre, size) in fiveplay_net::plan::Plan::default().blocks() {
+        let (centre, size) = (Vec3::from(centre), Vec3::from(size));
+        if size.y <= 1. {
+            solid(commands, meshes, floor.clone(), centre, size);
+            continue;
+        }
+        // The walls look 6 m high, but nobody gets over them.
+        barrier(commands, centre, size, 0.);
+        if matches!(theme, 1..=3) {
+            continue;
+        }
+        commands.spawn((
+            Mesh3d(meshes.add(Cuboid::new(size.x, 6., size.z))),
+            MeshMaterial3d(wall.clone()),
+            Transform::from_translation(centre.with_y(3.)),
+            MapPiece,
+        ));
+    }
+    if !models.available(face) || !matches!(theme, 1..=3) {
+        return;
+    }
+    for side in 0..4 {
+        let yaw = side as f32 * FRAC_PI_2;
+        for index in 0..7 {
+            let lane = (index as f32 - 3.) * 9.1;
+            let height = 7. + ((index * 3 + side) % 4) as f32 * 1.4;
+            let (scale, out) = if theme == 1 {
+                (Vec3::new(9.1, height + 4., 1.2), 30.6)
+            } else {
+                (Vec3::new(9.15, height, 3.2), 31.5)
+            };
+            let pos = Quat::from_rotation_y(yaw) * Vec3::new(lane, -0.1, out);
+            prop(commands, models, face, pos, yaw, scale);
+        }
+    }
+}
+/// The pieces of a player-made map, each as its model or a plain box.
+pub fn plan_pieces(
+    commands: &mut Commands,
+    meshes: &mut Assets<Mesh>,
+    palette: &Palette,
+    models: &Models,
+    plan: &fiveplay_net::plan::Plan,
+) {
+    let wall = match plan.theme {
+        2 | 3 => &palette.stone,
+        _ => &palette.concrete,
+    };
+    for (i, piece) in plan.pieces.iter().enumerate() {
+        let (centre, size) = (Vec3::from(piece.centre()), Vec3::from(piece.size()));
+        let (model, paint) = match piece.kind {
+            0 => (Some(Model::CrateTeal), &palette.teal),
+            1 => (Some(Model::CrateHazard), &palette.hazard),
+            2 if i % 4 < 2 => (Some(Model::ContainerRust), &palette.rust),
+            2 => (Some(Model::ContainerTeal), &palette.teal),
+            4 => (Some(Model::YardBarricade), &palette.hazard),
+            5 => (Some(Model::YardPillar), &palette.wall),
+            6 => (Some(Model::YardDeck), &palette.metal),
+            7 => (None, &palette.metal),
+            10 => (Some(Model::SkyPine), &palette.bark),
+            11 if plan.theme == 2 => (Some(Model::IceRock), &palette.stone),
+            11 => (Some(Model::SkyRocks), &palette.stone),
+            12 if i % 4 < 2 => (Some(Model::CityTaxi), &palette.orange),
+            12 => (Some(Model::CityCar), &palette.rust),
+            13 => (Some(Model::CityBus), &palette.blue),
+            14 => (Some(Model::CityKiosk), &palette.teal),
+            15 => (Some(Model::IceCabin), &palette.wall),
+            _ => (None, wall),
+        };
+        let mut entity = commands.spawn((
+            crate::editor::PlanPiece,
+            MapPiece,
+            Transform::from_translation(centre),
+            Visibility::default(),
+            RigidBody::Static,
+            Collider::cuboid(size.x, size.y, size.z),
+        ));
+        let Some(model) = model.filter(|m| models.available(*m)) else {
+            entity.insert((
+                Mesh3d(meshes.add(Cuboid::from_size(size))),
+                MeshMaterial3d(paint.clone()),
+            ));
+            continue;
+        };
+        entity.with_children(|p| {
+            // Models stand on their base and lie along X.
+            let foot = Vec3::NEG_Y * size.y * 0.5;
+            let (yaw, scale) = if piece.kind == 10 {
+                let tall = 3.4 + (i % 4) as f32 * 0.3;
+                (i as f32 * 1.3, Vec3::splat(tall))
+            } else if size.z > size.x {
+                let along = Vec3::new(size.z, size.y, size.x);
+                (std::f32::consts::FRAC_PI_2, along / model.size())
+            } else {
+                (0., size / model.size())
+            };
+            p.spawn((
+                Transform::from_translation(foot)
+                    .with_rotation(Quat::from_rotation_y(yaw))
+                    .with_scale(scale),
+                Visibility::default(),
+            ))
+            .with_children(|p| models.add(p, model));
+        });
+    }
+}
 fn glow(commands: &mut Commands, pos: Vec3, color: Color, intensity: f32, range: f32) {
     commands.spawn((
         PointLight {
@@ -1465,6 +1598,58 @@ pub fn switch_map(
                 ..default()
             });
         }
+        Map::Custom(id) => {
+            let plan = fiveplay_net::plan::get(id).unwrap_or_default();
+            planned(&mut commands, &mut meshes, &palette, &models, plan.theme);
+            plan_pieces(&mut commands, &mut meshes, &palette, &models, &plan);
+            // Sky, sun strength and colour, and fill light per theme.
+            let (sky, lux, warm, fill, bright) = match plan.theme {
+                0 => (
+                    (0.16, 0.13, 0.2),
+                    5500.,
+                    (1., 0.78, 0.58),
+                    (0.55, 0.62, 0.85),
+                    260.,
+                ),
+                1 => (
+                    (0.14, 0.11, 0.27),
+                    4200.,
+                    (0.74, 0.76, 1.),
+                    (0.66, 0.66, 0.95),
+                    620.,
+                ),
+                2 => (
+                    (0.035, 0.07, 0.15),
+                    3200.,
+                    (0.66, 0.8, 1.),
+                    (0.42, 0.58, 0.95),
+                    240.,
+                ),
+                3 => (
+                    (0.96, 0.68, 0.46),
+                    7500.,
+                    (1., 0.74, 0.48),
+                    (0.56, 0.62, 0.84),
+                    380.,
+                ),
+                _ => (
+                    (0.42, 0.55, 0.7),
+                    8000.,
+                    (1., 0.97, 0.92),
+                    (0.8, 0.88, 1.),
+                    420.,
+                ),
+            };
+            let color = |(r, g, b): (f32, f32, f32)| Color::srgb(r, g, b);
+            clear.0 = color(sky);
+            sun.illuminance = lux;
+            sun.color = color(warm);
+            commands.insert_resource(GlobalAmbientLight {
+                color: color(fill),
+                brightness: bright,
+                ..default()
+            });
+        }
         Map::Skyreach => {
             skyreach(&mut commands, &mut meshes, &models);
             clear.0 = Color::srgb(0.47, 0.71, 0.94);
@@ -1566,6 +1751,7 @@ pub fn player_spawn(map: Map, mode: Mode) -> Vec3 {
         Map::Skyreach => Vec3::new(0., 1., 24.),
         Map::Foundry => Vec3::new(0., 1., 16.),
         Map::Timberline | Map::Glacier | Map::Downtown | Map::Metro => Vec3::new(0., 1., 16.),
+        Map::Custom(_) => Vec3::new(0., 1., 16.),
         Map::Range => Vec3::new(0., 1., 23.),
     }
 }
@@ -1615,7 +1801,11 @@ pub fn animate(
         }
     }
     // Orbit behind menus, but hold the player's view while a match is paused.
-    if !matches!(session.screen, Screen::Playing | Screen::Replay) && !match_paused(&session) {
+    let steered = matches!(
+        session.screen,
+        Screen::Playing | Screen::Replay | Screen::Editor | Screen::EditorMenu
+    );
+    if !steered && !match_paused(&session) {
         let t = time.elapsed_secs() * 0.07;
         // Under the ceiling where there is one.
         let (radius, height, target) = if session.map == Map::Metro {

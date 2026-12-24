@@ -202,6 +202,9 @@ struct Target {
 
 #[derive(Resource, Default)]
 pub struct Net {
+    /// Player-made maps: the server's id and the one here (see `plan`).
+    plans: Vec<(u8, u8)>,
+    plan_wait: f32,
     /// `host` or `host:port`, edited on the main menu and saved.
     pub address: String,
     pub name: String,
@@ -259,6 +262,12 @@ pub struct Net {
 }
 
 impl Net {
+    /// The map behind a server's id; `Map::Custom(0)` for a player-made one
+    /// whose plan has not arrived.
+    fn map(&self, id: u8) -> Map {
+        let known = self.plans.iter().find(|p| p.0 == id);
+        known.map_or(map_of(id), |p| Map::Custom(p.1))
+    }
     pub fn new(address: String, name: String) -> Self {
         Self {
             address,
@@ -887,6 +896,8 @@ pub(crate) fn map_of(id: u8) -> Map {
         proto::MAP_GLACIER => Map::Glacier,
         proto::MAP_DOWNTOWN => Map::Downtown,
         proto::MAP_METRO => Map::Metro,
+        // A player-made map, not known here (yet).
+        _ if id >= proto::plan::FIRST => Map::Custom(0),
         _ => Map::Sector05,
     }
 }
@@ -1026,6 +1037,8 @@ pub fn update(
                 if net.link == Link::Connecting {
                     info!("Joined as player {id}");
                     net.my_id = id;
+                    // Another server's player-made maps have the same ids.
+                    net.plans.clear();
                     net.link = Link::Joining;
                     net.status = "JOINING MATCH".into();
                     let joined = net.address.trim().to_string();
@@ -1186,6 +1199,12 @@ pub fn update(
                     }
                 }
             }
+            ServerMsg::Plan { map, plan } => {
+                if let Some(plan) = proto::plan::Plan::from_bytes(&plan) {
+                    net.plans.retain(|p| p.0 != map);
+                    net.plans.push((map, proto::plan::install(&plan)));
+                }
+            }
             // Browser replies go to the browser's own socket.
             ServerMsg::Info(_) => {}
             ServerMsg::Pong { stamp } => {
@@ -1206,7 +1225,9 @@ pub fn update(
                 }
             }
             ServerMsg::Chat { from, text } => {
-                let who = if from == net.my_id {
+                let who = if from == proto::NONE {
+                    "SERVER".into()
+                } else if from == net.my_id {
                     net.name.clone()
                 } else {
                     net.local_id(from).map_or("?".into(), score::name)
@@ -1271,6 +1292,21 @@ pub fn update(
     }
 
     if let Some(snap) = net.latest.clone() {
+        // Player-made maps: ask the server for the ones not known yet.
+        net.plan_wait -= dt;
+        if net.plan_wait <= 0. {
+            net.plan_wait = 0.4;
+            let voting = snap.phase == proto::PHASE_VOTE;
+            let options = snap.vote_options.iter().filter(|_| voting).map(|o| o.0);
+            for map in options.chain([snap.map]) {
+                if net.map(map) == Map::Custom(0) {
+                    net.send_now(&ClientMsg::WantPlan { map });
+                }
+            }
+        }
+        if net.map(snap.map) == Map::Custom(0) {
+            return;
+        }
         // A new match (or the first one): switch to its map and mode, then
         // start it through the normal launch path once the map is built.
         if net.match_id != Some(snap.match_id) {
@@ -1290,7 +1326,7 @@ pub fn update(
             net.vote_shown = false;
             vote.end_online();
             session.mode = mode_of(snap.mode);
-            session.map = map_of(snap.map);
+            session.map = net.map(snap.map);
         }
         if net.link == Link::Joining && loaded.0 == Some(session.map) {
             actions.0.push(Action::Launch);
@@ -1320,7 +1356,7 @@ pub fn update(
             if snap.phase == proto::PHASE_VOTE {
                 let options = snap
                     .vote_options
-                    .map(|(map, mode)| (map_of(map), mode_of(mode)));
+                    .map(|(map, mode)| (net.map(map), mode_of(mode)));
                 let mut votes = [None; COMBATANTS];
                 for p in &snap.players {
                     if let Some(id) = net.local_id(p.id) {

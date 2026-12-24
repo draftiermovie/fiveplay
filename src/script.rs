@@ -1,18 +1,21 @@
 //! Scripted play for tests: `FIVEPLAY_TEST_SCRIPT=<file>` starts a match and
 //! plays it by pressing keys at set times, taking pictures on the way.
 //!
-//! The first line is `start <mode> <map>` (or `online`, with `--connect`);
+//! The first line is `start <mode> <map>` (or `online`, with `--connect`, or
+//! `menu` to stay there);
 //! the others are `<seconds into the match> <command>`:
 //!
 //! - `press W` / `release W` (a key's name in the save file), `fire`,
 //!   `unfire`, `aim`, `unaim`
 //! - `at x y z yaw pitch` (feet; degrees), `look yaw pitch`, `weapon <n>`
 //! - `foe <bot> x y z yaw weapon pose speed`: keeps a bot there, posed
-//! - `click <button>` (see `play`), `end` (the clock runs out), `results`
-//!   (waits for them)
+//! - `click <button>` (see `play`), `end` (the clock runs out), `results`,
+//!   `vote`, `playing` (wait for that screen)
+//! - `go x y z yaw pitch piece`: the map editor's camera
 //! - `hurt <bot>`: kills a bot (offline), `shot <file>`, `log <text>`, `exit`
 use crate::{
     combat::Bot,
+    editor::Act,
     game::*,
     player::{FEET_OFFSET, Player},
     ui::{Action, Actions},
@@ -45,7 +48,7 @@ pub fn play(
     mut actions: ResMut<Actions>,
     mut keys: ResMut<ButtonInput<KeyCode>>,
     mut mouse: ResMut<ButtonInput<MouseButton>>,
-    mut arsenal: ResMut<Arsenal>,
+    (mut arsenal, mut editor): (ResMut<Arsenal>, ResMut<crate::editor::Editor>),
     mut player: Single<(&mut Player, &mut Transform), Without<Bot>>,
     mut bots: Query<&mut Bot>,
     mut exit: MessageWriter<AppExit>,
@@ -73,6 +76,7 @@ pub fn play(
         && t > 2.
         && let Some(start) = run.start.take()
     {
+        run.begun |= start == "menu";
         let mut words = start.split_whitespace().skip(1);
         if start.starts_with("start") {
             let mode = match words.next() {
@@ -98,7 +102,13 @@ pub fn play(
     run.since += time.delta_secs().min(0.05);
     while run.lines.first().is_some_and(|l| l.0 <= run.since) {
         let (at, line) = run.lines.remove(0);
-        if line == "results" && session.screen != Screen::Results {
+        let waiting = match line.as_str() {
+            "results" => session.screen != Screen::Results,
+            "vote" => session.screen != Screen::Vote,
+            "playing" => session.screen != Screen::Playing,
+            _ => false,
+        };
+        if waiting {
             run.lines.insert(0, (at, line));
             run.since = at;
             break;
@@ -112,6 +122,7 @@ pub fn play(
         let key = crate::controls::key_from_id(rest).or(match rest {
             "Digit8" => Some(KeyCode::Digit8),
             "Digit1" => Some(KeyCode::Digit1),
+            "Escape" => Some(KeyCode::Escape),
             _ => None,
         });
         match what {
@@ -172,7 +183,11 @@ pub fn play(
                     session.kills,
                 );
             }
-            "results" => {}
+            "results" | "vote" | "playing" => {}
+            "go" => {
+                editor.go = Some((Vec3::new(n(0), n(1), n(2)), n(5) as usize));
+                editor.view = (n(3).to_radians(), n(4).to_radians());
+            }
             "end" => session.remaining = 0.,
             "click" => match rest {
                 "best" => actions.0.push(Action::WatchBest),
@@ -182,6 +197,16 @@ pub fn play(
                 "profile" => actions.0.push(Action::Profile),
                 "replays" => actions.0.push(Action::Replays),
                 "replay" => actions.0.push(Action::WatchReplay(0)),
+                "maps" => actions.0.push(Action::Editor(Act::List)),
+                "new" => actions.0.push(Action::Editor(Act::New)),
+                "copy" => actions.0.push(Action::Editor(Act::CopyDraft)),
+                "paste" => actions.0.push(Action::Editor(Act::Paste)),
+                "build" => actions.0.push(Action::Editor(Act::Build)),
+                "look" => actions.0.push(Action::Editor(Act::Theme(true))),
+                "try" => actions.0.push(Action::Editor(Act::Test)),
+                "leave" => actions.0.push(Action::Editor(Act::Leave)),
+                "third" => actions.0.push(Action::Vote(2)),
+                "suggest" => actions.0.push(Action::Editor(Act::Offer(0))),
                 other => error!("script: cannot click {other:?}"),
             },
             "exit" => {

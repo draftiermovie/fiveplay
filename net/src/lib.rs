@@ -328,6 +328,7 @@ pub fn supply_spot(map: u8, index: usize) -> [f32; 2] {
         MAP_GLACIER => &GLACIER,
         MAP_DOWNTOWN => &DOWNTOWN,
         MAP_METRO => &METRO,
+        _ if map >= plan::FIRST => &plan::SUPPLIES,
         _ => &SECTOR05,
     };
     spots[index % SUPPLY_COUNT]
@@ -343,6 +344,7 @@ pub const ONLINE_MODES: [u8; 7] = [
 ];
 
 /// Objective rules shared by the server and the offline game.
+pub mod plan;
 pub mod skill;
 pub mod rules {
     /// Team 0 spawns on the west side (even spawn points), team 1 on the
@@ -494,6 +496,14 @@ pub enum ClientMsg {
         stamp: u32,
         ping: u16,
     },
+    /// Asks for the floor plan of a player-made map (see `plan`).
+    WantPlan {
+        map: u8,
+    },
+    /// Suggests a player-made map for the next vote.
+    OfferPlan {
+        plan: Vec<u8>,
+    },
 }
 
 /// Size of a server-browser query (padded; see `ClientMsg::Query`).
@@ -581,6 +591,11 @@ pub enum ServerMsg {
     /// Answer to a `Ping`.
     Pong {
         stamp: u32,
+    },
+    /// The floor plan of a player-made map this server uses.
+    Plan {
+        map: u8,
+        plan: Vec<u8>,
     },
 }
 
@@ -722,6 +737,13 @@ impl Writer {
     }
 }
 
+impl Writer {
+    fn bytes(&mut self, v: &[u8]) {
+        self.u16(v.len() as u16);
+        self.0.extend_from_slice(v);
+    }
+}
+
 struct Reader<'a>(&'a [u8]);
 impl<'a> Reader<'a> {
     fn take(&mut self, n: usize) -> Option<&'a [u8]> {
@@ -775,6 +797,10 @@ impl<'a> Reader<'a> {
         } else {
             Some(self.near()?)
         })
+    }
+    fn bytes(&mut self) -> Option<Vec<u8>> {
+        let n = self.u16()? as usize;
+        Some(self.take(n)?.to_vec())
     }
     fn str(&mut self) -> Option<String> {
         let n = self.u8()? as usize;
@@ -872,6 +898,16 @@ impl ClientMsg {
                 w.u16(*ping);
                 w
             }
+            ClientMsg::WantPlan { map } => {
+                let mut w = Writer::new(20);
+                w.u8(*map);
+                w
+            }
+            ClientMsg::OfferPlan { plan } => {
+                let mut w = Writer::new(21);
+                w.bytes(plan);
+                w
+            }
             ClientMsg::Query { nonce } => {
                 let mut w = Writer::new(11);
                 w.u32(*nonce);
@@ -942,6 +978,8 @@ impl ClientMsg {
                 stamp: r.u32()?,
                 ping: r.u16()?,
             },
+            20 => ClientMsg::WantPlan { map: r.u8()? },
+            21 => ClientMsg::OfferPlan { plan: r.bytes()? },
             5 => ClientMsg::Respawn,
             6 => ClientMsg::Fall,
             7 => ClientMsg::Bye,
@@ -1087,6 +1125,12 @@ impl ServerMsg {
             ServerMsg::Pong { stamp } => {
                 let mut w = Writer::new(10);
                 w.u32(*stamp);
+                w
+            }
+            ServerMsg::Plan { map, plan } => {
+                let mut w = Writer::new(20);
+                w.u8(*map);
+                w.bytes(plan);
                 w
             }
             ServerMsg::Info(i) => {
@@ -1250,6 +1294,10 @@ impl ServerMsg {
                 text: r.str()?,
             },
             10 => ServerMsg::Pong { stamp: r.u32()? },
+            20 => ServerMsg::Plan {
+                map: r.u8()?,
+                plan: r.bytes()?,
+            },
             9 => ServerMsg::Info(ServerInfo {
                 nonce: r.u32()?,
                 name: r.str()?,
@@ -1325,6 +1373,10 @@ mod tests {
             ClientMsg::Ping {
                 stamp: 123_456,
                 ping: 48,
+            },
+            ClientMsg::WantPlan { map: 17 },
+            ClientMsg::OfferPlan {
+                plan: vec![1, 2, 250],
             },
             ClientMsg::Respawn,
             ClientMsg::Fall,
@@ -1472,6 +1524,10 @@ mod tests {
                 player: 4,
             },
             ServerMsg::Pong { stamp: 99 },
+            ServerMsg::Plan {
+                map: 18,
+                plan: vec![9; 300],
+            },
             ServerMsg::Info(ServerInfo {
                 nonce: 5,
                 name: "BEN'S ARENA".into(),
@@ -1524,7 +1580,7 @@ mod tests {
     ];
     const FINGERPRINT_V7: u64 = 0x632b_21b8_24ad_374d;
     const FINGERPRINT_V8: u64 = 0x9cae_b04e_a740_80ef;
-    const FINGERPRINT_V9: u64 = 0xc8c8_0e38_7d3c_086a;
+    const FINGERPRINT_V9: u64 = 0x7452_096a_1b07_95f4;
     #[test]
     fn the_wire_layout_matches_the_protocol_version() {
         let now = fingerprint();

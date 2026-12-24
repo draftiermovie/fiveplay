@@ -9,6 +9,11 @@
 //!   `foundry`, `timberline`, `glacier`, `downtown`, `metro`, modes `ffa`, `tdm`, `gun`, `ctf`,
 //!   `koth`, `kc`, `zombies` (default `sector05:ffa,skyreach:ffa`);
 //!   with voting on, only the first match comes from the rotation
+//! - `FIVEPLAY_MAPS`            maps from the map editor: their codes
+//!   (`FPMAP-...`), separated by commas; `custom1`, `custom2`, ... in the
+//!   rotation, and now and then an option in the vote
+//! - `FIVEPLAY_PLAYER_MAPS`     `1` (default): players may suggest their own
+//!   maps for the next vote; `0`: they may not
 //! - `FIVEPLAY_MATCH_SECONDS`   match length (default 300)
 //! - `FIVEPLAY_VOTE`            `1` (default): players vote on the next map
 //!   and mode after each match; `0`: play the rotation in order
@@ -91,13 +96,24 @@ fn main() -> std::process::ExitCode {
         return health(status_port);
     }
     let port: u16 = env("FIVEPLAY_PORT", DEFAULT_PORT);
-    let mut rotation = parse_rotation(&env(
-        "FIVEPLAY_ROTATION",
-        "sector05:ffa,skyreach:ffa".to_string(),
-    ));
+    let mut customs = Vec::new();
+    for code in env("FIVEPLAY_MAPS", String::new()).split(',') {
+        match plan::Plan::from_code(code) {
+            None if code.trim().is_empty() => {}
+            None => eprintln!("FIVEPLAY_MAPS: a map code cannot be read"),
+            Some(plan) => match plan.problem() {
+                Some(problem) => eprintln!("FIVEPLAY_MAPS: {}: {problem}", plan.name),
+                None => customs.push(plan::install(&plan)),
+            },
+        }
+    }
+    let mut rotation = parse_rotation(
+        &env("FIVEPLAY_ROTATION", "sector05:ffa,skyreach:ffa".to_string()),
+        &customs,
+    );
     if rotation.is_empty() {
         eprintln!("FIVEPLAY_ROTATION has no valid entries; using sector05:ffa");
-        rotation = parse_rotation("sector05:ffa");
+        rotation = parse_rotation("sector05:ffa", &[]);
     }
     let cfg = Config {
         rotation,
@@ -106,6 +122,8 @@ fn main() -> std::process::ExitCode {
         vote: env("FIVEPLAY_VOTE", 1u8) != 0,
         bots: env("FIVEPLAY_BOTS", 4usize).min(MAX_PLAYERS),
         name: clean_server_name(&env("FIVEPLAY_NAME", String::new())),
+        customs,
+        suggestions: env("FIVEPLAY_PLAYER_MAPS", 1u8) != 0,
         ..Default::default()
     };
     let socket = match UdpSocket::bind(("0.0.0.0", port)) {

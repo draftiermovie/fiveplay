@@ -24,6 +24,11 @@ services:
       # ffa | tdm | gun (Gun Game) | ctf | koth | kc (Kill Confirmed) |
       # zombies (waves of zombies, everyone together).
       FIVEPLAY_ROTATION: ${FIVEPLAY_ROTATION:-sector05:ffa,skyreach:koth,foundry:ctf,sector05:kc,skyreach:tdm,foundry:gun}
+      # Codes of maps made in the map editor (FPMAP-..., separated by commas):
+      # custom1, custom2, ... in the rotation, and sometimes in the vote.
+      FIVEPLAY_MAPS: ${FIVEPLAY_MAPS:-}
+      # 1: players may suggest their own maps for the next vote.
+      FIVEPLAY_PLAYER_MAPS: ${FIVEPLAY_PLAYER_MAPS:-1}
       FIVEPLAY_MATCH_SECONDS: ${FIVEPLAY_MATCH_SECONDS:-300}
       FIVEPLAY_MAX_PLAYERS: ${FIVEPLAY_MAX_PLAYERS:-6}
       # 1: players vote on the next map and mode; 0: play the rotation.

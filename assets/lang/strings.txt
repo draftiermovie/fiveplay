@@ -365,3 +365,68 @@ MULTI KILL | MULTIKILL | MULTIKILL | MULTI KILL | BAJA MÚLTIPLE | UCCISIONE MUL
 No replays yet. After a match, save your best kill from the results. | Nog geen herhalingen. Sla na een potje je beste kill op bij de uitslag. | Noch keine Wiederholungen. Speichere nach einem Match deinen besten Kill im Ergebnis. | Aucun ralenti. Après un match, enregistre ton meilleur kill depuis les résultats. | Aún no hay repeticiones. Tras una partida, guarda tu mejor baja en los resultados. | Ancora nessun replay. Dopo una partita, salva la tua migliore uccisione dai risultati. | Ainda não há repetições. Depois de uma partida, guarda a tua melhor eliminação nos resultados. | Nie ma jeszcze powtórek. Po meczu zapisz swoje najlepsze zabójstwo w wynikach. | Henüz tekrar yok. Maçtan sonra sonuçlardan en iyi öldürmeni kaydet. | Повторов пока нет. После матча сохрани лучшее убийство на экране результатов. | Повторів ще немає. Після матчу збережи найкраще вбивство на екрані результатів.
 PLAY | SPEEL | ABSPIELEN | LECTURE | REPRODUCIR | RIPRODUCI | REPRODUZIR | ODTWÓRZ | OYNAT | ПУСК | ВІДТВОРИТИ
 BACK | TERUG | ZURÜCK | RETOUR | VOLVER | INDIETRO | VOLTAR | WRÓĆ | GERİ | НАЗАД | НАЗАД
+MAP EDITOR | MAPMAKER | KARTENEDITOR | ÉDITEUR DE CARTES | EDITOR DE MAPAS | EDITOR DI MAPPE | EDITOR DE MAPAS | EDYTOR MAP | HARİTA DÜZENLEYİCİ | РЕДАКТОР КАРТ | РЕДАКТОР МАП
+MY MAPS | MIJN MAPS | MEINE KARTEN | MES CARTES | MIS MAPAS | LE MIE MAPPE | OS MEUS MAPAS | MOJE MAPY | HARİTALARIM | МОИ КАРТЫ | МОЇ МАПИ
+SUGGEST A MAP | STEL EEN MAP VOOR | KARTE VORSCHLAGEN | PROPOSER UNE CARTE | PROPONER UN MAPA | PROPONI UNA MAPPA | SUGERIR UM MAPA | ZAPROPONUJ MAPĘ | HARİTA ÖNER | ПРЕДЛОЖИТЬ КАРТУ | ЗАПРОПОНУВАТИ МАПУ
+SUGGEST | STEL VOOR | VORSCHLAGEN | PROPOSER | PROPONER | PROPONI | SUGERIR | ZAPROPONUJ | ÖNER | ПРЕДЛОЖИТЬ | ЗАПРОПОНУВАТИ
+Suggest one of your maps: it is an option in the next map vote. | Stel een van je maps voor: hij doet mee bij de volgende mapstemming. | Schlage eine deiner Karten vor: Sie steht bei der nächsten Kartenwahl zur Auswahl. | Propose une de tes cartes : elle sera au prochain vote. | Propón uno de tus mapas: estará en la próxima votación. | Proponi una delle tue mappe: sarà nella prossima votazione. | Sugere um dos teus mapas: entra na próxima votação. | Zaproponuj jedną ze swoich map: będzie w następnym głosowaniu. | Haritalarından birini öner: bir sonraki oylamada yer alır. | Предложи свою карту: она будет в следующем голосовании. | Запропонуй свою мапу: вона буде в наступному голосуванні.
++  NEW MAP | +  NIEUWE MAP | +  NEUE KARTE | +  NOUVELLE CARTE | +  MAPA NUEVO | +  NUOVA MAPPA | +  NOVO MAPA | +  NOWA MAPA | +  YENİ HARİTA | +  НОВАЯ КАРТА | +  НОВА МАПА
+PASTE MAP CODE | MAPCODE PLAKKEN | KARTENCODE EINFÜGEN | COLLER UN CODE | PEGAR CÓDIGO | INCOLLA CODICE | COLAR CÓDIGO | WKLEJ KOD MAPY | HARİTA KODU YAPIŞTIR | ВСТАВИТЬ КОД КАРТЫ | ВСТАВИТИ КОД МАПИ
+COPY MAP CODE | MAPCODE KOPIËREN | KARTENCODE KOPIEREN | COPIER LE CODE | COPIAR CÓDIGO | COPIA CODICE | COPIAR CÓDIGO | KOPIUJ KOD MAPY | HARİTA KODUNU KOPYALA | КОПИРОВАТЬ КОД КАРТЫ | КОПІЮВАТИ КОД МАПИ
+COPY CODE | KOPIEER CODE | CODE KOPIEREN | COPIER LE CODE | COPIAR CÓDIGO | COPIA CODICE | COPIAR CÓDIGO | KOPIUJ KOD | KODU KOPYALA | КОПИРОВАТЬ КОД | КОПІЮВАТИ КОД
+No maps yet. | Nog geen maps. | Noch keine Karten. | Aucune carte. | Aún no hay mapas. | Ancora nessuna mappa. | Ainda não há mapas. | Nie ma jeszcze map. | Henüz harita yok. | Карт пока нет. | Мап ще немає.
+EDIT | BEWERK | BEARBEITEN | MODIFIER | EDITAR | MODIFICA | EDITAR | EDYTUJ | DÜZENLE | ИЗМЕНИТЬ | ЗМІНИТИ
+MAP NAME | NAAM VAN DE MAP | KARTENNAME | NOM DE LA CARTE | NOMBRE DEL MAPA | NOME DELLA MAPPA | NOME DO MAPA | NAZWA MAPY | HARİTA ADI | НАЗВАНИЕ КАРТЫ | НАЗВА МАПИ
+MY MAP | MIJN MAP | MEINE KARTE | MA CARTE | MI MAPA | LA MIA MAPPA | O MEU MAPA | MOJA MAPA | HARİTAM | МОЯ КАРТА | МОЯ МАПА
+LOOK | UITERLIJK | AUSSEHEN | DÉCOR | ASPECTO | ASPETTO | ASPETO | WYGLĄD | GÖRÜNÜM | СТИЛЬ | СТИЛЬ
+YARD | WERF | HOF | CHANTIER | PATIO | CANTIERE | ESTALEIRO | PLAC | ŞANTİYE | ДВОР | ДВІР
+CITY | STAD | STADT | VILLE | CIUDAD | CITTÀ | CIDADE | MIASTO | ŞEHİR | ГОРОД | МІСТО
+SNOW | SNEEUW | SCHNEE | NEIGE | NIEVE | NEVE | NEVE | ŚNIEG | KAR | СНЕГ | СНІГ
+DAYLIGHT | DAGLICHT | TAGESLICHT | JOUR | DE DÍA | GIORNO | DIA | DZIEŃ | GÜNDÜZ | ДЕНЬ | ДЕНЬ
+KEEP BUILDING | VERDER BOUWEN | WEITERBAUEN | CONTINUER | SEGUIR CONSTRUYENDO | CONTINUA A COSTRUIRE | CONTINUAR A CONSTRUIR | BUDUJ DALEJ | İNŞAYA DEVAM | СТРОИТЬ ДАЛЬШЕ | БУДУВАТИ ДАЛІ
+PLAY IT | SPEEL HEM | SPIELEN | JOUER DESSUS | JUGARLO | GIOCALA | JOGAR | ZAGRAJ | OYNA | ИГРАТЬ НА НЕЙ | ГРАТИ НА НІЙ
+SAVE | OPSLAAN | SPEICHERN | ENREGISTRER | GUARDAR | SALVA | GUARDAR | ZAPISZ | KAYDET | СОХРАНИТЬ | ЗБЕРЕГТИ
+SAVE AND LEAVE | OPSLAAN EN STOPPEN | SPEICHERN UND BEENDEN | ENREGISTRER ET QUITTER | GUARDAR Y SALIR | SALVA ED ESCI | GUARDAR E SAIR | ZAPISZ I WYJDŹ | KAYDET VE ÇIK | СОХРАНИТЬ И ВЫЙТИ | ЗБЕРЕГТИ Й ВИЙТИ
+COULD NOT SAVE | OPSLAAN MISLUKT | SPEICHERN FEHLGESCHLAGEN | ÉCHEC DE L'ENREGISTREMENT | NO SE PUDO GUARDAR | SALVATAGGIO NON RIUSCITO | NÃO FOI POSSÍVEL GUARDAR | NIE UDAŁO SIĘ ZAPISAĆ | KAYDEDİLEMEDİ | НЕ УДАЛОСЬ СОХРАНИТЬ | НЕ ВДАЛОСЯ ЗБЕРЕГТИ
+COULD NOT COPY | KOPIËREN MISLUKT | KOPIEREN FEHLGESCHLAGEN | ÉCHEC DE LA COPIE | NO SE PUDO COPIAR | COPIA NON RIUSCITA | NÃO FOI POSSÍVEL COPIAR | NIE UDAŁO SIĘ SKOPIOWAĆ | KOPYALANAMADI | НЕ УДАЛОСЬ СКОПИРОВАТЬ | НЕ ВДАЛОСЯ СКОПІЮВАТИ
+COPIED: PASTE IT TO SHARE THE MAP | GEKOPIEERD: PLAK DE CODE OM DE MAP TE DELEN | KOPIERT: EINFÜGEN, UM DIE KARTE ZU TEILEN | COPIÉ : COLLE LE CODE POUR PARTAGER LA CARTE | COPIADO: PÉGALO PARA COMPARTIR EL MAPA | COPIATO: INCOLLALO PER CONDIVIDERE LA MAPPA | COPIADO: COLA-O PARA PARTILHAR O MAPA | SKOPIOWANO: WKLEJ, ABY UDOSTĘPNIĆ MAPĘ | KOPYALANDI: PAYLAŞMAK İÇİN YAPIŞTIR | СКОПИРОВАНО: ВСТАВЬ КОД, ЧТОБЫ ПОДЕЛИТЬСЯ | СКОПІЙОВАНО: ВСТАВ КОД, ЩОБ ПОДІЛИТИСЯ
+COPY A MAP CODE (FPMAP-...) FIRST | KOPIEER EERST EEN MAPCODE (FPMAP-...) | KOPIERE ZUERST EINEN KARTENCODE (FPMAP-...) | COPIE D'ABORD UN CODE (FPMAP-...) | COPIA PRIMERO UN CÓDIGO (FPMAP-...) | COPIA PRIMA UN CODICE (FPMAP-...) | COPIA PRIMEIRO UM CÓDIGO (FPMAP-...) | NAJPIERW SKOPIUJ KOD MAPY (FPMAP-...) | ÖNCE BİR HARİTA KODU KOPYALA (FPMAP-...) | СНАЧАЛА СКОПИРУЙ КОД КАРТЫ (FPMAP-...) | СПОЧАТКУ СКОПІЮЙ КОД МАПИ (FPMAP-...)
+SUGGESTED FOR THE NEXT VOTE | VOORGESTELD VOOR DE VOLGENDE STEMMING | FÜR DIE NÄCHSTE WAHL VORGESCHLAGEN | PROPOSÉE POUR LE PROCHAIN VOTE | PROPUESTO PARA LA PRÓXIMA VOTACIÓN | PROPOSTA PER IL PROSSIMO VOTO | SUGERIDO PARA A PRÓXIMA VOTAÇÃO | ZAPROPONOWANO DO NASTĘPNEGO GŁOSOWANIA | SONRAKİ OYLAMA İÇİN ÖNERİLDİ | ПРЕДЛОЖЕНО НА СЛЕДУЮЩЕЕ ГОЛОСОВАНИЕ | ЗАПРОПОНОВАНО НА НАСТУПНЕ ГОЛОСУВАННЯ
+THAT MAP CANNOT BE READ | DIE MAP IS NIET TE LEZEN | DIESE KARTE IST NICHT LESBAR | CETTE CARTE EST ILLISIBLE | NO SE PUEDE LEER ESE MAPA | MAPPA NON LEGGIBILE | NÃO É POSSÍVEL LER ESSE MAPA | NIE MOŻNA ODCZYTAĆ TEJ MAPY | O HARİTA OKUNAMIYOR | КАРТУ НЕ УДАЛОСЬ ПРОЧИТАТЬ | МАПУ НЕ ВДАЛОСЯ ПРОЧИТАТИ
+THIS SERVER TAKES NO PLAYER MAPS | DEZE SERVER NEEMT GEEN MAPS VAN SPELERS | DIESER SERVER NIMMT KEINE SPIELERKARTEN AN | CE SERVEUR REFUSE LES CARTES DE JOUEURS | ESTE SERVIDOR NO ACEPTA MAPAS DE JUGADORES | QUESTO SERVER NON ACCETTA MAPPE DEI GIOCATORI | ESTE SERVIDOR NÃO ACEITA MAPAS DE JOGADORES | TEN SERWER NIE PRZYJMUJE MAP GRACZY | BU SUNUCU OYUNCU HARİTALARI KABUL ETMİYOR | ЭТОТ СЕРВЕР НЕ ПРИНИМАЕТ КАРТЫ ИГРОКОВ | ЦЕЙ СЕРВЕР НЕ ПРИЙМАЄ МАПИ ГРАВЦІВ
+GIVE THE MAP A NAME | GEEF DE MAP EEN NAAM | GIB DER KARTE EINEN NAMEN | DONNE UN NOM À LA CARTE | PONLE NOMBRE AL MAPA | DAI UN NOME ALLA MAPPA | DÁ UM NOME AO MAPA | NADAJ MAPIE NAZWĘ | HARİTAYA BİR AD VER | ДАЙ КАРТЕ НАЗВАНИЕ | ДАЙ МАПІ НАЗВУ
+TOO MANY PIECES | TE VEEL STUKKEN | ZU VIELE TEILE | TROP D'ÉLÉMENTS | DEMASIADAS PIEZAS | TROPPI PEZZI | PEÇAS A MAIS | ZA DUŻO ELEMENTÓW | ÇOK FAZLA PARÇA | СЛИШКОМ МНОГО ДЕТАЛЕЙ | ЗАБАГАТО ДЕТАЛЕЙ
+THERE IS ONE ALREADY | DAAR STAAT ER AL EEN | DA STEHT SCHON EINS | IL Y EN A DÉJÀ UN | YA HAY UNA AHÍ | CE N'È GIÀ UNO | JÁ HÁ UMA AÍ | TU JUŻ JEDEN JEST | ORADA ZATEN VAR | ЗДЕСЬ УЖЕ ЕСТЬ | ТУТ УЖЕ Є
+A PIECE STICKS OUT OF THE ARENA | EEN STUK STEEKT BUITEN DE ARENA | EIN TEIL RAGT AUS DER ARENA | UN ÉLÉMENT DÉPASSE DE L'ARÈNE | UNA PIEZA SOBRESALE DE LA ARENA | UN PEZZO SPORGE DALL'ARENA | UMA PEÇA SAI DA ARENA | ELEMENT WYSTAJE POZA ARENĘ | BİR PARÇA ARENADAN TAŞIYOR | ДЕТАЛЬ ВЫХОДИТ ЗА АРЕНУ | ДЕТАЛЬ ВИХОДИТЬ ЗА АРЕНУ
+A PIECE IS IN THE WAY OF A SPAWN | EEN STUK STAAT OP EEN SPAWNPLEK | EIN TEIL BLOCKIERT EINEN SPAWN | UN ÉLÉMENT BLOQUE UN POINT D'APPARITION | UNA PIEZA BLOQUEA UN PUNTO DE APARICIÓN | UN PEZZO BLOCCA UN PUNTO DI RIENTRO | UMA PEÇA BLOQUEIA UM PONTO DE ENTRADA | ELEMENT BLOKUJE PUNKT ODRODZENIA | BİR PARÇA DOĞMA NOKTASINI KAPATIYOR | ДЕТАЛЬ МЕШАЕТ ТОЧКЕ ПОЯВЛЕНИЯ | ДЕТАЛЬ ЗАВАЖАЄ ТОЧЦІ ПОЯВИ
+PART OF THE MAP IS WALLED OFF | EEN DEEL VAN DE MAP IS AFGESLOTEN | EIN TEIL DER KARTE IST ABGERIEGELT | UNE PARTIE DE LA CARTE EST EMMURÉE | PARTE DEL MAPA ESTÁ CERRADA | PARTE DELLA MAPPA È CHIUSA | PARTE DO MAPA ESTÁ FECHADA | CZĘŚĆ MAPY JEST ODCIĘTA | HARİTANIN BİR KISMI KAPALI | ЧАСТЬ КАРТЫ ОТРЕЗАНА СТЕНАМИ | ЧАСТИНУ МАПИ ВІДРІЗАНО СТІНАМИ
+CRATE | KRAT | KISTE | CAISSE | CAJA | CASSA | CAIXA | SKRZYNIA | KASA | ЯЩИК | ЯЩИК
+SMALL CRATE | KLEINE KRAT | KLEINE KISTE | PETITE CAISSE | CAJA PEQUEÑA | CASSA PICCOLA | CAIXA PEQUENA | MAŁA SKRZYNIA | KÜÇÜK KASA | МАЛЫЙ ЯЩИК | МАЛИЙ ЯЩИК
+CONTAINER | CONTAINER | CONTAINER | CONTENEUR | CONTENEDOR | CONTAINER | CONTENTOR | KONTENER | KONTEYNER | КОНТЕЙНЕР | КОНТЕЙНЕР
+WALL | MUUR | WAND | MUR | MURO | MURO | PAREDE | ŚCIANA | DUVAR | СТЕНА | СТІНА
+LOW WALL | LAGE MUUR | NIEDRIGE WAND | MURET | MURO BAJO | MURETTO | MURO BAIXO | NISKI MUR | ALÇAK DUVAR | НИЗКАЯ СТЕНА | НИЗЬКА СТІНА
+PILLAR | PILAAR | SÄULE | PILIER | PILAR | PILASTRO | PILAR | FILAR | SÜTUN | КОЛОННА | КОЛОНА
+DECK | VLONDER | PODEST | PLATEFORME | PLATAFORMA | PIATTAFORMA | PLATAFORMA | PODEST | PLATFORM | ПЛАТФОРМА | ПЛАТФОРМА
+ROOF | DAK | DACH | TOIT | TECHO | TETTO | TELHADO | DACH | ÇATI | КРЫША | ДАХ
+STEP | TREDE | STUFE | MARCHE | ESCALÓN | GRADINO | DEGRAU | STOPIEŃ | BASAMAK | СТУПЕНЬ | СХОДИНКА
+BIG BLOCK | GROOT BLOK | GROSSER BLOCK | GROS BLOC | BLOQUE GRANDE | BLOCCO GRANDE | BLOCO GRANDE | DUŻY BLOK | BÜYÜK BLOK | БОЛЬШОЙ БЛОК | ВЕЛИКИЙ БЛОК
+PINE | DEN | KIEFER | PIN | PINO | PINO | PINHEIRO | SOSNA | ÇAM | СОСНА | СОСНА
+ROCK | ROTS | FELS | ROCHER | ROCA | ROCCIA | ROCHA | SKAŁA | KAYA | СКАЛА | СКЕЛЯ
+CAR | AUTO | AUTO | VOITURE | COCHE | AUTO | CARRO | SAMOCHÓD | ARABA | МАШИНА | МАШИНА
+BUS | BUS | BUS | BUS | AUTOBÚS | AUTOBUS | AUTOCARRO | AUTOBUS | OTOBÜS | АВТОБУС | АВТОБУС
+KIOSK | KIOSK | KIOSK | KIOSQUE | QUIOSCO | CHIOSCO | QUIOSQUE | KIOSK | BÜFE | КИОСК | КІОСК
+CABIN | HUT | HÜTTE | CABANE | CABAÑA | CABINA | CABANA | CHATA | KULÜBE | ХИЖИНА | ХАТИНА
+MIRROR ON | SPIEGELEN AAN | SPIEGELN AN | MIROIR ACTIVÉ | ESPEJO ACTIVADO | SPECCHIO ATTIVO | ESPELHO LIGADO | LUSTRO WŁĄCZONE | AYNA AÇIK | ЗЕРКАЛО ВКЛ | ДЗЕРКАЛО УВІМК
+MIRROR OFF | SPIEGELEN UIT | SPIEGELN AUS | MIROIR DÉSACTIVÉ | ESPEJO DESACTIVADO | SPECCHIO DISATTIVO | ESPELHO DESLIGADO | LUSTRO WYŁĄCZONE | AYNA KAPALI | ЗЕРКАЛО ВЫКЛ | ДЗЕРКАЛО ВИМК
+LMB PLACE | LMB PLAATS | LMT SETZEN | CLIC G POSER | CLIC IZQ PONER | CLIC SX METTI | BOTÃO ESQ PÔR | LPM POSTAW | SOL TIK KOY | ЛКМ ПОСТАВИТЬ | ЛКМ ПОСТАВИТИ
+RMB REMOVE | RMB WEGHALEN | RMT ENTFERNEN | CLIC D ENLEVER | CLIC DER QUITAR | CLIC DX TOGLI | BOTÃO DIR TIRAR | PPM USUŃ | SAĞ TIK KALDIR | ПКМ УБРАТЬ | ПКМ ПРИБРАТИ
+WHEEL PIECE | WIEL STUK | RAD TEIL | MOLETTE ÉLÉMENT | RUEDA PIEZA | ROTELLA PEZZO | RODA PEÇA | KÓŁKO ELEMENT | TEKER PARÇA | КОЛЕСО ДЕТАЛЬ | КОЛЕСО ДЕТАЛЬ
+R TURN | R DRAAIEN | R DREHEN | R TOURNER | R GIRAR | R GIRA | R RODAR | R OBRÓĆ | R DÖNDÜR | R ПОВЕРНУТЬ | R ПОВЕРНУТИ
+X RAISE | X HOGER | X HÖHER | X MONTER | X SUBIR | X ALZA | X SUBIR | X WYŻEJ | X YÜKSELT | X ВЫШЕ | X ВИЩЕ
+Z LOWER | Z LAGER | Z TIEFER | Z DESCENDRE | Z BAJAR | Z ABBASSA | Z BAIXAR | Z NIŻEJ | Z ALÇALT | Z НИЖЕ | Z НИЖЧЕ
+M MIRROR | M SPIEGELEN | M SPIEGELN | M MIROIR | M ESPEJO | M SPECCHIO | M ESPELHO | M LUSTRO | M AYNA | M ЗЕРКАЛО | M ДЗЕРКАЛО
+U UNDO | U ONGEDAAN | U RÜCKGÄNGIG | U ANNULER | U DESHACER | U ANNULLA | U ANULAR | U COFNIJ | U GERİ AL | U ОТМЕНА | U СКАСУВАТИ
+{} FLY UP | {} OMHOOG | {} HOCH | {} HAUT | {} ARRIBA | {} SU | {} CIMA | {} W GÓRĘ | {} YUKARI | {} ВВЕРХ | {} ВГОРУ
+{} FLY DOWN | {} OMLAAG | {} RUNTER | {} BAS | {} ABAJO | {} GIÙ | {} BAIXO | {} W DÓŁ | {} AŞAĞI | {} ВНИЗ | {} ВНИЗ
+ESC MENU | ESC MENU | ESC MENÜ | ÉCHAP MENU | ESC MENÚ | ESC MENU | ESC MENU | ESC MENU | ESC MENÜ | ESC МЕНЮ | ESC МЕНЮ
+PIECES {} OF {} | STUKKEN {} VAN {} | TEILE {} VON {} | ÉLÉMENTS {} SUR {} | PIEZAS {} DE {} | PEZZI {} DI {} | PEÇAS {} DE {} | ELEMENTY {} Z {} | PARÇA {} / {} | ДЕТАЛЕЙ {} ИЗ {} | ДЕТАЛЕЙ {} З {}

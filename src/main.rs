@@ -10,6 +10,7 @@ mod colours;
 mod combat;
 mod controls;
 mod crash;
+mod editor;
 mod embedded;
 mod feedback;
 mod files;
@@ -157,6 +158,7 @@ fn main() {
     .init_resource::<practice::Range>()
     .init_resource::<horde::Waves>()
     .init_resource::<replay::Replays>()
+    .init_resource::<editor::Editor>()
     .insert_resource(saved.career)
     .init_resource::<ui::Actions>()
     .add_observer(ui::activate)
@@ -230,7 +232,11 @@ fn main() {
             )
                 .chain(),
             (
-                (replay::record, replay::show, replay::progress).chain(),
+                (
+                    (replay::record, replay::show, replay::progress),
+                    (editor::typing, editor::update, editor::lines),
+                )
+                    .chain(),
                 combat::effects,
                 (soldier::animate, horde::animate),
                 (soldier::paint, soldier::hold, hook::ropes),

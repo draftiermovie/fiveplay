@@ -57,10 +57,17 @@ impl Nav {
     pub fn crawling(map: u8) -> Self {
         Self::with_headroom(map, CRAWL)
     }
+    /// Upright, on a map that is not installed (yet).
+    pub fn with_cover(cover: Vec<(V3, V3)>) -> Self {
+        Self::build(cover, HEADROOM)
+    }
     fn with_headroom(map: u8, headroom: f32) -> Self {
+        Self::build(arena::spawn_cover(map), headroom)
+    }
+    fn build(cover: Vec<(V3, V3)>, headroom: f32) -> Self {
         // Floor slabs and painted stripes (tops at or below 0.1 m) are not
         // obstacles.
-        let cover: Vec<(V3, V3)> = arena::spawn_cover(map)
+        let cover: Vec<(V3, V3)> = cover
             .into_iter()
             .filter(|(c, s)| c[1] + s[1] * 0.5 > 0.1)
             .collect();
