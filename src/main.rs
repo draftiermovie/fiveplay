@@ -254,7 +254,7 @@ fn main() {
                     .chain(),
                 nameplates::spawn,
                 nameplates::update,
-                (ui::refresh, ui::hud_widgets, practice::panel).chain(),
+                (ui::refresh, ui::scroll, ui::hud_widgets, practice::panel).chain(),
                 ui::fps,
                 gamepad::toast,
                 vote::fade,

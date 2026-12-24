@@ -249,13 +249,63 @@ impl Player {
 
 /// Radians per second at full right-stick deflection and sensitivity 1.
 const PAD_TURN: f32 = 3.;
+
+/// Aim help on a touch screen, where a thumb is no mouse: how far away it
+/// works (m) and how far beside the crosshair an enemy may be (radians).
+const HELP_REACH: f32 = 45.;
+const HELP_CONE: f32 = 0.12;
+/// The yaw and pitch that look along `to`.
+fn facing(to: Vec3) -> Vec2 {
+    Vec2::new((-to.x).atan2(-to.z), to.y.atan2(to.x.hypot(to.z)))
+}
+/// `b - a` for two views, the short way around.
+fn view_gap(a: Vec2, b: Vec2) -> Vec2 {
+    use std::f32::consts::{PI, TAU};
+    Vec2::new((b.x - a.x + PI).rem_euclid(TAU) - PI, b.y - a.y)
+}
+/// Turns a view for a drag of `turn` with an enemy `distance` away at
+/// `now` (and `before`, a frame ago): dragging slows down over them, the
+/// view goes along with most of how they shift as either of you moves, and
+/// firing draws it in gently. It never holds on: any drag still moves it.
+fn helped(
+    view: Vec2,
+    turn: Vec2,
+    now: Vec2,
+    before: Option<Vec2>,
+    distance: f32,
+    firing: bool,
+    dt: f32,
+) -> Vec2 {
+    let gap = view_gap(view, now);
+    let body = (0.45 / distance).atan();
+    let over = gap.x.abs() < body * 1.3 && gap.y.abs() < body * 2.5;
+    let mut by = turn * if over { 0.5 } else { 1. };
+    if let Some(before) = before {
+        let shift = view_gap(before, now);
+        // A jump is a respawn or a teleport, not movement.
+        if shift.length() < 0.2 {
+            by += shift * 0.8;
+        }
+    }
+    if firing {
+        by += gap * (1. - (-4. * dt).exp());
+    }
+    by
+}
 pub fn look(
     time: Res<Time>,
     mouse: Res<AccumulatedMouseMotion>,
     settings: Res<Settings>,
     session: Res<Session>,
-    (pad, arsenal): (Res<crate::gamepad::Pad>, Res<crate::weapons::Arsenal>),
+    (pad, arsenal, touch): (
+        Res<crate::gamepad::Pad>,
+        Res<crate::weapons::Arsenal>,
+        Res<crate::touch::Touch>,
+    ),
     buttons: Res<ButtonInput<MouseButton>>,
+    spatial: SpatialQuery,
+    // The enemy touch aiming helps with and where they were, seen from here.
+    mut helping: Local<Option<(usize, Vec2)>>,
     mut player: Single<&mut Player>,
     camera: Single<&Transform, With<ArenaCamera>>,
     bots: Query<(&crate::combat::Bot, &Transform), Without<ArenaCamera>>,
@@ -269,6 +319,58 @@ pub fn look(
     let zoom = if scoped { 0.5 } else { 1. };
     player.yaw -= mouse.delta.x * settings.sensitivity * zoom;
     player.pitch = (player.pitch - mouse.delta.y * settings.sensitivity * zoom).clamp(-1.5, 1.5);
+    if touch.active {
+        let slow = zoom * if pad.aim { 0.6 } else { 1. };
+        // Right and down on the screen are less yaw and less pitch.
+        let turn = -touch.turn * slow;
+        let view = Vec2::new(player.yaw, player.pitch);
+        let target = bots
+            .iter()
+            .filter(|(bot, _)| {
+                bot.health > 0.
+                    && crate::score::enemies(session.mode, crate::score::PLAYER, bot.id())
+            })
+            .filter_map(|(bot, tr)| {
+                let chest = tr.translation + Vec3::Y * 1.1;
+                let to = chest - camera.translation;
+                let now = facing(to);
+                let off = view_gap(view, now).length();
+                // Stays with the same enemy when others are about as near the
+                // crosshair, and prefers closer ones.
+                let same = helping.is_some_and(|h| h.0 == bot.id());
+                let rank = off + to.length() * 0.0015 - if same { 0.06 } else { 0. };
+                (to.length() < HELP_REACH && off < HELP_CONE).then_some((
+                    rank,
+                    bot.id(),
+                    now,
+                    to.length(),
+                    chest,
+                ))
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .filter(|t| crate::ai::visible(&spatial, camera.translation, t.4));
+        let by = match target {
+            Some((_, id, now, distance, _)) => {
+                let before = helping.filter(|h| h.0 == id).map(|h| h.1);
+                *helping = Some((id, now));
+                helped(
+                    view,
+                    turn,
+                    now,
+                    before,
+                    distance,
+                    pad.fire,
+                    time.delta_secs(),
+                )
+            }
+            None => {
+                *helping = None;
+                turn
+            }
+        };
+        player.yaw += by.x;
+        player.pitch = (player.pitch + by.y).clamp(-1.5, 1.5);
+    }
     if pad.look == Vec2::ZERO {
         return;
     }
@@ -617,6 +719,47 @@ pub fn movement(
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// How far off the crosshair ends up (m) after strafing past a still
+    /// enemy 15 m away for a second, without touching the look side.
+    fn strafe(help: bool, firing: bool) -> f32 {
+        let enemy = Vec3::new(0., 0.4, -15.);
+        let (mut at, mut view, mut before) = (Vec3::ZERO, facing(enemy), None);
+        for _ in 0..60 {
+            at.x += 3.5 / 60.;
+            let to = enemy - at;
+            let now = facing(to);
+            if help {
+                view += helped(view, Vec2::ZERO, now, before, to.length(), firing, 1. / 60.);
+                before = Some(now);
+            }
+        }
+        view_gap(view, facing(enemy - at)).length() * 15.
+    }
+    #[test]
+    fn touch_aim_stays_with_an_enemy_while_moving() {
+        assert!(strafe(false, true) > 3.);
+        assert!(strafe(true, false) < 1.2);
+        assert!(strafe(true, true) < 0.3);
+        // A drag away still gets away, also while firing.
+        let (now, mut view) = (Vec2::ZERO, Vec2::ZERO);
+        for _ in 0..30 {
+            view += helped(
+                view,
+                Vec2::new(0.03, 0.),
+                now,
+                Some(now),
+                15.,
+                true,
+                1. / 60.,
+            );
+        }
+        assert!(view.x > 0.12);
+        // Across the seam at the back is a small step, not a full turn.
+        assert!(view_gap(Vec2::new(3.1, 0.), Vec2::new(-3.1, 0.)).x.abs() < 0.1);
+        // `facing` agrees with how the camera turns.
+        let turn = Quat::from_euler(EulerRot::YXZ, 0.7, 0.2, 0.);
+        assert!((facing(turn * Vec3::NEG_Z) - Vec2::new(0.7, 0.2)).length() < 1e-4);
+    }
     /// `find_ledge` against real colliders: the floor and boxes given as
     /// (centre, size), for a player standing (or `up` metres above) at the
     /// origin and looking along -Z.

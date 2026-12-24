@@ -6,7 +6,7 @@
 //!
 //! Touch acts like a controller: it adds to `gamepad::Pad`, which movement,
 //! weapons and menus already read (looking turns the view directly).
-use crate::{game::*, gamepad::Pad, player::Player};
+use crate::{game::*, gamepad::Pad};
 use bevy::{input::touch::Touches, prelude::*, window::PrimaryWindow};
 use std::collections::HashMap;
 
@@ -97,8 +97,15 @@ const SPRINT: f32 = 0.95;
 /// Where the stick rests (interface px from the left and bottom edges).
 const REST: Vec2 = Vec2::new(230., 300.);
 const PANEL: Color = Color::srgb(0.031, 0.035, 0.051);
-/// How fast dragging looks.
-const LOOK: f32 = 0.0055;
+/// How far dragging looks: radians per window px, so the same on a phone as
+/// on a big screen, times `swipe`.
+const LOOK: f32 = 0.0045;
+/// Slow drags aim finely and quick swipes turn around (`speed`: px/s).
+fn swipe(speed: f32) -> f32 {
+    0.6 + 0.9 * ((speed - 120.) / 1100.).clamp(0., 1.)
+}
+/// Walking speed left while firing: steadier to aim than a full run.
+const FIRE_WALK: f32 = 0.65;
 
 /// The stick's reach in interface px.
 fn reach(scale: f32) -> f32 {
@@ -133,9 +140,26 @@ pub struct Touch {
     /// Fingers dragging to look, and fingers on buttons.
     look: Vec<u64>,
     held: HashMap<u64, TouchButton>,
+    /// Aiming down the sights: a tap on AIM starts and ends it.
+    aiming: bool,
+    /// How far dragging turns the view this frame (radians, x right and y
+    /// down); `player::look` turns it.
+    pub turn: Vec2,
     /// Where each finger on the screen is (window pixels).
     fingers: HashMap<u64, Vec2>,
+    /// In menus: how far fingers moved up or down this frame (interface px)
+    /// and since the last one landed.
+    pub scroll: f32,
+    travel: Vec2,
 }
+impl Touch {
+    /// The finger moved too far to count as a tap on a button.
+    pub fn dragged(&self) -> bool {
+        self.travel.length() > TAP
+    }
+}
+/// A finger moving less than this (interface px) still taps.
+const TAP: f32 = 16.;
 
 #[derive(Component)]
 pub struct TouchRoot;
@@ -228,8 +252,9 @@ pub fn read(
     window: Single<&Window, With<PrimaryWindow>>,
     mut touch: ResMut<Touch>,
     mut pad: ResMut<Pad>,
-    mut player: Single<&mut Player>,
+    time: Res<Time>,
 ) {
+    touch.turn = Vec2::ZERO;
     // This frame's fingers, in window pixels: new ones, lifted ones, and
     // where each held one is now with how far it moved.
     let mut started: Vec<(u64, Vec2)> = Vec::new();
@@ -284,14 +309,26 @@ pub fn read(
     if keys.get_just_pressed().next().is_some() {
         touch.active = false;
     }
+    let scale = ui_scale.0.max(0.01);
+    if !started.is_empty() {
+        touch.travel = Vec2::ZERO;
+    }
+    let step = moved.values().copied().sum::<Vec2>() / scale;
+    touch.travel += step;
+    let upright = touch.travel.y.abs() > touch.travel.x.abs();
+    touch.scroll = if touch.dragged() && upright {
+        step.y
+    } else {
+        0.
+    };
     let playing = session.screen == Screen::Playing;
     if !touch.active || !playing {
         touch.stick = None;
         touch.look.clear();
         touch.held.clear();
+        touch.aiming = false;
         return;
     }
-    let scale = ui_scale.0.max(0.01);
     let size = Vec2::new(window.width(), window.height()) / scale;
     let hit = |at: Vec2| {
         // The nearest one, with room around it for a thumb.
@@ -322,7 +359,7 @@ pub fn read(
                 TouchButton::Melee => pad.melee = true,
                 TouchButton::Hook => pad.hook = true,
                 TouchButton::Pause => pad.pause = true,
-                TouchButton::Aim => {}
+                TouchButton::Aim => touch.aiming = !touch.aiming,
             }
         } else if at.x < size.x * 0.42 && touch.stick.is_none() {
             touch.stick = Some((id, at));
@@ -339,11 +376,11 @@ pub fn read(
             touch.stick = None;
         }
     }
+    pad.aim |= touch.aiming;
     // Held buttons.
     for button in touch.held.values() {
         match button {
             TouchButton::Fire => pad.fire = true,
-            TouchButton::Aim => pad.aim = true,
             TouchButton::Jump => pad.jump_held = true,
             TouchButton::Crouch => pad.crouch = true,
             _ => {}
@@ -358,25 +395,30 @@ pub fn read(
         let (centre, v, sprint) = push(origin, now, reach(scale));
         touch.stick = Some((id, centre));
         pad.moving = Vec2::new(v.x, -v.y);
-        pad.sprint |= sprint && !pad.aim;
+        if pad.fire {
+            pad.moving *= FIRE_WALK;
+        }
+        pad.sprint |= sprint && !pad.aim && !pad.fire;
     }
-    // Dragging looks around (slower while aiming).
-    let aim = if pad.aim { 0.5 } else { 1. };
-    let invert = if settings.pad_invert { -1. } else { 1. };
-    // A thumb on fire or aim turns the view too, to track while shooting.
-    let holding = touch
+    // Dragging looks around; a thumb on fire turns the view too, to track
+    // while shooting.
+    let firing = touch
         .held
         .iter()
-        .filter(|(_, b)| matches!(b, TouchButton::Fire | TouchButton::Aim))
+        .filter(|(_, b)| **b == TouchButton::Fire)
         .map(|(id, _)| id);
-    for id in touch.look.iter().chain(holding) {
-        if let Some(delta) = moved.get(id) {
-            let d = *delta / scale;
-            player.yaw -= d.x * LOOK * settings.pad_sensitivity * aim;
-            player.pitch = (player.pitch - d.y * LOOK * settings.pad_sensitivity * aim * invert)
-                .clamp(-1.5, 1.5);
-        }
-    }
+    let drag: Vec2 = touch
+        .look
+        .iter()
+        .chain(firing)
+        .filter_map(|id| moved.get(id))
+        .sum();
+    let invert = if settings.pad_invert { -1. } else { 1. };
+    touch.turn = drag
+        * LOOK
+        * swipe(drag.length() / time.delta_secs().max(0.001))
+        * Vec2::new(1., invert)
+        * settings.pad_sensitivity;
 }
 
 /// Shows the touch controls while they are in use, lights held buttons and
@@ -425,7 +467,8 @@ pub fn draw(
         let (c, r) = button.centre(size);
         node.left = px(c.x - r);
         node.top = px(c.y - r);
-        let held = touch.held.values().any(|b| b == button);
+        let held = touch.held.values().any(|b| b == button)
+            || (*button == TouchButton::Aim && touch.aiming);
         fill.0 = if held {
             crate::theme::BRAND.with_alpha(0.6)
         } else {
@@ -477,6 +520,8 @@ mod tests {
         assert!(far.2 && far.0.x > o.x + 200.);
         let back = push(far.0, o + Vec2::X * 200., 64.);
         assert!(back.1.x < 0.);
+        // Fine aim when slow, a quick turn when fast.
+        assert!(swipe(50.) < 0.7 && swipe(3000.) > 1.4);
         // On a phone the reach stays a thumb's size.
         assert!(reach(0.55) * 0.55 >= STICK_MIN - 0.01);
     }

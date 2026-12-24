@@ -20,7 +20,16 @@ use bevy::{
 };
 #[derive(Resource, Default)]
 pub struct Actions(pub Vec<Action>);
-pub fn activate(event: On<Activate>, buttons: Query<&Action>, mut actions: ResMut<Actions>) {
+pub fn activate(
+    event: On<Activate>,
+    buttons: Query<&Action>,
+    touch: Res<crate::touch::Touch>,
+    mut actions: ResMut<Actions>,
+) {
+    // Letting go after scrolling with a finger is not a tap.
+    if touch.dragged() {
+        return;
+    }
     if let Ok(action) = buttons.get(event.entity) {
         actions.0.push(*action);
     }
@@ -44,8 +53,28 @@ pub fn hover(
         image.color = image.color.mix(&target, blend);
     }
 }
+/// Scrolls a menu taller than the window (a phone's screen) with a finger
+/// or the mouse wheel.
+pub fn scroll(
+    touch: Res<crate::touch::Touch>,
+    wheel: Res<bevy::input::mouse::AccumulatedMouseScroll>,
+    mut root: Query<(&mut ScrollPosition, &ComputedNode), With<UiRoot>>,
+) {
+    let step = match wheel.unit {
+        bevy::input::mouse::MouseScrollUnit::Line => 60.,
+        bevy::input::mouse::MouseScrollUnit::Pixel => 1.,
+    };
+    let by = touch.scroll + wheel.delta.y * step;
+    if by == 0. {
+        return;
+    }
+    for (mut at, node) in &mut root {
+        let room = (node.content_size().y - node.size().y) * node.inverse_scale_factor();
+        at.0.y = (at.0.y - by).clamp(0., room.max(0.));
+    }
+}
 #[derive(Component)]
-pub struct UiRoot;
+pub struct UiRoot(Screen);
 #[derive(Component)]
 pub struct Label(pub u8);
 #[derive(Component)]
@@ -3286,7 +3315,7 @@ pub fn refresh(
     crosshairs: Res<Crosshairs>,
     ui: Res<UiAssets>,
     (mut state, mut failed): (ResMut<UiState>, Local<bool>),
-    roots: Query<Entity, With<UiRoot>>,
+    roots: Query<(Entity, &UiRoot, &ScrollPosition)>,
     mut labels: Query<(&Label, &mut Text)>,
     mut bars: Query<&mut Node, With<LoadingBar>>,
     (mut reticles, window): (
@@ -3570,16 +3599,21 @@ pub fn refresh(
         }
         return;
     }
-    state.0 = screen;
-    *failed = net.failed;
-    for entity in &roots {
+    // Rebuilding the same screen (a setting changed) stays where it was.
+    let mut scrolled = ScrollPosition::default();
+    for (entity, shown, at) in &roots {
+        if shown.0 == screen {
+            scrolled = at.clone();
+        }
         commands.entity(entity).despawn();
     }
+    state.0 = screen;
+    *failed = net.failed;
     let playing = screen == Screen::Playing;
     let dead = screen == Screen::Dead;
     commands
         .spawn((
-            UiRoot,
+            UiRoot(screen),
             Node {
                 position_type: PositionType::Absolute,
                 width: percent(100),
@@ -3592,8 +3626,14 @@ pub fn refresh(
                 flex_direction: FlexDirection::Column,
                 justify_content: JustifyContent::SpaceBetween,
                 row_gap: px(if playing || dead { 0. } else { 16. }),
+                overflow: if playing || dead || matches!(screen, Screen::Replay | Screen::Editor) {
+                    Overflow::DEFAULT
+                } else {
+                    Overflow::scroll_y()
+                },
                 ..default()
             },
+            scrolled,
             BackgroundColor(if playing {
                 Color::NONE
             } else if dead {
@@ -4332,7 +4372,7 @@ impl SliderKind {
             SliderKind::Sensitivity => "SENSITIVITY",
             SliderKind::Fov => "FIELD OF VIEW",
             SliderKind::Volume => "AUDIO",
-            SliderKind::PadSensitivity => "CONTROLLER LOOK",
+            SliderKind::PadSensitivity => "TOUCH + CONTROLLER",
         }
     }
     fn value_text(self, s: &Settings) -> String {
