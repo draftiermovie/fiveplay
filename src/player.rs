@@ -291,12 +291,10 @@ fn helped(
         }
     }
     if firing {
-        // From the chest: 20 cm aside, up to the head and down to the legs.
+        // Their middle from side to side; from the belly up to the head
+        // is up to the thumb.
         let edge = |m: f32| (m / distance).atan();
-        let off = Vec2::new(
-            gap.x - gap.x.clamp(-edge(0.2), edge(0.2)),
-            gap.y - gap.y.clamp(-edge(0.6), edge(0.5)),
-        );
+        let off = Vec2::new(gap.x, gap.y - gap.y.clamp(-edge(0.55), edge(0.25)));
         if turn.dot(off) >= 0. {
             by += off * (1. - (-6. * dt).exp());
         }
@@ -769,7 +767,7 @@ mod tests {
     fn touch_aim_stays_with_an_enemy_while_moving() {
         assert!(strafe(false, true) > 3.);
         assert!(strafe(true, false) < 1.2);
-        assert!(strafe(true, true) < 0.4);
+        assert!(strafe(true, true) < 0.2);
         // A drag away still gets away, also while firing.
         let (now, mut view) = (Vec2::ZERO, Vec2::ZERO);
         for _ in 0..60 {
