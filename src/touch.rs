@@ -151,11 +151,40 @@ pub struct Touch {
     /// and since the last one landed.
     pub scroll: f32,
     travel: Vec2,
+    /// Which way they went once that was more than a tap: up or down
+    /// (scrolling) or sideways (a slider). Decided once, until they lift.
+    upright: Option<bool>,
+    /// No finger was down last frame either.
+    lifted: bool,
+    /// How fast looking around is being dragged (px/s), evened out.
+    speed: f32,
+    /// The slider these fingers moved, and its value before.
+    pub slid: Option<(Entity, f32)>,
 }
 impl Touch {
     /// The finger moved too far to count as a tap on a button.
     pub fn dragged(&self) -> bool {
-        self.travel.length() > TAP
+        self.upright.is_some()
+    }
+    /// The finger is scrolling the menu.
+    pub fn scrolling(&self) -> bool {
+        self.upright == Some(true)
+    }
+    /// Follows the fingers in a menu: how they moved this frame (interface
+    /// px) and whether any is down.
+    fn menu_drag(&mut self, step: Vec2, down: bool) {
+        if !down && self.lifted {
+            // One frame late: buttons hear of the lift around the same time.
+            self.travel = Vec2::ZERO;
+            self.upright = None;
+            self.slid = None;
+        }
+        self.lifted = !down;
+        self.travel += step;
+        if self.upright.is_none() && self.travel.length() > TAP {
+            self.upright = Some(self.travel.y.abs() > self.travel.x.abs());
+        }
+        self.scroll = if self.scrolling() { step.y } else { 0. };
     }
 }
 /// A finger moving less than this (interface px) still taps.
@@ -303,6 +332,10 @@ pub fn read(
     }
     #[cfg(target_arch = "wasm32")]
     let _ = &touches;
+    // Playing on with a controller, as with a key, puts touch away.
+    if pad.moving != Vec2::ZERO || pad.look != Vec2::ZERO || pad.fire || pad.aim {
+        touch.active = false;
+    }
     if !started.is_empty() {
         touch.active = true;
     }
@@ -310,18 +343,17 @@ pub fn read(
         touch.active = false;
     }
     let scale = ui_scale.0.max(0.01);
-    if !started.is_empty() {
-        touch.travel = Vec2::ZERO;
-    }
-    let step = moved.values().copied().sum::<Vec2>() / scale;
-    touch.travel += step;
-    let upright = touch.travel.y.abs() > touch.travel.x.abs();
-    touch.scroll = if touch.dragged() && upright {
-        step.y
-    } else {
-        0.
-    };
     let playing = session.screen == Screen::Playing;
+    if playing {
+        // Thumbs playing are not dragging a menu, also not the next one.
+        touch.travel = Vec2::ZERO;
+        touch.upright = None;
+        touch.scroll = 0.;
+    } else {
+        let step = moved.values().copied().sum::<Vec2>() / scale;
+        let down = !touch.fingers.is_empty();
+        touch.menu_drag(step, down);
+    }
     if !touch.active || !playing {
         touch.stick = None;
         touch.look.clear();
@@ -400,25 +432,27 @@ pub fn read(
         }
         pad.sprint |= sprint && !pad.aim && !pad.fire;
     }
-    // Dragging looks around; a thumb on fire turns the view too, to track
-    // while shooting.
-    let firing = touch
+    // Dragging looks around; a thumb on fire or aim turns the view too, to
+    // track while shooting.
+    let holding = touch
         .held
         .iter()
-        .filter(|(_, b)| **b == TouchButton::Fire)
+        .filter(|(_, b)| matches!(b, TouchButton::Fire | TouchButton::Aim))
         .map(|(id, _)| id);
     let drag: Vec2 = touch
         .look
         .iter()
-        .chain(firing)
+        .chain(holding)
         .filter_map(|id| moved.get(id))
         .sum();
     let invert = if settings.pad_invert { -1. } else { 1. };
-    touch.turn = drag
-        * LOOK
-        * swipe(drag.length() / time.delta_secs().max(0.001))
-        * Vec2::new(1., invert)
-        * settings.pad_sensitivity;
+    // Screens report fingers at their own pace: some frames bring two moves
+    // and others none, so the speed is taken over a few of them.
+    let dt = time.delta_secs().max(0.001);
+    let blend = 1. - (-dt / 0.05).exp();
+    touch.speed += (drag.length() / dt - touch.speed) * blend;
+    touch.turn =
+        drag * LOOK * swipe(touch.speed) * Vec2::new(1., invert) * settings.pad_sensitivity;
 }
 
 /// Shows the touch controls while they are in use, lights held buttons and
@@ -504,6 +538,27 @@ pub fn draw(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn scrolling_does_not_tap_and_ends_with_the_finger() {
+        let mut touch = Touch::default();
+        // A finger that wobbles a little still taps.
+        touch.menu_drag(Vec2::new(3., 5.), true);
+        assert!(!touch.dragged() && touch.scroll == 0.);
+        // Up and down scrolls, and going back does not make it a tap.
+        touch.menu_drag(Vec2::new(0., -40.), true);
+        assert!(touch.scrolling() && touch.scroll == -40.);
+        touch.menu_drag(Vec2::new(30., 35.), true);
+        assert!(touch.scrolling() && touch.scroll == 35.);
+        // The lift itself is no tap; after it a mouse clicks as always.
+        touch.menu_drag(Vec2::ZERO, false);
+        assert!(touch.dragged());
+        touch.menu_drag(Vec2::ZERO, false);
+        assert!(!touch.dragged());
+        // Sideways is a slider, also when it drifts later on.
+        touch.menu_drag(Vec2::new(30., 5.), true);
+        touch.menu_drag(Vec2::new(0., 60.), true);
+        assert!(touch.dragged() && !touch.scrolling() && touch.scroll == 0.);
+    }
     #[test]
     fn the_stick_follows_the_thumb() {
         let o = Vec2::new(200., 500.);

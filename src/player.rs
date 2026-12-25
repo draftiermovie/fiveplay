@@ -265,22 +265,25 @@ fn view_gap(a: Vec2, b: Vec2) -> Vec2 {
 }
 /// Turns a view for a drag of `turn` with an enemy `distance` away at
 /// `now` (and `before`, a frame ago): dragging slows down over them, the
-/// view goes along with most of how they shift as either of you moves, and
-/// firing draws it in gently. It never holds on: any drag still moves it.
+/// view goes along with most of how they shift while the player does
+/// something (`busy`), and firing draws it in gently until it is on them.
+/// It never holds on: dragging away stops the drawing in, and where on
+/// them to aim, such as the head, stays up to the thumb.
+#[allow(clippy::too_many_arguments)]
 fn helped(
     view: Vec2,
     turn: Vec2,
     now: Vec2,
     before: Option<Vec2>,
     distance: f32,
-    firing: bool,
+    (firing, busy): (bool, bool),
     dt: f32,
 ) -> Vec2 {
     let gap = view_gap(view, now);
     let body = (0.45 / distance).atan();
     let over = gap.x.abs() < body * 1.3 && gap.y.abs() < body * 2.5;
     let mut by = turn * if over { 0.5 } else { 1. };
-    if let Some(before) = before {
+    if let Some(before) = before.filter(|_| busy) {
         let shift = view_gap(before, now);
         // A jump is a respawn or a teleport, not movement.
         if shift.length() < 0.2 {
@@ -288,7 +291,15 @@ fn helped(
         }
     }
     if firing {
-        by += gap * (1. - (-4. * dt).exp());
+        // From the chest: 20 cm aside, up to the head and down to the legs.
+        let edge = |m: f32| (m / distance).atan();
+        let off = Vec2::new(
+            gap.x - gap.x.clamp(-edge(0.2), edge(0.2)),
+            gap.y - gap.y.clamp(-edge(0.6), edge(0.5)),
+        );
+        if turn.dot(off) >= 0. {
+            by += off * (1. - (-6. * dt).exp());
+        }
     }
     by
 }
@@ -302,6 +313,7 @@ pub fn look(
         Res<crate::weapons::Arsenal>,
         Res<crate::touch::Touch>,
     ),
+    waves: Res<crate::horde::Waves>,
     buttons: Res<ButtonInput<MouseButton>>,
     spatial: SpatialQuery,
     // The enemy touch aiming helps with and where they were, seen from here.
@@ -311,6 +323,7 @@ pub fn look(
     bots: Query<(&crate::combat::Bot, &Transform), Without<ArenaCamera>>,
 ) {
     if session.screen != Screen::Playing {
+        *helping = None;
         return;
     }
     // A scope's stronger zoom turns the view slower.
@@ -324,31 +337,38 @@ pub fn look(
         // Right and down on the screen are less yaw and less pitch.
         let turn = -touch.turn * slow;
         let view = Vec2::new(player.yaw, player.pitch);
-        let target = bots
+        // The best placed enemy that can be seen (zombies are no bots).
+        let mut near: Vec<(f32, usize, Vec2, f32, Vec3)> = bots
             .iter()
             .filter(|(bot, _)| {
                 bot.health > 0.
                     && crate::score::enemies(session.mode, crate::score::PLAYER, bot.id())
             })
-            .filter_map(|(bot, tr)| {
-                let chest = tr.translation + Vec3::Y * 1.1;
+            .map(|(bot, tr)| (bot.id(), tr.translation + Vec3::Y * 1.1))
+            .chain(waves.targets().map(|(id, chest, _)| (id, chest)))
+            .filter_map(|(id, chest)| {
                 let to = chest - camera.translation;
                 let now = facing(to);
                 let off = view_gap(view, now).length();
                 // Stays with the same enemy when others are about as near the
                 // crosshair, and prefers closer ones.
-                let same = helping.is_some_and(|h| h.0 == bot.id());
+                let same = helping.is_some_and(|h| h.0 == id);
                 let rank = off + to.length() * 0.0015 - if same { 0.06 } else { 0. };
                 (to.length() < HELP_REACH && off < HELP_CONE).then_some((
                     rank,
-                    bot.id(),
+                    id,
                     now,
                     to.length(),
                     chest,
                 ))
             })
-            .min_by(|a, b| a.0.total_cmp(&b.0))
-            .filter(|t| crate::ai::visible(&spatial, camera.translation, t.4));
+            .collect();
+        near.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let target = near
+            .into_iter()
+            .find(|t| crate::ai::visible(&spatial, camera.translation, t.4));
+        // Nobody touching anything: the view stays put.
+        let busy = pad.fire || pad.moving != Vec2::ZERO || turn != Vec2::ZERO;
         let by = match target {
             Some((_, id, now, distance, _)) => {
                 let before = helping.filter(|h| h.0 == id).map(|h| h.1);
@@ -359,7 +379,7 @@ pub fn look(
                     now,
                     before,
                     distance,
-                    pad.fire,
+                    (pad.fire, busy),
                     time.delta_secs(),
                 )
             }
@@ -370,6 +390,8 @@ pub fn look(
         };
         player.yaw += by.x;
         player.pitch = (player.pitch + by.y).clamp(-1.5, 1.5);
+    } else {
+        *helping = None;
     }
     if pad.look == Vec2::ZERO {
         return;
@@ -729,7 +751,15 @@ mod tests {
             let to = enemy - at;
             let now = facing(to);
             if help {
-                view += helped(view, Vec2::ZERO, now, before, to.length(), firing, 1. / 60.);
+                view += helped(
+                    view,
+                    Vec2::ZERO,
+                    now,
+                    before,
+                    to.length(),
+                    (firing, true),
+                    1. / 60.,
+                );
                 before = Some(now);
             }
         }
@@ -739,21 +769,29 @@ mod tests {
     fn touch_aim_stays_with_an_enemy_while_moving() {
         assert!(strafe(false, true) > 3.);
         assert!(strafe(true, false) < 1.2);
-        assert!(strafe(true, true) < 0.3);
+        assert!(strafe(true, true) < 0.4);
         // A drag away still gets away, also while firing.
         let (now, mut view) = (Vec2::ZERO, Vec2::ZERO);
-        for _ in 0..30 {
+        for _ in 0..60 {
             view += helped(
                 view,
-                Vec2::new(0.03, 0.),
+                Vec2::new(0.004, 0.),
                 now,
                 Some(now),
                 15.,
-                true,
+                (true, true),
                 1. / 60.,
             );
         }
         assert!(view.x > 0.12);
+        // A slow drag up to the head while firing stays there.
+        let head = Vec2::new(0., (0.5f32 / 15.).atan());
+        let still = helped(head, Vec2::ZERO, now, Some(now), 15., (true, true), 0.1);
+        assert_eq!(still, Vec2::ZERO);
+        // Someone walking past does not turn the view of an idle player.
+        let past = Vec2::new(0.02, 0.);
+        let idle = helped(now, Vec2::ZERO, past, Some(now), 15., (false, false), 0.1);
+        assert_eq!(idle, Vec2::ZERO);
         // Across the seam at the back is a small step, not a full turn.
         assert!(view_gap(Vec2::new(3.1, 0.), Vec2::new(-3.1, 0.)).x.abs() < 0.1);
         // `facing` agrees with how the camera turns.

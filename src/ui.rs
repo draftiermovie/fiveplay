@@ -58,8 +58,20 @@ pub fn hover(
 pub fn scroll(
     touch: Res<crate::touch::Touch>,
     wheel: Res<bevy::input::mouse::AccumulatedMouseScroll>,
-    mut root: Query<(&mut ScrollPosition, &ComputedNode), With<UiRoot>>,
+    mut root: Query<(&mut ScrollPosition, &ComputedNode, &Node), With<UiRoot>>,
+    kinds: Query<&SliderKind>,
+    mut settings: ResMut<Settings>,
+    mut commands: Commands,
 ) {
+    // A finger that came down on a slider only to scroll puts it back.
+    if touch.scrolling()
+        && let Some((entity, before)) = touch.slid
+        && let Ok(kind) = kinds.get(entity)
+        && kind.get(&settings) != before
+    {
+        kind.set(&mut settings, before);
+        commands.entity(entity).insert(SliderValue(before));
+    }
     let step = match wheel.unit {
         bevy::input::mouse::MouseScrollUnit::Line => 60.,
         bevy::input::mouse::MouseScrollUnit::Pixel => 1.,
@@ -68,7 +80,10 @@ pub fn scroll(
     if by == 0. {
         return;
     }
-    for (mut at, node) in &mut root {
+    for (mut at, node, style) in &mut root {
+        if style.overflow.y != OverflowAxis::Scroll {
+            continue;
+        }
         let room = (node.content_size().y - node.size().y) * node.inverse_scale_factor();
         at.0.y = (at.0.y - by).clamp(0., room.max(0.));
     }
@@ -4466,10 +4481,17 @@ fn setting_slider(p: &mut ChildSpawnerCommands, kind: SliderKind, settings: &Set
 pub fn slider_changed(
     change: On<ValueChange<f32>>,
     kinds: Query<&SliderKind>,
+    mut touch: ResMut<crate::touch::Touch>,
     mut settings: ResMut<Settings>,
     mut commands: Commands,
 ) {
+    if touch.scrolling() {
+        return;
+    }
     if let Ok(kind) = kinds.get(change.source) {
+        if touch.slid.is_none() {
+            touch.slid = Some((change.source, kind.get(&settings)));
+        }
         kind.set(&mut settings, change.value);
         commands
             .entity(change.source)
