@@ -515,6 +515,12 @@ impl Game {
             None,
         );
     }
+    /// Other luck than the last time the server started: without this the
+    /// votes, the loot and the weather would come in the same order.
+    pub fn shuffle(&mut self, luck: u64) {
+        self.seed ^= luck.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        self.random();
+    }
     pub(crate) fn random(&mut self) -> usize {
         self.seed = self
             .seed

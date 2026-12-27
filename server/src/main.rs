@@ -157,6 +157,9 @@ fn main() -> std::process::ExitCode {
     println!("Parallel work on {threads} worker thread(s)");
 
     let mut game = Game::new(cfg);
+    if let Ok(now) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
+        game.shuffle(now.as_nanos() as u64);
+    }
     let status_json = Arc::new(Mutex::new(game.status_json()));
     if let Some(listener) = status {
         let shared = status_json.clone();

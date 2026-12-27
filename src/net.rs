@@ -309,15 +309,18 @@ impl Net {
             events,
             bye: None,
         });
+        let mut game = Game::new(Config {
+            rotation: vec![(proto::MAP_HAVEN, proto::MODE_ROYALE)],
+            bots: proto::MAX_PLAYERS,
+            vote: false,
+            // Until the player leaves or plays again.
+            results_seconds: 1e9,
+            ..Config::default()
+        });
+        // Other loot and circles every time.
+        game.shuffle(u64::from(self.clock.to_bits()));
         self.local = Some(Box::new(Home {
-            game: Game::new(Config {
-                rotation: vec![(proto::MAP_HAVEN, proto::MODE_ROYALE)],
-                bots: proto::MAX_PLAYERS,
-                vote: false,
-                // Until the player leaves or plays again.
-                results_seconds: 1e9,
-                ..Config::default()
-            }),
+            game,
             from_me,
             to_me,
             step: 0.,
