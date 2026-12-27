@@ -1065,6 +1065,7 @@ fn northern_lights(world: &mut World) {
             Transform::default(),
             bevy::camera::visibility::NoFrustumCulling,
             bevy::light::NotShadowCaster,
+            crate::weather::AtNight,
             MapPiece,
         ));
     }

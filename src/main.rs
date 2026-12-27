@@ -46,6 +46,7 @@ mod ui;
 mod update;
 mod vote;
 mod weapons;
+mod weather;
 mod world;
 
 use avian3d::prelude::*;
@@ -81,6 +82,7 @@ fn main() {
     saved.settings.apply(&mut settings);
     let mut session = Session::default();
     session.mode = saved.mode;
+    session.weather = saved.weather;
     session.map = map_for(saved.mode, saved.map);
     let mut arsenal = weapons::Arsenal {
         selected: saved.weapon,
@@ -207,7 +209,7 @@ fn main() {
             (
                 (lang::follow, gamepad::read, touch::read).chain(),
                 models::resolve,
-                world::switch_map,
+                (world::switch_map, weather::change).chain(),
                 ai::build_nav,
                 world::build,
                 ui::capture_key,
@@ -275,8 +277,13 @@ fn main() {
                     royale::zone,
                     royale::wings,
                 ),
-                (world::animate, world::snowfall),
-                audio::music,
+                (
+                    world::animate,
+                    world::snowfall,
+                    weather::fall,
+                    weather::thin,
+                ),
+                (audio::music, weather::sound),
                 (audio::footsteps, audio::steps, audio::place).chain(),
             )
                 .chain(),

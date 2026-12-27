@@ -30,6 +30,9 @@ pub struct AudioBank {
     pub claw: Handle<AudioSource>,
     pub groan: Handle<AudioSource>,
     pub wave: Handle<AudioSource>,
+    /// Rain and a snowstorm (see `weather`).
+    pub rain: Handle<AudioSource>,
+    pub storm: Handle<AudioSource>,
     pub music: Handle<AudioSource>,
 }
 impl AudioBank {
@@ -52,6 +55,8 @@ impl AudioBank {
             &self.land,
             &self.walking,
             &self.music,
+            &self.rain,
+            &self.storm,
             &self.claw,
             &self.groan,
             &self.wave,

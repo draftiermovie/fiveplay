@@ -1,7 +1,7 @@
 //! Scripted play for tests: `FIVEPLAY_TEST_SCRIPT=<file>` starts a match and
 //! plays it by pressing keys at set times, taking pictures on the way.
 //!
-//! The first line is `start <mode> <map>` (or `online`, with `--connect`, or
+//! The first line is `start <mode> <map> [weather]` (or `online`, with `--connect`, or
 //! `menu` to stay there);
 //! the others are `<seconds into the match> <command>`:
 //!
@@ -89,6 +89,10 @@ pub fn play(
             if let Some(map) = words.next().and_then(Map::from_key) {
                 session.map = map;
             }
+            session.weather = words
+                .next()
+                .and_then(fiveplay_net::sky::from_key)
+                .or(Some(fiveplay_net::sky::USUAL));
             session.map = map_for(session.mode, session.map);
             actions.0.push(if mode == Mode::Range {
                 Action::Practice

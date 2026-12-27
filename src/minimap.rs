@@ -282,12 +282,17 @@ pub fn update(
         // Enemies only while in sight, just after an unsilenced shot, or
         // during a radar scan.
         let given_away = streaks.radar > 0. || streaks.heard[bot.id()] > 0.;
-        let far = session.mode == Mode::Royale && eye.distance(tr.translation) > NEAR;
+        let away = eye.distance(tr.translation);
+        let far = session.mode == Mode::Royale && away > NEAR;
         if !ally && far {
             *visibility = Visibility::Hidden;
             continue;
         }
-        if !ally && !given_away && !in_sight(&spatial, eye, tr.translation + Vec3::Y * 1.2) {
+        let seen = || {
+            away < crate::weather::sight(&session)
+                && in_sight(&spatial, eye, tr.translation + Vec3::Y * 1.2)
+        };
+        if !ally && !given_away && !seen() {
             *visibility = Visibility::Hidden;
             continue;
         }

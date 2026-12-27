@@ -528,7 +528,12 @@ pub fn bots(
             let shot_at = bot.hurt_time < 1.5;
             let before = bot.target;
             let ahead = Quat::from_rotation_y(bot.yaw) * Vec3::NEG_Z;
+            // Rain, fog and the dark hide people from bots too.
+            let murk = crate::weather::sight(&session);
             let aware = |o: &Body| {
+                if o.feet.distance(feet) > murk && !(shot_at && Some(o.id) == attacker) {
+                    return false;
+                }
                 let to = Vec3::new(o.feet.x - feet.x, 0., o.feet.z - feet.z);
                 bot.radar > 0.
                     || Some(o.id) == before

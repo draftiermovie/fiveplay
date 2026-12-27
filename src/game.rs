@@ -199,6 +199,10 @@ pub struct Session {
     pub screen: Screen,
     pub mode: Mode,
     pub map: Map,
+    /// The weather or time of day of this match (`fiveplay_net::sky`), and
+    /// the choice for the next one offline (none: random).
+    pub sky: u8,
+    pub weather: Option<u8>,
     pub kills: u32,
     pub deaths: u32,
     pub blue: u32,
@@ -225,6 +229,8 @@ impl Default for Session {
             screen: Screen::Loading,
             mode: Mode::FreeForAll,
             map: Map::Sector05,
+            sky: 0,
+            weather: None,
             kills: 0,
             deaths: 0,
             blue: 0,

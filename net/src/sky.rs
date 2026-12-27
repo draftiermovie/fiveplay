@@ -14,7 +14,11 @@ pub const DAY: u8 = 4;
 pub fn of(map: u8) -> &'static [u8] {
     match map {
         MAP_METRO | MAP_RANGE => &[USUAL],
-        MAP_GLACIER | MAP_DOWNTOWN => &[USUAL, RAIN, FOG, DAY],
+        MAP_SECTOR05 | MAP_GLACIER | MAP_DOWNTOWN => &[USUAL, RAIN, FOG, DAY],
+        // The city and snow themes of player-made maps are dark already.
+        _ if map >= plan::FIRST && plan::get(map).is_some_and(|p| matches!(p.theme, 1 | 2)) => {
+            &[USUAL, RAIN, FOG, DAY]
+        }
         _ => &[USUAL, RAIN, FOG, NIGHT],
     }
 }

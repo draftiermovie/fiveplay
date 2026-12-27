@@ -171,6 +171,7 @@ const RESOLUTIONS: [(u32, u32); 3] = [(1920, 1080), (2560, 1440), (3840, 2160)];
 pub enum Pick {
     Mode,
     Map,
+    Weather,
     Quality,
     RenderScale,
     FpsCap,
@@ -890,13 +891,7 @@ fn main_menu(
                         });
                     }
                 });
-                sp.spawn(Node {
-                    flex_direction: FlexDirection::Row,
-                    column_gap: px(10),
-                    ..default()
-                })
-                .with_children(|pick| {
-                    for (caption, value, prev, next) in [
+                let picks = vec![
                         (
                             "MODE",
                             session.mode.name(),
@@ -909,7 +904,22 @@ fn main_menu(
                             Action::Cycle(Pick::Map, false),
                             Action::Cycle(Pick::Map, true),
                         ),
-                    ] {
+];
+                let sky = vec![                        (
+                            "WEATHER",
+                            crate::weather::name(session.weather, session.map),
+                            Action::Cycle(Pick::Weather, false),
+                            Action::Cycle(Pick::Weather, true),
+                        ),
+                    ];
+                for picks in [picks, sky] {
+                sp.spawn(Node {
+                    flex_direction: FlexDirection::Row,
+                    column_gap: px(10),
+                    ..default()
+                })
+                .with_children(|pick| {
+for (caption, value, prev, next) in picks {
                         pick.spawn((
                             Node {
                                 flex_grow: 1.,
@@ -962,6 +972,7 @@ fn main_menu(
                         });
                     }
                 });
+                }
             });
             // Multiplayer panel (Kit3: browser builds show the download note).
             col.spawn((
@@ -3311,6 +3322,8 @@ pub fn setup(mut commands: Commands, assets: Res<AssetServer>, mut images: ResMu
         ],
         land: assets.load("audio/land.wav"),
         walking: assets.load("audio/walking.wav"),
+        rain: assets.load("audio/rain.wav"),
+        storm: assets.load("audio/storm.wav"),
         steps: std::array::from_fn(|i| assets.load(format!("audio/step{i}.wav"))),
         growls: std::array::from_fn(|i| assets.load(format!("audio/growl{i}.wav"))),
         claw: assets.load("audio/claw.wav"),
@@ -3747,7 +3760,7 @@ pub fn interact(
             // Online, the server starts every match.
             Action::Play if net.online() => {}
             // Battle royale again: everyone drops once more.
-            Action::Play if net.active() => net.host(),
+            Action::Play if net.active() => net.host(session.weather),
             // Singleplayer starts the mode and map picked on the main menu.
             Action::Play => {
                 vote.start_direct(session.map, session.mode);
@@ -3771,6 +3784,10 @@ pub fn interact(
                     Pick::Map => {
                         session.map = step(&Map::MENU, session.map, forward);
                         session.mode = mode_for(session.map, session.mode);
+                    }
+                    Pick::Weather => {
+                        session.weather =
+                            crate::weather::step(session.weather, session.map, forward)
                     }
                     Pick::Quality => {
                         settings.quality =
@@ -3848,7 +3865,11 @@ pub fn interact(
                 if session.mode == Mode::Royale && !net.active() {
                     // The match runs like a server's, which launches this
                     // again once it is there (see `Net::host`).
-                    net.host();
+                    net.host(session.weather);
+                }
+                if !net.active() {
+                    session.sky =
+                        crate::weather::choose(session.weather, session.map, session.elapsed);
                 }
                 if !net.active() {
                     // Offline, Blue's base is always on the east side.

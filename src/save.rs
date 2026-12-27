@@ -11,6 +11,7 @@ use crate::{
     weapons::{Arsenal, WEAPONS},
 };
 use bevy::prelude::*;
+use fiveplay_net::sky::KEYS;
 use std::path::PathBuf;
 
 /// Lifetime totals across every match.
@@ -34,6 +35,8 @@ pub struct SaveData {
     pub suit: Suit,
     pub mode: Mode,
     pub map: Map,
+    /// The weather offline; none is a random one each match.
+    pub weather: Option<u8>,
     pub career: Career,
     /// Multiplayer server address and player name.
     pub server: String,
@@ -115,6 +118,7 @@ impl Default for SaveData {
             suit: Suit::default(),
             mode: Mode::FreeForAll,
             map: Map::Sector05,
+            weather: None,
             career: Career::default(),
             server: String::new(),
             name: String::new(),
@@ -164,6 +168,10 @@ impl SaveData {
 name={}
 ",
             self.server, self.name
+        ));
+        out.push_str(&format!(
+            "weather={}\n",
+            self.weather.map_or("random", |w| KEYS[w as usize])
         ));
         out.push_str(&format!("language={}\n", s.language.key()));
         let fitted: Vec<&str> = self.attachments.iter().map(|a| a.key()).collect();
@@ -287,6 +295,7 @@ name={}
                         data.map = map;
                     }
                 }
+                "weather" => data.weather = fiveplay_net::sky::from_key(value),
                 "weapon" => {
                     if let Some(v) = u().filter(|&v| (v as usize) < WEAPONS.len()) {
                         data.weapon = v as usize;
@@ -430,6 +439,7 @@ fn snapshot(
         suit: arsenal.suit,
         mode,
         map,
+        weather: session.weather,
         career: *career,
         server: net.address.clone(),
         recent: net.recent.clone(),
@@ -520,6 +530,7 @@ mod tests {
             weapon: 3,
             mode: Mode::KillConfirmed,
             map: Map::Foundry,
+            weather: Some(fiveplay_net::sky::FOG),
             career: Career {
                 kills: 120,
                 deaths: 45,

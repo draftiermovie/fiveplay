@@ -299,7 +299,7 @@ impl Net {
     }
     /// Starts a battle royale against bots, run right here: the same match
     /// a server runs, reached through the same messages.
-    pub fn host(&mut self) {
+    pub fn host(&mut self, sky: Option<u8>) {
         self.disconnect("");
         self.finish_name();
         let (out, from_me) = mpsc::channel(OUT_QUEUE);
@@ -315,6 +315,7 @@ impl Net {
             vote: false,
             // Until the player leaves or plays again.
             results_seconds: 1e9,
+            sky,
             watch: fiveplay_server::guard::Watch::Off,
             ..Config::default()
         });
@@ -1448,6 +1449,7 @@ pub fn update(
             vote.end_online();
             session.mode = mode_of(snap.mode);
             session.map = net.map(snap.map);
+            session.sky = snap.sky;
         }
         if net.link == Link::Joining && loaded.0 == Some(session.map) {
             actions.0.push(Action::Launch);
@@ -1777,7 +1779,7 @@ mod tests {
     #[test]
     fn a_match_against_bots_runs_without_a_server() {
         let mut net = Net::new("example.com".into(), "ANNA".into());
-        net.host();
+        net.host(None);
         assert!(net.active() && !net.online());
         net.send_now(&ClientMsg::Hello {
             name: net.name.clone(),

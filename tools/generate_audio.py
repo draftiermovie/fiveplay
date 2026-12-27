@@ -325,6 +325,47 @@ def horn(duration=2.2):
         yield sample * swell
 
 
+def looped(make, duration, fade=0.5):
+    """`make(duration)` as a loop: its end fades into its beginning."""
+    samples = list(make(duration + fade))
+    n, f = round(RATE * duration), round(RATE * fade)
+    for i in range(f):
+        k = i / f
+        samples[i] = samples[i] * math.sqrt(k) + samples[n + i] * math.sqrt(1 - k)
+    return samples[:n]
+
+
+def rain(duration):
+    """Steady rain: a soft hiss, a low rush and many single drops."""
+    rng = random.Random(41)
+    low = rush = drop = 0.0
+    tone, phase = 900.0, 0.0
+    for _ in range(round(RATE * duration)):
+        white = rng.uniform(-1, 1)
+        low += (white - low) * 0.42
+        rush += (white - rush) * 0.05
+        if rng.random() < 70 / RATE:
+            drop, tone = rng.uniform(0.3, 1), rng.uniform(700, 2600)
+        drop *= 0.992
+        phase += tone / RATE
+        yield 0.5 * (low - rush) + 0.9 * rush + 0.16 * drop * math.sin(math.tau * phase)
+
+
+def storm(duration):
+    """Wind over snow: noise through a slowly wandering whistle."""
+    rng = random.Random(43)
+    s0 = s1 = low = 0.0
+    for frame in range(round(RATE * duration)):
+        t = frame / RATE
+        gust = 0.6 + 0.25 * math.sin(math.tau * t / 6) + 0.15 * math.sin(math.tau * t / 1.5 + 1)
+        f = 2 * math.sin(math.pi * (230 + 380 * gust) / RATE)
+        white = rng.uniform(-1, 1)
+        low += (white - low) * 0.06
+        s0 += f * s1
+        s1 += f * (white - s0 - s1 / 5)
+        yield gust * (0.3 * s1 + 1.4 * low)
+
+
 for index, profile in enumerate(SHOTS):
     save(f"shot{index}.wav", report(index, profile))
 save("shot7.wav", level(twang(), 0.75))
@@ -358,6 +399,8 @@ for index, (length, pitch) in enumerate(((1.15, 74), (0.9, 92), (1.4, 61))):
 save("groan.wav", level(growl(79, 0.75, 118, fall=0.65, rasp=0.7), 0.85))
 save("claw.wav", level(claw(), 0.8))
 save("wave.wav", level(horn(), 0.6))
+save("rain.wav", level(looped(rain, 5), 0.7))
+save("storm.wav", level(looped(storm, 6), 0.7))
 save("walking.wav", level(walking(), 0.125))
 save("menu.wav", [
     sum(math.sin(math.tau * f * i / RATE) * 0.045 for f in [55, 82.5, 110, 164.999])

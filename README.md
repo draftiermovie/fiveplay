@@ -174,6 +174,8 @@ Xbox, PlayStation (DualShock 4, DualSense), Nintendo Switch Pro and most generic
 
 **Map editor:** **MAP EDITOR** on the main menu lets you build your own arena from walls, crates and more, in one of several looks, and play it against bots in any mode but battle royale. A map can be copied as a code (`FPMAP-...`) to give to someone else, who pastes it in the same place. Online, **SUGGEST A MAP** in the pause menu puts one of your maps in the server's next vote.
 
+**Weather and time of day:** every outdoor map also comes with rain (a snowstorm on Glacier), fog, and at night, or by day where it is usually dark. **WEATHER** on the main menu picks one, or a random one each match; online the server picks it for everyone. Bots see no further in it than people do, and name tags and the minimap do not show enemies the fog hides.
+
 **Killstreaks:** kills in one life earn rewards that start by themselves: 3 for a **radar scan** (every enemy on the minimap for 10 s, shared with your team), 5 for a **resupply** (full health, grenades and reserve ammo) and 7 for **armour** (half damage for 15 s). Bots earn them too.
 
 **Weapon skins:** kills in matches unlock colours for your guns: Forest (25), Desert (75), Arctic (150), Crimson (300), Cobalt (500), Neon (750) and Gold (1000). Pick one per gun in the **Loadout**. Only you see them.
@@ -303,6 +305,7 @@ Settings has sliders for mouse sensitivity, field of view and audio volume (drag
 - `weapons.rs`: weapon definitions, ammo, reload, recoil, spread, wall-occluded hitscan and effects.
 - `ai.rs`: navigation grid, A* pathfinding and bot behaviour (targeting, strafing, cover, high ground, shooting).
 - `attachments.rs`, `streaks.rs`, `lang.rs`: weapon attachments, killstreaks and translations.
+- `weather.rs`: rain, snowstorms, fog, night and day on the maps. Which maps have what, and how far bots see in it, is in `net/src/sky.rs`.
 - `horde.rs`: zombie waves on the player's side (models, sounds, HUD, and running them offline). The rules, shared with the server, are in `net/src/horde.rs`, and the walking grid in `net/src/nav.rs`; `server/src/horde.rs` runs them online. `FIVEPLAY_TEST_WAVE=7:10` starts a smoke test 10 s into wave 7.
 - `royale.rs`: battle royale on the player's side (gliders, loot, the zone and its lines on the HUD). The rules are in `net/src/royale.rs` and `net/src/haven.rs`, and `server/src/royale.rs` runs them; offline the game runs that same server code itself (`Net::host` in `net.rs`).
 - `bolts.rs`, `hook.rs`, `replay.rs`, `editor.rs`: the crossbow's bolts, the grappling hook's rope, replays and the map editor (its maps are in `net/src/plan.rs`).

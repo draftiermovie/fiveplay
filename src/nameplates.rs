@@ -93,6 +93,7 @@ pub fn update(
     spatial: SpatialQuery,
 ) {
     let (cam, cam_tr) = *camera;
+    let murk = crate::weather::sight(&session);
     // The camera's GlobalTransform lags a frame behind movement; derive it
     // from the Transform written this frame so plates do not swim.
     let cam_global = GlobalTransform::from(*cam_tr);
@@ -123,7 +124,13 @@ pub fn update(
                         .is_some_and(|hit| hit.distance < distance - 0.3)
                 })
         };
-        let shown = playing && bot.health > 0. && distance < MAX_DISTANCE;
+        let ally = !crate::score::enemies(session.mode, crate::score::PLAYER, bot.id());
+        let far = if ally {
+            MAX_DISTANCE
+        } else {
+            MAX_DISTANCE.min(murk)
+        };
+        let shown = playing && bot.health > 0. && distance < far;
         let Some(pos) = screen.filter(|_| shown && !occluded()) else {
             *visibility = Visibility::Hidden;
             continue;
@@ -132,7 +139,6 @@ pub fn update(
         node.left = px(pos.x - WIDTH * 0.5);
         node.top = px(pos.y - 26.);
 
-        let ally = !crate::score::enemies(session.mode, crate::score::PLAYER, bot.id());
         let alpha = 1. - ((distance - FADE_START) / (MAX_DISTANCE - FADE_START)).clamp(0., 1.);
         let tint = settings.colour_mode.text(ally).with_alpha(alpha);
         for child in children.iter() {
