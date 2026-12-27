@@ -518,12 +518,8 @@ mod tests {
         let settings = Settings::default();
         for step in STEPS {
             for (touch, stick) in [(false, false), (true, false), (false, true)] {
-                let mut t = Touch::default();
-                t.active = touch;
-                let pad = Pad {
-                    active: stick,
-                    ..default()
-                };
+                let (mut t, mut pad) = (Touch::default(), Pad::default());
+                (t.active, pad.active) = (touch, stick);
                 let text = keys(step, &settings, &pad, &t);
                 assert!(!text.is_empty() && !text.contains('?'), "{step:?}: {text}");
             }
