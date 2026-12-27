@@ -665,9 +665,20 @@ fn painted(
             Paint::Hazard => palette.hazard.clone(),
             Paint::Lamp => palette.lamp.clone(),
         };
-        solid(commands, meshes, material, pos.into(), size.into());
+        if bounds.y < PAINTED {
+            commands.spawn((
+                Mesh3d(meshes.add(Cuboid::from_size(bounds))),
+                MeshMaterial3d(material),
+                Transform::from_translation(centre),
+                MapPiece,
+            ));
+            continue;
+        }
+        solid(commands, meshes, material, centre, bounds);
     }
 }
+/// Lines this thin (m) are paint on the floor, not something to trip over.
+const PAINTED: f32 = 0.1;
 /// Dusk-lit container yard: a furnace deck in the middle, raised gantries at
 /// both ends, containers and pillars for cover.
 fn foundry(commands: &mut Commands, meshes: &mut Assets<Mesh>, palette: &Palette, models: &Models) {
