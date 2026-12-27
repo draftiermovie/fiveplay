@@ -184,6 +184,8 @@ Xbox, PlayStation (DualShock 4, DualSense), Nintendo Switch Pro and most generic
 
 **Sound tells you where:** gunfire, knives, grenades and footsteps come from their own direction, left or right, and fade with distance. Enemies' footsteps carry up to 24 m, teammates' are softer, and someone who crouches makes none.
 
+**Tutorial:** **TUTORIAL** on the main menu teaches the game in twelve short steps: walking, sprinting, jumping, climbing, sliding, wall running and wall jumping, the grappling hook, shooting, headshots, reloading and grenades. It names the keys, controller or touch buttons you use, and a step can be skipped from the pause menu.
+
 **Practice range:** **PRACTICE RANGE** on the main menu puts you in front of targets at 8 to 45 m (the one at 20 m walks) with endless ammo. A panel draws your gun's recoil pattern and your own shots over it, so you can see how well you pull against it. Nothing there counts for your stats or skins.
 
 **Languages:** English, Dutch, German, French, Spanish, Italian, Portuguese, Polish, Turkish, Russian and Ukrainian under **Settings → Language**. The texts are in `assets/lang/strings.txt`, one line each; a missing one shows in English.
@@ -305,6 +307,7 @@ Settings has sliders for mouse sensitivity, field of view and audio volume (drag
 - `weapons.rs`: weapon definitions, ammo, reload, recoil, spread, wall-occluded hitscan and effects.
 - `ai.rs`: navigation grid, A* pathfinding and bot behaviour (targeting, strafing, cover, high ground, shooting).
 - `attachments.rs`, `streaks.rs`, `lang.rs`: weapon attachments, killstreaks and translations.
+- `tutorial.rs`: the course on the practice range.
 - `weather.rs`: rain, snowstorms, fog, night and day on the maps. Which maps have what, and how far bots see in it, is in `net/src/sky.rs`.
 - `horde.rs`: zombie waves on the player's side (models, sounds, HUD, and running them offline). The rules, shared with the server, are in `net/src/horde.rs`, and the walking grid in `net/src/nav.rs`; `server/src/horde.rs` runs them online. `FIVEPLAY_TEST_WAVE=7:10` starts a smoke test 10 s into wave 7.
 - `royale.rs`: battle royale on the player's side (gliders, loot, the zone and its lines on the HUD). The rules are in `net/src/royale.rs` and `net/src/haven.rs`, and `server/src/royale.rs` runs them; offline the game runs that same server code itself (`Net::host` in `net.rs`).

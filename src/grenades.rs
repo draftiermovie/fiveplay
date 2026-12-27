@@ -131,6 +131,10 @@ struct Looks {
     flash: Handle<StandardMaterial>,
 }
 impl Grenades {
+    /// One is on its way.
+    pub fn airborne(&self) -> bool {
+        !self.flying.is_empty()
+    }
     fn rand(&mut self) -> f32 {
         self.seed = self
             .seed

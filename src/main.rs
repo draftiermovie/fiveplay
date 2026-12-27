@@ -42,6 +42,7 @@ mod suits;
 mod supply;
 mod theme;
 mod touch;
+mod tutorial;
 mod ui;
 mod update;
 mod vote;
@@ -198,7 +199,7 @@ fn main() {
             gamepad::setup,
             vote::setup,
             grenades::setup,
-            practice::setup,
+            (practice::setup, tutorial::setup),
         )
             .chain(),
     )
@@ -226,7 +227,7 @@ fn main() {
                 (
                     net::update,
                     streaks::update,
-                    practice::update,
+                    (practice::update, tutorial::update).chain(),
                     horde::update,
                 ),
                 objective::update,
@@ -256,7 +257,14 @@ fn main() {
                     .chain(),
                 nameplates::spawn,
                 nameplates::update,
-                (ui::refresh, ui::scroll, ui::hud_widgets, practice::panel).chain(),
+                (
+                    ui::refresh,
+                    ui::scroll,
+                    ui::hud_widgets,
+                    practice::panel,
+                    tutorial::panel,
+                )
+                    .chain(),
                 ui::fps,
                 gamepad::toast,
                 vote::fade,

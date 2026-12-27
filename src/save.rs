@@ -23,6 +23,8 @@ pub struct Career {
     pub wins: u32,
     /// The furthest wave of zombies reached.
     pub best_wave: u32,
+    /// Has finished the tutorial.
+    pub trained: bool,
 }
 
 /// Everything the save file holds.
@@ -148,7 +150,10 @@ impl SaveData {
             c.wins,
             c.best_wave,
         );
-        out.push_str(&format!("fullscreen={}\n", s.fullscreen));
+        out.push_str(&format!(
+            "fullscreen={}\ntutorial={}\n",
+            s.fullscreen, c.trained
+        ));
         out.push_str(&format!(
             "pad_sensitivity={}\npad_invert={}\nquality={}\nfps_cap={}\nrender_scale={}\n",
             s.pad_sensitivity,
@@ -332,6 +337,7 @@ name={}
                         .take(8)
                         .collect();
                 }
+                "tutorial" => data.career.trained = value == "true",
                 "kills" => data.career.kills = u().unwrap_or(data.career.kills),
                 "deaths" => data.career.deaths = u().unwrap_or(data.career.deaths),
                 "matches" => data.career.matches = u().unwrap_or(data.career.matches),
@@ -537,6 +543,7 @@ mod tests {
                 matches: 9,
                 wins: 6,
                 best_wave: 11,
+                trained: true,
             },
             server: "play.example.com:7777".into(),
             name: "ACE".into(),

@@ -82,7 +82,7 @@ pub fn play(
         let mut words = start.split_whitespace().skip(1);
         if start.starts_with("start") {
             let mode = match words.next() {
-                Some("range") => Mode::Range,
+                Some("range" | "tutorial") => Mode::Range,
                 key => key.and_then(Mode::from_key).unwrap_or_default(),
             };
             session.mode = mode;
@@ -94,7 +94,9 @@ pub fn play(
                 .and_then(fiveplay_net::sky::from_key)
                 .or(Some(fiveplay_net::sky::USUAL));
             session.map = map_for(session.mode, session.map);
-            actions.0.push(if mode == Mode::Range {
+            actions.0.push(if start.contains("tutorial") {
+                Action::Tutorial
+            } else if mode == Mode::Range {
                 Action::Practice
             } else {
                 Action::Launch

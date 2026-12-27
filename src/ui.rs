@@ -129,6 +129,9 @@ pub enum Action {
     SuitHelmet(usize),
     /// Go to the practice range.
     Practice,
+    /// The practice range with the tutorial, and skipping one of its steps.
+    Tutorial,
+    SkipStep,
     /// Connect to the server address shown on the main menu.
     Online,
     /// Start or finish typing the server address.
@@ -776,6 +779,7 @@ fn main_menu(
     session: &Session,
     net: &crate::net::Net,
     updater: &crate::update::Updater,
+    career: &Career,
 ) {
     let web = cfg!(target_arch = "wasm32");
     root.spawn(Node {
@@ -882,12 +886,20 @@ fn main_menu(
                     ..default()
                 })
                 .with_children(|row| {
-                    for (title, action) in [
-                        ("PRACTICE RANGE", Action::Practice),
-                        ("MAP EDITOR", Action::Editor(crate::editor::Act::List)),
+                    // Lit up for whoever has not played yet.
+                    let new = !career.trained && career.matches == 0;
+                    for (title, action, lit) in [
+                        ("TUTORIAL", Action::Tutorial, new),
+                        ("PRACTICE RANGE", Action::Practice, false),
+                        (
+                            "MAP EDITOR",
+                            Action::Editor(crate::editor::Act::List),
+                            false,
+                        ),
                     ] {
+                        let kind = if lit { Kind::Selected } else { Kind::Secondary };
                         cell(row, Val::Auto, |p| {
-                            flat_button(p, title, action, Kind::Secondary, 46., 14.)
+                            flat_button(p, title, action, kind, 46., 14.)
                         });
                     }
                 });
@@ -1222,13 +1234,14 @@ fn menu_screen(
     browser: &crate::browser::Browser,
     replays: &crate::replay::Replays,
     editor: &crate::editor::Editor,
+    lesson: bool,
     window_size: UVec2,
 ) {
     let screen = session.screen;
     let title = screen_title(screen, session, board);
     let from_match = session.settings_from == Screen::Paused;
     match screen {
-        Screen::Menu => main_menu(root, ui, session, net, updater),
+        Screen::Menu => main_menu(root, ui, session, net, updater, career),
         Screen::Loading => {
             root.spawn(Node {
                 flex_grow: 1.,
@@ -1839,6 +1852,9 @@ fn menu_screen(
                 if net.online() {
                     let act = crate::editor::Act::List;
                     button(p, ui, "SUGGEST A MAP", Action::Editor(act));
+                }
+                if lesson {
+                    button(p, ui, "SKIP THIS STEP", Action::SkipStep);
                 }
                 danger_button(p, ui, "LEAVE MATCH", Action::Back);
             });
@@ -3705,6 +3721,7 @@ pub fn refresh(
                     &browser,
                     &replays,
                     &editor,
+                    range.lesson.as_ref().is_some_and(|l| !l.finished()),
                     window.physical_size(),
                 );
             }
@@ -3765,8 +3782,17 @@ pub fn interact(
             Action::Play => {
                 vote.start_direct(session.map, session.mode);
             }
-            Action::Practice if net.active() || vote.phase != crate::vote::Phase::Idle => {}
-            Action::Practice => {
+            Action::SkipStep => {
+                let (hits, heads) = (range.hits, range.heads);
+                if let Some(lesson) = &mut range.lesson {
+                    lesson.next(hits, heads);
+                }
+                session.screen = session.paused_from;
+            }
+            Action::Practice | Action::Tutorial
+                if net.active() || vote.phase != crate::vote::Phase::Idle => {}
+            Action::Practice | Action::Tutorial => {
+                range.lesson = matches!(action, Action::Tutorial).then(Default::default);
                 range.before = Some((session.map, session.mode));
                 vote.start_direct(Map::Range, Mode::Range);
             }

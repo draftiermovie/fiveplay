@@ -40,6 +40,8 @@ pub struct Range {
     pub fired: u32,
     pub hits: u32,
     pub heads: u32,
+    /// The tutorial, while it is on (see `tutorial`).
+    pub lesson: Option<crate::tutorial::Lesson>,
     /// The view when the current spray began, and where each of its shots
     /// went from there (radians right and up), hit or not.
     origin: Vec2,
@@ -247,7 +249,9 @@ pub fn panel(
     mut dots: Query<(&Dot, &mut Node, &mut Visibility, &mut BackgroundColor)>,
     mut texts: Query<(&PanelText, &mut Text)>,
 ) {
-    let shown = session.mode == Mode::Range && session.screen == Screen::Playing;
+    let shown = session.mode == Mode::Range
+        && session.screen == Screen::Playing
+        && range.lesson.as_ref().is_none_or(|l| l.shooting());
     panel.set_if_neq(if shown {
         Visibility::Inherited
     } else {
