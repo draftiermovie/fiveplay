@@ -1651,16 +1651,18 @@ fn apply(
     if me.alive && net.life != Some(me.life) {
         net.life = Some(me.life);
         let pos = Vec3::from(me.pos);
-        // Stand on whatever floor is under the spawn point.
+        // Stand on whatever floor is under the spawn point: looked for from
+        // head height, as a map may have a roof.
+        let above = pos.y + 1.2;
         let ground = spatial
             .cast_ray(
-                Vec3::new(pos.x, 30., pos.z),
+                Vec3::new(pos.x, above, pos.z),
                 Dir3::NEG_Y,
                 60.,
                 true,
                 &SpatialQueryFilter::default(),
             )
-            .map_or(pos.y, |hit| 30. - hit.distance + CENTRE_TO_FEET + 0.05);
+            .map_or(pos.y, |hit| above - hit.distance + CENTRE_TO_FEET + 0.05);
         tr.translation = Vec3::new(pos.x, ground, pos.z);
         p.redeploy();
         p.yaw = me.yaw;
