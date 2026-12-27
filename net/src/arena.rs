@@ -11,11 +11,16 @@ pub struct SpawnSafety {
     nearest: f32,
 }
 
+/// Enemies this near (m) take a spawn point.
+const TAKEN: f32 = 4.;
+
 impl SpawnSafety {
     pub fn compare(self, other: Self) -> Ordering {
-        other
-            .exposed_to
-            .cmp(&self.exposed_to)
+        // Never on top of an enemy, however well hidden from the others.
+        let taken = |s: &Self| s.nearest < TAKEN;
+        taken(&other)
+            .cmp(&taken(&self))
+            .then_with(|| other.exposed_to.cmp(&self.exposed_to))
             .then_with(|| self.nearest.total_cmp(&other.nearest))
     }
 }
@@ -550,6 +555,10 @@ mod tests {
         let exposed = spawn_safety([(true, 30.)].into_iter());
         let exposed_near = spawn_safety([(true, 10.)].into_iter());
         assert!(hidden.compare(exposed).is_gt());
+        // Someone standing there sees only that spot, but it is taken.
+        let open = spawn_safety([(true, 20.), (true, 25.), (true, 30.)].into_iter());
+        let occupied = spawn_safety([(true, 0.1), (false, 25.)].into_iter());
+        assert!(open.compare(occupied).is_gt());
         assert!(exposed.compare(exposed_near).is_gt());
     }
 
