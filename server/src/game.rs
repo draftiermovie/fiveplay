@@ -23,6 +23,10 @@ pub struct Config {
     /// whether players may suggest theirs for the vote.
     pub customs: Vec<u8>,
     pub suggestions: bool,
+    /// What happens to impossible moves and hits (see `guard`).
+    pub watch: crate::guard::Watch,
+    /// The weather of every match (`sky`), or `None` for a random one each.
+    pub sky: Option<u8>,
 }
 impl Default for Config {
     fn default() -> Self {
@@ -36,6 +40,8 @@ impl Default for Config {
             name: clean_server_name(""),
             customs: Vec::new(),
             suggestions: true,
+            watch: Default::default(),
+            sky: Some(sky::USUAL),
         }
     }
 }
@@ -164,6 +170,8 @@ pub struct Player {
     /// Kills this life, and seconds of killstreak armour left.
     pub streak: u16,
     pub armour: f32,
+    /// Checks what a person's game reports.
+    pub(crate) guard: crate::guard::Guard,
 }
 
 /// Everyone's team against zombies.
@@ -179,6 +187,8 @@ pub struct Game {
     pub now: f32,
     pub tick: u32,
     pub match_id: u16,
+    /// This match's weather and time of day.
+    pub sky: u8,
     /// A player's map for the next vote.
     suggested: Option<u8>,
     pub rotation_index: usize,
@@ -214,6 +224,8 @@ pub struct Game {
     /// The zombies of a zombie match.
     pub(crate) horde: Option<horde::Horde>,
     pub(crate) royale: Option<crate::royale::Royale>,
+    /// Games (their token) that were removed for cheating, and until when.
+    banned: Vec<(u64, f32)>,
 }
 
 pub(crate) fn distance(a: V3, b: V3) -> f32 {
@@ -233,6 +245,7 @@ impl Game {
             now: 0.,
             tick: 0,
             match_id: 1,
+            sky: sky::USUAL,
             suggested: None,
             rotation_index: 0,
             phase: PHASE_PLAYING,
@@ -252,6 +265,7 @@ impl Game {
             lineup: [0.5; skill::BOTS],
             horde: None,
             royale: None,
+            banned: Vec::new(),
             seed: 0x9e37_79b9_7f4a_7c15,
             outbox: Vec::new(),
             log: Vec::new(),
@@ -338,7 +352,17 @@ impl Game {
             } => {
                 let p = self.players[id].as_mut().unwrap();
                 p.suit = suit;
-                if p.alive && life == p.life {
+                let current = p.alive && life == p.life;
+                let step = crate::guard::Step {
+                    pos,
+                    yaw,
+                    pitch,
+                    weapon,
+                    pose,
+                    hook,
+                };
+                if current && self.allowed(id, &step, vel) {
+                    let p = self.players[id].as_mut().unwrap();
                     p.pos = pos;
                     p.vel = vel;
                     p.yaw = yaw;
@@ -349,7 +373,11 @@ impl Game {
                 }
             }
             ClientMsg::Shot { from, to, silent } => {
-                if self.players[id].as_ref().is_some_and(|p| p.alive) {
+                let watched = self.cfg.watch != crate::guard::Watch::Off;
+                let fine = |v: &V3| v.iter().all(|c| c.is_finite());
+                if self.players[id].as_mut().is_some_and(|p| {
+                    p.alive && fine(&from) && fine(&to) && (!watched || p.guard.tracer(from))
+                }) {
                     self.broadcast(
                         ServerMsg::Shot {
                             shooter: id as u8,
@@ -595,6 +623,12 @@ impl Game {
             self.send(addr, ServerMsg::Welcome { id: id as u8 });
             return;
         }
+        let now = self.now;
+        self.banned.retain(|b| b.1 > now);
+        if token != 0 && self.banned.iter().any(|b| b.0 == token) {
+            self.reject(addr);
+            return;
+        }
         // The same game coming back (from any address): its place, score
         // and team are waiting.
         let returning = (token != 0)
@@ -614,6 +648,7 @@ impl Game {
             p.held_since = None;
             p.last_seen = now;
             p.vote = NONE;
+            p.guard.place(p.pos, now, p.pose == pose::GLIDE);
             let name = p.name.clone();
             self.log
                 .push(format!("{name} rejoined from {addr} as #{id}"));
@@ -660,6 +695,7 @@ impl Game {
             {
                 (p.pos, p.health) = (pos, health);
                 (r.guns[id], r.plates[id]) = (guns, plates);
+                p.guard.place(pos, now, pos[1] > 12.);
             }
         } else if let Some(r) = &mut self.royale {
             // Nobody left to be: they watch until the next match.
@@ -715,6 +751,7 @@ impl Game {
             melee_cooldown: 0.,
             streak: 0,
             armour: 0.,
+            guard: Default::default(),
         });
     }
     pub(crate) fn smallest_team(&self) -> u8 {
@@ -794,6 +831,94 @@ impl Game {
             p.ammo[w] = bucket(rule);
         }
         self.royale_spawn(id);
+        let (now, gliding) = (self.now, self.royale.is_some());
+        if let Some(p) = self.players[id].as_mut() {
+            p.guard.place(p.pos, now, gliding);
+        }
+    }
+    /// Checks a person's step (see `guard`). A wrong one is not taken over,
+    /// and their game is told where they are.
+    fn allowed(&mut self, id: usize, step: &crate::guard::Step, vel: V3) -> bool {
+        use crate::guard::Watch;
+        let numbers = step.pos.iter().chain(&vel).chain([&step.yaw, &step.pitch]);
+        if !numbers.copied().all(f32::is_finite) {
+            return false;
+        }
+        if self.cfg.watch == Watch::Off || self.phase != PHASE_PLAYING {
+            if let Some(p) = self.players[id].as_mut() {
+                p.guard.follow(step.pos, self.now);
+            }
+            return true;
+        }
+        let half = arena_half(self.current().0) - 0.5;
+        self.load_cover();
+        let cover = self.cover.as_ref().map_or(&[][..], |c| &c.1);
+        let Some(p) = self.players[id].as_mut() else {
+            return false;
+        };
+        let Err(wrong) = p.guard.step(step, self.now, half, cover) else {
+            return true;
+        };
+        if p.guard.strike(self.now, p.ping) {
+            let line = format!("{}: {wrong:?} at {:.1?}, put back", p.name, step.pos);
+            let msg = ServerMsg::Correct {
+                life: p.life,
+                pos: p.pos,
+            };
+            let addr = p.addr;
+            self.log.push(line);
+            if let Some(addr) = addr {
+                self.send(addr, msg);
+            }
+            self.judge(id);
+        }
+        false
+    }
+    /// Removes `id` if their game did too many impossible things.
+    fn judge(&mut self, id: usize) {
+        let Some(p) = self.players[id].as_ref() else {
+            return;
+        };
+        if self.cfg.watch != crate::guard::Watch::Kick || !p.guard.out() {
+            return;
+        }
+        if p.token != 0 {
+            self.banned.push((p.token, self.now + crate::guard::BAN));
+        }
+        if let Some(addr) = p.addr {
+            self.reject(addr);
+        }
+        self.leave(id, "was removed for cheating");
+    }
+    fn reject(&mut self, addr: SocketAddr) {
+        let reason = "REMOVED FOR IMPOSSIBLE MOVES OR SHOTS. TRY AGAIN IN 10 MINUTES".into();
+        self.send(addr, ServerMsg::Reject { reason });
+    }
+    /// Did `id` aim at one of `parts` (seen from one of `eyes`), with a round
+    /// left to fire? Bots are the server's own.
+    pub(crate) fn fair_shot(&mut self, id: usize, weapon: u8, eyes: &[V3], parts: &[V3]) -> bool {
+        let now = self.now;
+        if self.cfg.watch == crate::guard::Watch::Off {
+            return true;
+        }
+        let Some(p) = self.players[id].as_mut().filter(|p| p.bot.is_none()) else {
+            return true;
+        };
+        let gun = weapon as usize;
+        // The shield needs no rounds.
+        let loaded = gun >= GUNS || weapon == WEAPON_SHIELD || p.guard.spend(gun);
+        if loaded && p.guard.aimed(now, weapon, eyes, parts) {
+            return true;
+        }
+        p.guard.count(now, 0.7);
+        let what = if loaded {
+            "aim was elsewhere"
+        } else {
+            "magazine was empty"
+        };
+        self.log.push(format!("{}: hit refused, {what}", p.name));
+        self.judge(id);
+        false
     }
 
     /// Where player `id` was at server `tick` (within the last
@@ -874,6 +999,16 @@ impl Game {
             .iter()
             .any(|&eye| parts.iter().any(|&part| self.clear_sight(eye, part)));
         if !visible {
+            return;
+        }
+        // A hit on the head has to be aimed near it, standing or crouched.
+        let aim = if zone == ZONE_HEAD {
+            &[1.15, 1.7][..]
+        } else {
+            &[0.5, 1.2, 1.7]
+        };
+        let aim: Vec<V3> = aim.iter().map(|h| [seen[0], feet + h, seen[2]]).collect();
+        if !self.fair_shot(attacker, weapon, &eyes, &aim) {
             return;
         }
         let blocked = self.shielded(victim, from);
@@ -963,6 +1098,10 @@ impl Game {
         if let Some(k) = killer {
             let kp = self.players[k].as_mut().unwrap();
             kp.kills += 1;
+            if mode == MODE_GUN {
+                // The next weapon comes loaded.
+                kp.guard.refill(gun_weapon(kp.kills) as usize);
+            }
             line = format!("{} killed {victim_name}", kp.name);
             if mode == MODE_TDM {
                 let team = kp.team as usize & 1;
@@ -1054,11 +1193,14 @@ impl Game {
 
     /// The current map's cover boxes (what grenades bounce off).
     fn cover_boxes(&mut self) -> Vec<(V3, V3)> {
+        self.load_cover();
+        self.cover.as_ref().map(|c| c.1.clone()).unwrap_or_default()
+    }
+    fn load_cover(&mut self) {
         let map = self.current().0;
         if self.cover.as_ref().is_none_or(|(m, _)| *m != map) {
             self.cover = Some((map, arena::solids(map)));
         }
-        self.cover.as_ref().map(|c| c.1.clone()).unwrap_or_default()
     }
     /// Smoke cloud centres now.
     pub(crate) fn smoke_centres(&self) -> Vec<V3> {
@@ -1309,6 +1451,11 @@ impl Game {
         self.horde = (mode == MODE_HORDE).then(|| horde::Horde::new(map, self.random() as u64));
         self.royale =
             (mode == MODE_ROYALE).then(|| crate::royale::Royale::new(self.random() as u32));
+        let roll = self.random() / 7;
+        self.sky = match self.cfg.sky {
+            Some(sky) => sky::fit(map, sky),
+            None => sky::roll(map, roll),
+        };
         self.deal_skills();
         // People alternate between the teams, then bots even them out.
         let mut n = 0;
@@ -1338,10 +1485,11 @@ impl Game {
             }
         }
         self.log.push(format!(
-            "match {} started: {} {}",
+            "match {} started: {} {} ({})",
             self.match_id,
             map_name(map),
-            mode_name(mode)
+            mode_name(mode),
+            sky::KEYS[self.sky as usize]
         ));
     }
 
@@ -1374,6 +1522,7 @@ impl Game {
                 let refill = rule.pellets as f32 / rule.interval * dt;
                 p.ammo[w] = (p.ammo[w] + refill).min(bucket(rule));
             }
+            p.guard.rest(dt);
             p.chat = (p.chat + dt / CHAT_REFILL).min(CHAT_BURST);
             p.hurt_time += dt;
             if p.alive && p.hurt_time > 5. && self.royale.is_none() {
@@ -1461,6 +1610,7 @@ impl Game {
             remaining: self.remaining,
             mode,
             map,
+            sky: self.sky,
             team_score: self.team_score,
             supplies: (0..SUPPLY_COUNT)
                 .filter(|&i| self.supplies[i] <= 0.)
@@ -1612,6 +1762,17 @@ mod tests {
         place(g, id, [at[0], at[1] + 0.87, at[2]]);
     }
 
+    #[test]
+    fn every_start_of_the_server_has_its_own_luck() {
+        let draw = |luck: u64| {
+            let mut g = Game::new(Config::default());
+            g.shuffle(luck);
+            (0..8).map(|_| g.random() % 5).collect::<Vec<_>>()
+        };
+        assert_eq!(draw(7), draw(7));
+        let seen: std::collections::HashSet<_> = (1..40).map(draw).collect();
+        assert!(seen.len() > 35);
+    }
     #[test]
     fn frag_grenades_are_counted_and_hurt_enemies_in_sight() {
         let mut g = game(MODE_FFA);

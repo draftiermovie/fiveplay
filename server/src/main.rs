@@ -22,6 +22,10 @@
 //! - `FIVEPLAY_NAME`            name shown in players' server browsers
 //! - `FIVEPLAY_BOTS`            bots fill each match up to this many
 //!   combatants while anyone plays (default 4, `0` for none)
+//! - `FIVEPLAY_ANTICHEAT`      `kick` (default): refuse impossible moves and
+//!   hits, and remove who keeps trying; `correct`: only refuse them; `off`
+//! - `FIVEPLAY_WEATHER`        `random` (default), or always `usual`, `rain`,
+//!   `fog`, `night` or `day` where the map has it
 //! - `FIVEPLAY_THREADS`         worker threads for parallel work (default 2,
 //!   capped at the number of CPU cores)
 //!
@@ -31,7 +35,10 @@ mod update;
 mod workers;
 
 use fiveplay_net::*;
-use fiveplay_server::game::{self, Config, Game, parse_rotation};
+use fiveplay_server::{
+    game::{self, Config, Game, parse_rotation},
+    guard::Watch,
+};
 use std::{
     io::{ErrorKind, Read, Write},
     net::{SocketAddr, TcpListener, TcpStream, UdpSocket},
@@ -121,6 +128,8 @@ fn main() -> std::process::ExitCode {
         name: clean_server_name(&env("FIVEPLAY_NAME", String::new())),
         customs,
         suggestions: env("FIVEPLAY_PLAYER_MAPS", 1u8) != 0,
+        watch: Watch::from_key(&env("FIVEPLAY_ANTICHEAT", String::new())).unwrap_or(Watch::Kick),
+        sky: sky::from_key(&env("FIVEPLAY_WEATHER", String::new())),
         ..Default::default()
     };
     let socket = match UdpSocket::bind(("0.0.0.0", port)) {

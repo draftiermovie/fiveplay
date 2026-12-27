@@ -11,7 +11,7 @@
 //! (alive, enemies, range, fire rate) before applying damage.
 
 pub const MAGIC: [u8; 2] = *b"FP";
-pub const VERSION: u8 = 9;
+pub const VERSION: u8 = 10;
 pub const DEFAULT_PORT: u16 = 7777;
 /// Places a server has at most (battle royale fills them all).
 pub const MAX_PLAYERS: usize = 16;
@@ -134,6 +134,9 @@ pub struct WeaponRule {
     pub interval: f32,
     pub range: f32,
     pub pellets: u32,
+    /// Rounds per magazine and seconds to change it (without attachments).
+    pub magazine: u32,
+    pub reload: f32,
 }
 /// How many weapons there are (numbers 0 to 9).
 pub const GUNS: usize = 10;
@@ -149,30 +152,40 @@ pub const WEAPON_RULES: [WeaponRule; GUNS] = [
         interval: 0.105,
         range: 100.,
         pellets: 1,
+        magazine: 30,
+        reload: 2.1,
     },
     WeaponRule {
         damage: 19.,
         interval: 0.067,
         range: 65.,
         pellets: 1,
+        magazine: 35,
+        reload: 1.7,
     },
     WeaponRule {
         damage: 90.,
         interval: 1.1,
         range: 200.,
         pellets: 1,
+        magazine: 5,
+        reload: 2.8,
     },
     WeaponRule {
         damage: 16.,
         interval: 0.8,
         range: 35.,
         pellets: 8,
+        magazine: 8,
+        reload: 2.5,
     },
     WeaponRule {
         damage: 34.,
         interval: 0.26,
         range: 75.,
         pellets: 1,
+        magazine: 12,
+        reload: 1.3,
     },
     // Light machine gun.
     WeaponRule {
@@ -180,6 +193,8 @@ pub const WEAPON_RULES: [WeaponRule; GUNS] = [
         interval: 0.09,
         range: 110.,
         pellets: 1,
+        magazine: 80,
+        reload: 4.2,
     },
     // Burst rifle: the average over a three-round burst and its pause.
     WeaponRule {
@@ -187,6 +202,8 @@ pub const WEAPON_RULES: [WeaponRule; GUNS] = [
         interval: 0.15,
         range: 120.,
         pellets: 1,
+        magazine: 27,
+        reload: 2.2,
     },
     // Crossbow.
     WeaponRule {
@@ -194,6 +211,8 @@ pub const WEAPON_RULES: [WeaponRule; GUNS] = [
         interval: 1.5,
         range: 90.,
         pellets: 1,
+        magazine: 1,
+        reload: 1.6,
     },
     // Grenade launcher: the damage of a direct hit.
     WeaponRule {
@@ -201,6 +220,8 @@ pub const WEAPON_RULES: [WeaponRule; GUNS] = [
         interval: 0.9,
         range: 80.,
         pellets: 1,
+        magazine: 4,
+        reload: 3.2,
     },
     // Riot shield: a shove.
     WeaponRule {
@@ -208,6 +229,8 @@ pub const WEAPON_RULES: [WeaponRule; GUNS] = [
         interval: 0.8,
         range: 2.6,
         pellets: 1,
+        magazine: 1,
+        reload: 1.,
     },
 ];
 /// Hit zones reported by clients: head, body, legs.
@@ -428,6 +451,7 @@ pub mod haven;
 pub mod horde;
 pub mod nav;
 pub mod royale;
+pub mod sky;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum ClientMsg {
@@ -604,6 +628,12 @@ pub enum ServerMsg {
         map: u8,
         plan: Vec<u8>,
     },
+    /// The server refused a move no player can make: back to `pos`, if this
+    /// is still life `life`.
+    Correct {
+        life: u16,
+        pos: V3,
+    },
 }
 
 /// What a server tells the browser.
@@ -634,6 +664,8 @@ pub struct Snapshot {
     pub remaining: f32,
     pub mode: u8,
     pub map: u8,
+    /// Weather and time of day (`sky`).
+    pub sky: u8,
     pub team_score: [u16; 2],
     /// Supply boxes available right now (bit `i` = box `i`).
     pub supplies: u8,
@@ -1026,6 +1058,7 @@ impl ServerMsg {
                 w.f32(s.remaining);
                 w.u8(s.mode);
                 w.u8(s.map);
+                w.u8(s.sky);
                 w.u16(s.team_score[0]);
                 w.u16(s.team_score[1]);
                 w.u8(s.supplies);
@@ -1158,6 +1191,12 @@ impl ServerMsg {
                 w.bytes(plan);
                 w
             }
+            ServerMsg::Correct { life, pos } => {
+                let mut w = Writer::new(21);
+                w.u16(*life);
+                w.v3(*pos);
+                w
+            }
             ServerMsg::Info(i) => {
                 let mut w = Writer::new(9);
                 w.u32(i.nonce);
@@ -1218,6 +1257,7 @@ impl ServerMsg {
                     remaining: r.f32()?,
                     mode: r.u8()?,
                     map: r.u8()?,
+                    sky: r.u8()?,
                     team_score: [r.u16()?, r.u16()?],
                     supplies: r.u8()?,
                     vote_options: [(r.u8()?, r.u8()?), (r.u8()?, r.u8()?), (r.u8()?, r.u8()?)],
@@ -1353,6 +1393,10 @@ impl ServerMsg {
                 map: r.u8()?,
                 plan: r.bytes()?,
             },
+            21 => ServerMsg::Correct {
+                life: r.u16()?,
+                pos: r.v3()?,
+            },
             9 => ServerMsg::Info(ServerInfo {
                 nonce: r.u32()?,
                 name: r.str()?,
@@ -1463,6 +1507,7 @@ mod tests {
             remaining: 12.5,
             mode: MODE_TDM,
             map: MAP_SKYREACH,
+            sky: sky::FOG,
             team_score: [7, 9],
             supplies: 0b101101,
             vote_options: [
@@ -1591,6 +1636,10 @@ mod tests {
                 map: 18,
                 plan: vec![9; 300],
             },
+            ServerMsg::Correct {
+                life: 4,
+                pos: [1., 2.5, -3.],
+            },
             ServerMsg::Info(ServerInfo {
                 nonce: 5,
                 name: "BEN'S ARENA".into(),
@@ -1640,10 +1689,12 @@ mod tests {
         (7, FINGERPRINT_V7),
         (8, FINGERPRINT_V8),
         (9, FINGERPRINT_V9),
+        (10, FINGERPRINT_V10),
     ];
     const FINGERPRINT_V7: u64 = 0x632b_21b8_24ad_374d;
     const FINGERPRINT_V8: u64 = 0x9cae_b04e_a740_80ef;
     const FINGERPRINT_V9: u64 = 0xd85c_a55b_997c_715b;
+    const FINGERPRINT_V10: u64 = 0x9a42_69fc_f4d9_d712;
     #[test]
     fn the_wire_layout_matches_the_protocol_version() {
         let now = fingerprint();

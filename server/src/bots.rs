@@ -404,12 +404,17 @@ impl Game {
         let blind = brain.blind > 0. || dreaming;
         let (radar, before) = (brain.radar > 0., brain.target);
         let battle = self.royale.is_some();
+        // Rain, fog and the dark hide people from bots too.
+        let murk = fiveplay_net::sky::sight(self.current().0, self.sky);
         let visible = |b: &Body| {
             if blind {
                 return false;
             }
             let (dx, dz) = (b.chest[0] - eye[0], b.chest[2] - eye[2]);
             let d = dx.hypot(dz);
+            if d > murk && b.id as u8 != shot_by {
+                return false;
+            }
             let facing = (dx * ahead.0 + dz * ahead.1) / d.max(0.01);
             // In battle royale bots leave each other be from further off, or
             // most would be gone before the zone moves.

@@ -34,6 +34,12 @@ services:
       FIVEPLAY_MAX_PLAYERS: ${FIVEPLAY_MAX_PLAYERS:-6}
       # 1: players vote on the next map and mode; 0: play the rotation.
       FIVEPLAY_VOTE: ${FIVEPLAY_VOTE:-1}
+      # Cheating (moving, shooting or climbing faster than the game allows):
+      # kick: put them back, and out for 10 minutes if they keep at it;
+      # correct: only put them back; off: no checks.
+      FIVEPLAY_ANTICHEAT: ${FIVEPLAY_ANTICHEAT:-kick}
+      # The weather: random (each match its own) | usual | rain | fog | night | day.
+      FIVEPLAY_WEATHER: ${FIVEPLAY_WEATHER:-random}
       # Name shown in players' server browsers.
       FIVEPLAY_NAME: ${FIVEPLAY_NAME:-FIVEPLAY SERVER}
       # Bots fill each match up to this many combatants; 0 for none.

@@ -206,6 +206,16 @@ const CROUCH_DROP: f32 = (STANDING_SEGMENT - CROUCH_SEGMENT) * 0.5;
 const COLLISION_SKIN: f32 = 0.02;
 
 impl Player {
+    /// Stands still, letting go of everything (the server put the player
+    /// back).
+    pub fn halt(&mut self) {
+        self.velocity = Vec3::ZERO;
+        self.climb = None;
+        self.wall = None;
+        self.hook = None;
+        self.slide = 0.;
+        self.fling = 0.;
+    }
     /// How much of a hit gets through (killstreak armour).
     pub fn hit_factor(&self) -> f32 {
         if self.armour > 0. {

@@ -315,6 +315,7 @@ impl Net {
             vote: false,
             // Until the player leaves or plays again.
             results_seconds: 1e9,
+            watch: fiveplay_server::guard::Watch::Off,
             ..Config::default()
         });
         // Other loot and circles every time.
@@ -1320,6 +1321,13 @@ pub fn update(
             }
             // Browser replies go to the browser's own socket.
             ServerMsg::Info(_) => {}
+            ServerMsg::Correct { life, pos } => {
+                if net.life == Some(life) {
+                    let (p, tr) = &mut *player;
+                    p.halt();
+                    tr.translation = pos.into();
+                }
+            }
             ServerMsg::Pong { stamp } => {
                 let now = (net.clock * 1000.) as u32;
                 let rtt = now.saturating_sub(stamp).min(999) as u16;
@@ -1525,11 +1533,10 @@ pub fn update(
 
     // Send this frame's state and anything queued.
     let outbox = std::mem::take(&mut net.outbox);
-    for msg in &outbox {
-        net.send_now(msg);
-    }
     net.send_timer -= dt;
-    if net.send_timer <= 0. {
+    // Before a hit or a throw the server has to know where this one looks.
+    let aimed = |m: &ClientMsg| matches!(m, ClientMsg::Hit { .. } | ClientMsg::Throw { .. });
+    if net.send_timer <= 0. || outbox.iter().any(aimed) {
         net.send_timer = 1. / proto::TICK_RATE;
         let (p, tr) = &*player;
         let state = ClientMsg::State {
@@ -1544,6 +1551,9 @@ pub fn update(
             pose: p.pose(arsenal.reload > 0.),
         };
         net.send_now(&state);
+    }
+    for msg in &outbox {
+        net.send_now(msg);
     }
     net.ping_timer -= dt;
     if net.ping_timer <= 0. {
@@ -2075,6 +2085,8 @@ mod tests {
             assert_eq!(rule.interval, weapon.interval, "{}", weapon.name);
             assert_eq!(rule.range, weapon.range, "{}", weapon.name);
             assert_eq!(rule.pellets, weapon.pellets, "{}", weapon.name);
+            assert_eq!(rule.magazine, weapon.magazine, "{}", weapon.name);
+            assert_eq!(rule.reload, weapon.reload, "{}", weapon.name);
         }
         // (zone, hit box, multiplier): head, chest, legs.
         for (zone, hitbox, mult) in [(0, 0, 2.5), (1, 1, 1.), (2, 3, 0.75)] {

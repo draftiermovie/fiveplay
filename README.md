@@ -203,7 +203,7 @@ PLAY (and PLAY AGAIN) opens a vote between three map + mode options, each shown 
 
 **Smooth movement and fair hits:** other players are shown 0.1 s in the past, moving smoothly between the server's snapshots (a late or lost packet is bridged, a respawn is a jump), instead of gliding after the newest one. Each reported hit says which moment the shooter was seeing; the server keeps the last half second of everyone's positions and checks the hit against where the victim was then (lag compensation): within the weapon's range plus 1.5 m, and with some part of the victim (legs, chest or head) in sight of the shooter's eye past the map's cover. So what you hit on your screen counts, and shots through walls do not.
 
-**Limits of this stage:** movement is client-authoritative and hits are client-reported (checked, not re-simulated), so a modified client could still cheat. Server bots cannot crouch through Sector 05's low passages, and they do not vote. Server and game must be the same version: a game from before Foundry and Gun Game is told to update.
+**Limits of this stage:** movement is client-authoritative and hits are client-reported, and the server checks both: how fast and how high players move, hook and glide, walls and the edge of the map, and for every hit the distance, the walls in between, where the shooter looks, the weapon's pace and its magazine (`server/src/guard.rs`). It cannot tell when a modified client shows enemies through walls or helps with aiming. Server bots cannot crouch through Sector 05's low passages, and they do not vote. Server and game must be the same version: a game from before Foundry and Gun Game is told to update.
 
 ### Hosting on Dokploy
 
@@ -227,6 +227,8 @@ Server settings (Dokploy **Environment** tab or `.env`):
 | `FIVEPLAY_BOTS` | `4` | Bots fill each match up to this many combatants while anyone plays; `0` for none |
 | `FIVEPLAY_VOTE` | `1` | `1`: players vote on the next map and mode after each match; `0`: play `FIVEPLAY_ROTATION` in order |
 | `FIVEPLAY_ROTATION` | `sector05:ffa,skyreach:tdm,foundry:gun,foundry:ffa,sector05:tdm,skyreach:gun` | Maps (`sector05`, `skyreach`, `foundry`, `timberline`, `glacier`, `downtown`, `metro`, or `custom1`, `custom2`, ... from `FIVEPLAY_MAPS`) and modes (`ffa`, `tdm`, `gun`, `ctf`, `koth`, `kc`, `zombies`) played in turn, and `haven:royale` for battle royale; with voting on, only the first match after the server starts comes from it |
+| `FIVEPLAY_ANTICHEAT` | `kick` | `kick`: moves and shots the game does not allow are undone, and whoever keeps at it is out for 10 minutes; `correct`: only undone; `off`: no checks |
+| `FIVEPLAY_WEATHER` | `random` | `random`: each match its own weather and time of day; or always `usual`, `rain`, `fog`, `night` or `day` (where the map has it) |
 | `FIVEPLAY_MAPS` | | Codes of maps made in the map editor (`FPMAP-...`), separated by commas |
 | `FIVEPLAY_PLAYER_MAPS` | `1` | `1`: players may suggest their own maps for the next vote |
 | `FIVEPLAY_MATCH_SECONDS` | `300` | Match length (battle royale lasts until one is left) |

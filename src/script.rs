@@ -8,6 +8,7 @@
 //! - `press W` / `release W` (a key's name in the save file), `fire`,
 //!   `unfire`, `aim`, `unaim`
 //! - `at x y z yaw pitch` (feet; degrees), `look yaw pitch`, `weapon <n>`
+//! - `track`: looks at the nearest enemy
 //! - `foe <bot> x y z yaw weapon pose speed`: keeps a bot there, posed
 //! - `click <button>` (see `play`), `end` (the clock runs out), `results`,
 //!   `vote`, `playing` (wait for that screen)
@@ -50,7 +51,7 @@ pub fn play(
     mut mouse: ResMut<ButtonInput<MouseButton>>,
     (mut arsenal, mut editor): (ResMut<Arsenal>, ResMut<crate::editor::Editor>),
     mut player: Single<(&mut Player, &mut Transform), Without<Bot>>,
-    mut bots: Query<&mut Bot>,
+    mut bots: Query<(&mut Bot, &Transform)>,
     mut net: ResMut<crate::net::Net>,
     mut exit: MessageWriter<AppExit>,
 ) {
@@ -144,6 +145,18 @@ pub fn play(
                 player.0.yaw = n(0).to_radians();
                 player.0.pitch = n(1).to_radians();
             }
+            "track" => {
+                let me = player.1.translation;
+                let near = bots
+                    .iter()
+                    .filter(|(b, _)| b.health > 0.)
+                    .map(|(_, t)| t.translation + Vec3::Y * 1.2 - (me + Vec3::Y * 0.7))
+                    .min_by(|a, b| a.length().total_cmp(&b.length()));
+                if let Some(d) = near {
+                    player.0.yaw = (-d.x).atan2(-d.z);
+                    player.0.pitch = d.y.atan2(d.xz().length());
+                }
+            }
             "weapon" => {
                 arsenal.promote(n(0) as usize);
             }
@@ -160,7 +173,7 @@ pub fn play(
                 ));
             }
             "hurt" => {
-                for mut bot in &mut bots {
+                for (mut bot, _) in &mut bots {
                     if bot.index == n(0) as usize {
                         bot.hurt(500., 0);
                     }
@@ -172,7 +185,7 @@ pub fn play(
                     .observe(save_to_disk(rest.to_string()));
             }
             "log" => {
-                let health: Vec<i32> = bots.iter().map(|b| b.health as i32).collect();
+                let health: Vec<i32> = bots.iter().map(|(b, _)| b.health as i32).collect();
                 info!(
                     "script {rest}: at {:.1} vel {:.1} wall {} hook {} hold {} hp {:.0} ammo {}/{} kills {} bots {health:?}",
                     player.1.translation,

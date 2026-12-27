@@ -5,7 +5,8 @@
 #   - both clients join and see each other;
 #   - a chat message reaches the server;
 #   - the shooting client walks up to an enemy, fires, and the server counts
-#     the kill (lag compensation and line of sight included).
+#     the kill (lag compensation and line of sight included). It gets there
+#     by jumping across the map, so the anti-cheat is off here.
 #
 #   bash tools/online-smoke.sh [game binary] [server binary]
 # Defaults: target/debug/fiveplay and server/target/debug/fiveplay-server.
@@ -41,6 +42,7 @@ client() {
 }
 
 FIVEPLAY_PORT=$port FIVEPLAY_STATUS_PORT=$status_port FIVEPLAY_VOTE=0 \
+  FIVEPLAY_ANTICHEAT=off \
   FIVEPLAY_ROTATION=sector05:ffa FIVEPLAY_BOTS=3 FIVEPLAY_NAME="CI SERVER" \
   "$server" >"$work/server.log" 2>&1 &
 server_pid=$!

@@ -140,6 +140,13 @@ impl Game {
         if !seen {
             return;
         }
+        let parts: Vec<V3> = [z.feet, z.before]
+            .iter()
+            .flat_map(|f| boxes.iter().flatten().map(|(y, ..)| [f[0], f[1] + y, f[2]]))
+            .collect();
+        if !self.fair_shot(attacker, weapon, &eyes, &parts) {
+            return;
+        }
         let a = self.players[attacker].as_mut().unwrap();
         let damage = if melee {
             if a.melee_cooldown > 0. {
