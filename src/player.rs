@@ -428,18 +428,26 @@ pub fn movement(
     (pad, arsenal): (Res<crate::gamepad::Pad>, Res<crate::weapons::Arsenal>),
     mut net: ResMut<crate::net::Net>,
 ) {
-    if session.screen != Screen::Playing {
+    // An online match goes on behind a menu: no keys, but still falling.
+    let idle = session.screen != Screen::Playing;
+    if idle && !(net.playing() && match_paused(&session) && player.0.health > 0.) {
         return;
     }
+    let (no_keys, no_mouse, no_pad) = default();
+    let (keys, mouse, pad): (&ButtonInput<KeyCode>, &ButtonInput<MouseButton>, _) = if idle {
+        (&no_keys, &no_mouse, &no_pad)
+    } else {
+        (&keys, &mouse, &*pad)
+    };
     let dt = time.delta_secs().min(0.05);
     let (p, tr) = &mut *player;
     let binds = settings.bindings;
     let aiming = mouse.pressed(MouseButton::Right) || pad.aim;
-    let down = binds.pressed(&keys, Bind::Crouch) || pad.crouch;
+    let down = binds.pressed(keys, Bind::Crouch) || pad.crouch;
     // Under the glider that key dives.
     let wants_crouch = down && !p.gliding;
-    let sprint = (binds.pressed(&keys, Bind::Sprint) || pad.sprint) && !aiming;
-    if (binds.just_pressed(&keys, Bind::Crouch) || pad.crouch_just) && sprint && p.grounded {
+    let sprint = (binds.pressed(keys, Bind::Sprint) || pad.sprint) && !aiming;
+    if (binds.just_pressed(keys, Bind::Crouch) || pad.crouch_just) && sprint && p.grounded {
         // Launch the slide at slide speed along the current direction of travel;
         // horizontal velocity is then held (not steered) until the slide ends.
         let horizontal = Vec2::new(p.velocity.x, p.velocity.z);
@@ -480,9 +488,9 @@ pub fn movement(
     } * crate::weapons::WEAPONS[arsenal.selected].speed;
     let speed = if p.gliding { GLIDE_SPEED } else { speed };
     let axis = Vec3::new(
-        (binds.pressed(&keys, Bind::Right) as i32 - binds.pressed(&keys, Bind::Left) as i32) as f32,
+        (binds.pressed(keys, Bind::Right) as i32 - binds.pressed(keys, Bind::Left) as i32) as f32,
         0.,
-        (binds.pressed(&keys, Bind::Back) as i32 - binds.pressed(&keys, Bind::Forward) as i32)
+        (binds.pressed(keys, Bind::Back) as i32 - binds.pressed(keys, Bind::Forward) as i32)
             as f32,
     )
     .normalize_or_zero()
@@ -506,10 +514,10 @@ pub fn movement(
         p.velocity.x = p.velocity.x.lerp(desired.x, blend);
         p.velocity.z = p.velocity.z.lerp(desired.z, blend);
     }
-    let jump_now = binds.just_pressed(&keys, Bind::Jump) || pad.jump;
+    let jump_now = binds.just_pressed(keys, Bind::Jump) || pad.jump;
     let half = fiveplay_net::arena_half(crate::supply::map_id(session.map)) - 0.7;
     // The grappling hook: grabs what the crosshair is on and pulls there.
-    let throw = (binds.just_pressed(&keys, Bind::Hook) || pad.hook) && !net.chat_open && !p.gliding;
+    let throw = (binds.just_pressed(keys, Bind::Hook) || pad.hook) && !net.chat_open && !p.gliding;
     let hold = if p.hook.is_none() && p.hook_wait == 0. && !p.gliding {
         let eye = camera.0.translation;
         let ahead = camera.0.forward();
@@ -559,7 +567,7 @@ pub fn movement(
     // Ledges: jump at a wall, or hold jump in the air next to one, to pull
     // up onto its top.
     let forward = axis.z < -0.1;
-    let jumping = binds.pressed(&keys, Bind::Jump) || pad.jump_held;
+    let jumping = binds.pressed(keys, Bind::Jump) || pad.jump_held;
     if p.climb.is_none()
         && jumping
         && forward

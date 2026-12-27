@@ -340,6 +340,10 @@ impl Net {
     pub fn online(&self) -> bool {
         self.active() && self.local.is_none()
     }
+    /// In a match on a real server.
+    pub fn playing(&self) -> bool {
+        self.link == Link::Online && self.local.is_none()
+    }
     /// Battle royale: the match in the latest snapshot.
     pub fn royale(&self) -> Option<&proto::royale::RoyaleState> {
         self.latest.as_ref()?.royale.as_ref()
