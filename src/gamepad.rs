@@ -402,7 +402,7 @@ pub fn setup(mut commands: Commands) {
                 PadToast,
                 Text::new(""),
                 TextFont {
-                    font_size: 16.0.into(),
+                    font_size: crate::theme::text_size(16.),
                     ..default()
                 },
                 TextColor(Color::srgb(0.62, 0.9, 1.)),

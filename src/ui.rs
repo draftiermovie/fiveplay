@@ -118,6 +118,7 @@ pub enum Action {
     Launch,
     NextTarget,
     ResetControls,
+    Touch(crate::touch::Edit),
     Fps,
     Weapon(usize),
     /// Fit an attachment to the selected weapon.
@@ -181,6 +182,7 @@ pub enum Pick {
     Resolution,
     Crosshair,
     TeamColours,
+    TextSize,
     Language,
 }
 /// The choice after (or before) `current` in `list`, wrapping around.
@@ -658,7 +660,7 @@ fn screen_title(screen: Screen, session: &Session, board: &Scoreboard) -> String
         Screen::Menu => "F I V E P L A Y",
         Screen::Loadout => "SELECT PRIMARY",
         Screen::Settings => "OPERATIONS / SETTINGS",
-        Screen::Controls => "OPERATIONS / CONTROLS",
+        Screen::Controls | Screen::TouchEdit => "OPERATIONS / CONTROLS",
         Screen::Vote => "VOTE FOR THE NEXT MATCH",
         Screen::Servers => "SERVER BROWSER",
         Screen::Profile => "SERVICE RECORD",
@@ -773,6 +775,31 @@ pub fn text_field(
             });
         });
 }
+/// The row of buttons to the other screens.
+fn nav(col: &mut ChildSpawnerCommands) {
+    let web = cfg!(target_arch = "wasm32");
+    col.spawn(Node {
+        flex_direction: FlexDirection::Row,
+        column_gap: px(10),
+        ..default()
+    })
+    .with_children(|nav| {
+        for (title, action) in [
+            ("LOADOUT", Action::Loadout),
+            ("SETTINGS", Action::Settings),
+            ("PROFILE", Action::Profile),
+        ] {
+            cell(nav, Val::Auto, |p| {
+                flat_button(p, title, action, Kind::Secondary, 68., 17.)
+            });
+        }
+        if !web {
+            cell(nav, Val::Auto, |p| {
+                flat_button(p, "QUIT", Action::Quit, Kind::Danger, 68., 17.)
+            });
+        }
+    });
+}
 fn main_menu(
     root: &mut ChildSpawnerCommands,
     ui: &UiAssets,
@@ -786,7 +813,8 @@ fn main_menu(
         flex_direction: FlexDirection::Row,
         column_gap: px(48),
         flex_grow: 1.,
-        min_height: px(0),
+        // A low window (a phone) scrolls.
+        flex_shrink: 0.,
         ..default()
     })
     .with_children(|row| {
@@ -825,7 +853,8 @@ fn main_menu(
                         ..default()
                     });
                     line.spawn(Node {
-                        width: px(130),
+                        min_width: px(130),
+                        flex_shrink: 0.,
                         ..default()
                     })
                     .with_children(|p| {
@@ -986,6 +1015,9 @@ for (caption, value, prev, next) in picks {
                 });
                 }
             });
+            if web {
+                nav(col);
+            }
             // Multiplayer panel (Kit3: browser builds show the download note).
             col.spawn((
                 Node {
@@ -1081,31 +1113,13 @@ for (caption, value, prev, next) in picks {
                 });
                 label(mp, &net.status, 13., theme::ONLINE_TEXT, 12);
             });
+            if !web {
             col.spawn(Node {
                 flex_grow: 1.,
                 ..default()
             });
-            col.spawn(Node {
-                flex_direction: FlexDirection::Row,
-                column_gap: px(10),
-                ..default()
-            })
-            .with_children(|nav| {
-                for (title, action) in [
-                    ("LOADOUT", Action::Loadout),
-                    ("SETTINGS", Action::Settings),
-                    ("PROFILE", Action::Profile),
-                ] {
-                    cell(nav, Val::Auto, |p| {
-                        flat_button(p, title, action, Kind::Secondary, 68., 17.)
-                    });
-                }
-                if !web {
-                    cell(nav, Val::Auto, |p| {
-                        flat_button(p, "QUIT", Action::Quit, Kind::Danger, 68., 17.)
-                    });
-                }
-            });
+                nav(col);
+            }
         });
         // Right side: the selected map.
         row.spawn(Node {
@@ -1124,6 +1138,8 @@ for (caption, value, prev, next) in picks {
                     ..default()
                 },
                 Node {
+                    // As high as the left column, not as the picture.
+                    height: px(0),
                     flex_grow: 1.,
                     border: UiRect::all(px(1)),
                     flex_direction: FlexDirection::Column,
@@ -1548,6 +1564,14 @@ fn menu_screen(
                             Action::Cycle(Pick::Language, true),
                         )
                     });
+                    setting_row(c, "TEXT SIZE", |p| {
+                        selector(
+                            p,
+                            &format!("{}%", settings.text_size),
+                            Action::Cycle(Pick::TextSize, false),
+                            Action::Cycle(Pick::TextSize, true),
+                        )
+                    });
                 });
                 cols.spawn(Node {
                     flex_grow: 1.,
@@ -1621,8 +1645,20 @@ fn menu_screen(
             );
             return;
         }
+        // `touch` draws its own.
+        Screen::TouchEdit => return,
         Screen::Controls => {
             screen_header(root, ui, "OPERATIONS", "CONTROLS", true, |right| {
+                cell(right, px(220), |p| {
+                    flat_button(
+                        p,
+                        "TOUCH BUTTONS",
+                        Action::Touch(crate::touch::Edit::Open),
+                        Kind::Secondary,
+                        48.,
+                        14.,
+                    )
+                });
                 cell(right, px(220), |p| {
                     flat_button(
                         p,
@@ -2812,7 +2848,7 @@ pub fn hud_widgets(
             HP_W * HP_SCALE * hp / 100.,
             HP_H * HP_SCALE,
         ));
-        image.color = if low { theme::DANGER } else { theme::HEALTH };
+        image.color = settings.colour_mode.health(low);
     }
     for mut colour in &mut hp_texts {
         colour.0 = if low { Color::WHITE } else { HP_INK };
@@ -2887,6 +2923,10 @@ pub fn hud_widgets(
             *visibility = want;
         }
     }
+    let marked = |id: usize| {
+        let ally = id == PLAYER || !score::enemies(session.mode, PLAYER, id);
+        format!("{}{}", settings.colour_mode.mark(ally), score::name(id))
+    };
     let side = |id: usize| {
         let ally = id == PLAYER || !score::enemies(session.mode, PLAYER, id);
         if ally {
@@ -2913,12 +2953,12 @@ pub fn hud_widgets(
                 weapon,
                 headshot,
             }) => match span.part {
-                0 => (score::name(*killer), side(*killer)),
+                0 => (marked(*killer), side(*killer)),
                 1 => (
                     weapon.map_or(" > ".into(), |w| format!(" [{}] ", weapon_short(w))),
                     theme::HUD_DIM,
                 ),
-                2 => (score::name(*victim), side(*victim)),
+                2 => (marked(*victim), side(*victim)),
                 _ => (
                     if *headshot {
                         " HS".into()
@@ -3754,6 +3794,7 @@ pub fn interact(
         mut replays,
         mut editor,
         mut clipboard,
+        mut touch,
     ): (
         ResMut<Scoreboard>,
         ResMut<Rebind>,
@@ -3770,6 +3811,7 @@ pub fn interact(
         ResMut<crate::replay::Replays>,
         ResMut<crate::editor::Editor>,
         Option<ResMut<bevy::clipboard::Clipboard>>,
+        ResMut<crate::touch::Touch>,
     ),
 ) {
     for action in actions.0.drain(..) {
@@ -3846,6 +3888,9 @@ pub fn interact(
                             forward,
                         )
                     }
+                    Pick::TextSize => {
+                        settings.text_size = step(&theme::TEXT_SIZES, settings.text_size, forward)
+                    }
                     Pick::Resolution => {
                         let now = (
                             window.resolution.physical_width(),
@@ -3867,9 +3912,9 @@ pub fn interact(
                 state.0 = Screen::Loading;
             }
             Action::ResetSettings => {
-                let bindings = settings.bindings;
+                let (bindings, touch) = (settings.bindings, settings.touch);
                 *settings = Settings::default();
-                settings.bindings = bindings;
+                (settings.bindings, settings.touch) = (bindings, touch);
                 state.0 = Screen::Loading;
             }
             Action::Github => crate::update::open_page(if cfg!(target_arch = "wasm32") {
@@ -3949,6 +3994,7 @@ pub fn interact(
                 rebind.0 = Some(bind);
                 state.0 = Screen::Loading;
             }
+            Action::Touch(act) => touch.act(act, &mut session, &mut settings),
             Action::ResetControls => {
                 settings.bindings = default();
                 rebind.0 = None;
@@ -3995,6 +4041,7 @@ pub fn interact(
                 session.screen = match session.screen {
                     Screen::Settings => session.settings_from,
                     Screen::Controls => Screen::Settings,
+                    Screen::TouchEdit => Screen::Controls,
                     Screen::Replay => session.replay_from,
                     Screen::Replays => Screen::Profile,
                     Screen::Maps => session.maps_from,
@@ -4303,7 +4350,14 @@ pub fn standings(
             };
             match cell.col {
                 _ if empty(id) => String::new(),
-                0 => format!("{}  {}", board.place(id), score::name(id)),
+                0 => {
+                    let mark = if session.mode.teams() {
+                        settings.colour_mode.mark(score::team(id) == score::BLUE)
+                    } else {
+                        ""
+                    };
+                    format!("{}  {mark}{}", board.place(id), score::name(id))
+                }
                 1 => board.kills[id].to_string(),
                 2 => board.deaths[id].to_string(),
                 3 => format!(

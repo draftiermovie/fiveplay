@@ -224,8 +224,18 @@ pub fn setup_screen(mut commands: Commands) {
 /// Window height (logical pixels) the menus are laid out for; shorter
 /// windows (a laptop screen, a browser tab) scale the interface down.
 const UI_HEIGHT: f32 = 900.;
-/// Fits the interface to the window's height.
-pub fn fit_ui(window: Single<&Window, With<PrimaryWindow>>, mut scale: ResMut<UiScale>) {
+/// Fits the interface to the window's height,
+/// and its text to the text size setting.
+pub fn fit_ui(
+    window: Single<&Window, With<PrimaryWindow>>,
+    settings: Res<Settings>,
+    mut scale: ResMut<UiScale>,
+    mut rem: ResMut<bevy::text::RemSize>,
+) {
+    let want = bevy::text::DEFAULT_REM_SIZE_PX * settings.text_size as f32 / 100.;
+    if rem.0 != want {
+        rem.0 = want;
+    }
     let fit = (window.height() / UI_HEIGHT).clamp(0.55, 1.);
     if (scale.0 - fit).abs() > 0.01 {
         scale.0 = fit;

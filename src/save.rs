@@ -58,11 +58,13 @@ pub struct SettingsData {
     pub bindings: Bindings,
     pub pad_sensitivity: f32,
     pub pad_invert: bool,
+    pub touch: crate::touch::Layout,
     pub quality: crate::graphics::Quality,
     pub fps_cap: u32,
     pub render_scale: u32,
     pub colour_mode: crate::colours::ColourMode,
     pub language: crate::lang::Language,
+    pub text_size: u32,
     pub minimap: bool,
     pub headshot_ding: bool,
 }
@@ -79,11 +81,13 @@ impl From<&Settings> for SettingsData {
             bindings: s.bindings,
             pad_sensitivity: s.pad_sensitivity,
             pad_invert: s.pad_invert,
+            touch: s.touch,
             quality: s.quality,
             fps_cap: s.fps_cap,
             render_scale: s.render_scale,
             colour_mode: s.colour_mode,
             language: s.language,
+            text_size: s.text_size,
             minimap: s.minimap,
             headshot_ding: s.headshot_ding,
         }
@@ -101,11 +105,13 @@ impl SettingsData {
         s.bindings = self.bindings;
         s.pad_sensitivity = self.pad_sensitivity;
         s.pad_invert = self.pad_invert;
+        s.touch = self.touch;
         s.quality = self.quality;
         s.fps_cap = self.fps_cap;
         s.render_scale = self.render_scale;
         s.colour_mode = self.colour_mode;
         s.language = self.language;
+        s.text_size = self.text_size;
         s.minimap = self.minimap;
         s.headshot_ding = self.headshot_ding;
     }
@@ -163,8 +169,10 @@ impl SaveData {
             s.render_scale
         ));
         out.push_str(&format!(
-            "colours={}\nminimap={}\nheadshot_ding={}\n",
+            "touch={}\ncolours={}\ntext_size={}\nminimap={}\nheadshot_ding={}\n",
+            s.touch.save(),
             s.colour_mode.key(),
+            s.text_size,
             s.minimap,
             s.headshot_ding
         ));
@@ -252,6 +260,15 @@ name={}
                 "colours" => {
                     if let Some(m) = crate::colours::ColourMode::from_key(value) {
                         data.settings.colour_mode = m;
+                    }
+                }
+                "touch" => data.settings.touch = crate::touch::Layout::load(value),
+                "text_size" => {
+                    if let Some(v) = crate::theme::TEXT_SIZES
+                        .into_iter()
+                        .find(|v| value.parse() == Ok(*v))
+                    {
+                        data.settings.text_size = v;
                     }
                 }
                 "minimap" => {
@@ -519,11 +536,13 @@ mod tests {
                 fullscreen: true,
                 pad_sensitivity: 1.7,
                 pad_invert: true,
+                touch: crate::touch::Layout::default().mirrored(),
                 quality: crate::graphics::Quality::Medium,
                 fps_cap: 60,
                 render_scale: 70,
                 colour_mode: crate::colours::ColourMode::RedGreen,
                 language: crate::lang::Language::French,
+                text_size: 140,
                 minimap: false,
                 headshot_ding: false,
                 bindings: {

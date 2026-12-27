@@ -194,8 +194,14 @@ pub fn update(
     camera: Single<&Transform, With<ArenaCamera>>,
     bots: Query<(&Bot, &Transform, &Visibility), (Without<Blip>, Without<Minimap>)>,
     mut blips: Query<
-        (&Blip, &mut Node, &mut BackgroundColor, &mut Visibility),
-        (Without<Minimap>, Without<Me>, Without<Bot>),
+        (
+            &Blip,
+            &mut Node,
+            &mut BackgroundColor,
+            &mut Visibility,
+            &mut UiTransform,
+        ),
+        (Without<Minimap>, Without<Me>, Without<Bot>, Without<Ring>),
     >,
     mut me: Single<(&mut Node, &mut UiTransform), (With<Me>, Without<Blip>)>,
     mut rings: Query<
@@ -257,7 +263,7 @@ pub fn update(
     me.1.rotation = Rot2::radians(-me_player.yaw);
 
     let eye = camera.translation;
-    for (blip, mut node, mut colour, mut visibility) in &mut blips {
+    for (blip, mut node, mut colour, mut visibility, mut turn) in &mut blips {
         // After the combatants come the zombies, always shown.
         if let Some(k) = blip.0.checked_sub(BLIPS) {
             let Some(z) = waves.shown.get(k) else {
@@ -268,6 +274,7 @@ pub fn update(
             node.left = px(pos.x - BLIP * 0.5);
             node.top = px(pos.y - BLIP * 0.5);
             colour.0 = settings.colour_mode.text(false);
+            shape(&mut node, &mut turn, false);
             *visibility = Visibility::Inherited;
             continue;
         }
@@ -300,8 +307,19 @@ pub fn update(
         node.left = px(pos.x - BLIP * 0.5);
         node.top = px(pos.y - BLIP * 0.5);
         colour.0 = settings.colour_mode.text(ally);
+        shape(&mut node, &mut turn, ally);
         *visibility = Visibility::Inherited;
     }
+}
+
+/// Your team is round and everyone else is a diamond, so the two can be told
+/// apart without their colours.
+fn shape(node: &mut Node, turn: &mut UiTransform, ally: bool) {
+    (node.border_radius, turn.rotation) = if ally {
+        (BorderRadius::MAX, Rot2::IDENTITY)
+    } else {
+        (BorderRadius::ZERO, Rot2::FRAC_PI_4)
+    };
 }
 
 /// Nothing solid between the eye and the target (the target's own body

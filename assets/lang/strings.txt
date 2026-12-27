@@ -486,3 +486,12 @@ RIGHT SIDE: LOOK | RECHTERKANT: KIJKEN | RECHTS: UMSEHEN | À DROITE : REGARDER 
 PUSH THE STICK ALL THE WAY | DUW DE STICK HELEMAAL DOOR | STICK GANZ DRÜCKEN | POUSSEZ LE STICK À FOND | EMPUJA EL STICK A TOPE | SPINGI LO STICK AL MASSIMO | EMPURRE O DIRECIONAL ATÉ O FIM | WYCHYL GAŁKĘ DO KOŃCA | ÇUBUĞU SONUNA KADAR İT | ДО КОНЦА ОТКЛОНИТЕ СТИК | ДО КІНЦЯ ВІДХИЛІТЬ СТІК
 LEFT STICK | LINKERSTICK | LINKER STICK | STICK GAUCHE | STICK IZQUIERDO | LEVETTA SINISTRA | DIRECIONAL ESQUERDO | LEWA GAŁKA | SOL ÇUBUK | ЛЕВЫЙ СТИК | ЛІВИЙ СТІК
 RIGHT STICK | RECHTERSTICK | RECHTER STICK | STICK DROIT | STICK DERECHO | LEVETTA DESTRA | DIRECIONAL DIREITO | PRAWA GAŁKA | SAĞ ÇUBUK | ПРАВЫЙ СТИК | ПРАВИЙ СТІК
+TEXT SIZE | TEKSTGROOTTE | TEXTGRÖSSE | TAILLE DU TEXTE | TAMAÑO DEL TEXTO | DIMENSIONE TESTO | TAMANHO DO TEXTO | ROZMIAR TEKSTU | YAZI BOYUTU | РАЗМЕР ТЕКСТА | РОЗМІР ТЕКСТУ
+BRIGHT AND DARK | LICHT EN DONKER | HELL UND DUNKEL | CLAIR ET FONCÉ | CLARO Y OSCURO | CHIARO E SCURO | CLARO E ESCURO | JASNE I CIEMNE | AÇIK VE KOYU | СВЕТЛОЕ И ТЁМНОЕ | СВІТЛЕ І ТЕМНЕ
+TOUCH BUTTONS | TOUCHKNOPPEN | TOUCH-TASTEN | BOUTONS TACTILES | BOTONES TÁCTILES | PULSANTI TOUCH | BOTÕES DE TOQUE | PRZYCISKI DOTYKOWE | DOKUNMATİK TUŞLAR | СЕНСОРНЫЕ КНОПКИ | СЕНСОРНІ КНОПКИ
+Drag a button to move it. Yellow ones overlap. | Sleep een knop om hem te verplaatsen. Gele overlappen. | Zieh eine Taste, um sie zu verschieben. Gelbe überlappen sich. | Faites glisser un bouton pour le déplacer. Les jaunes se chevauchent. | Arrastra un botón para moverlo. Los amarillos se solapan. | Trascina un pulsante per spostarlo. Quelli gialli si sovrappongono. | Arraste um botão para movê-lo. Os amarelos se sobrepõem. | Przeciągnij przycisk, aby go przesunąć. Żółte nachodzą na siebie. | Taşımak için bir tuşu sürükle. Sarı olanlar çakışıyor. | Перетащите кнопку, чтобы передвинуть её. Жёлтые перекрываются. | Перетягніть кнопку, щоб пересунути її. Жовті перекриваються.
+MIRROR | SPIEGELEN | SPIEGELN | INVERSER | REFLEJAR | SPECCHIA | ESPELHAR | ODBIJ | AYNALA | ОТРАЗИТЬ | ВІДДЗЕРКАЛИТИ
+RESET | HERSTELLEN | ZURÜCKSETZEN | RÉTABLIR | RESTABLECER | RIPRISTINA | REDEFINIR | RESETUJ | SIFIRLA | СБРОСИТЬ | СКИНУТИ
+DONE | KLAAR | FERTIG | TERMINÉ | LISTO | FATTO | PRONTO | GOTOWE | BİTTİ | ГОТОВО | ГОТОВО
+STICK | STICK | STICK | STICK | STICK | LEVETTA | DIRECIONAL | GAŁKA | ÇUBUK | СТИК | СТІК
+NEXT WEAPON | VOLGEND WAPEN | NÄCHSTE WAFFE | ARME SUIVANTE | ARMA SIGUIENTE | ARMA SUCCESSIVA | PRÓXIMA ARMA | NASTĘPNA BROŃ | SONRAKİ SİLAH | СЛЕДУЮЩЕЕ ОРУЖИЕ | НАСТУПНА ЗБРОЯ

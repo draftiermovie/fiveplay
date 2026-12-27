@@ -44,9 +44,10 @@ pub fn spawn(mut commands: Commands, bots: Query<(Entity, &Bot), Added<Bot>>) {
                     PlateName,
                     Text::new(format!("SENTINEL {:02}", bot.index + 1)),
                     TextFont {
-                        font_size: 13.0.into(),
+                        font_size: crate::theme::text_size(13.),
                         ..default()
                     },
+                    TextLayout::no_wrap(),
                     TextColor(HOSTILE),
                     TextShadow {
                         offset: Vec2::splat(1.5),
@@ -145,7 +146,8 @@ pub fn update(
             if let Ok((mut color, mut text)) = names.get_mut(child) {
                 color.0 = tint;
                 // Online player names replace the bot callsigns.
-                let name = crate::score::name(bot.id());
+                let mark = settings.colour_mode.mark(ally);
+                let name = format!("{mark}{}", crate::score::name(bot.id()));
                 if text.0 != name {
                     text.0 = name;
                 }

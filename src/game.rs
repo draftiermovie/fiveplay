@@ -12,6 +12,8 @@ pub enum Screen {
     Settings,
     /// Key rebinding, reached from Settings.
     Controls,
+    /// Moving and resizing the touch buttons, reached from Controls.
+    TouchEdit,
     Profile,
     Playing,
     Paused,
@@ -262,6 +264,8 @@ pub struct Settings {
     /// Controller look speed multiplier and vertical inversion.
     pub pad_sensitivity: f32,
     pub pad_invert: bool,
+    /// Where the touch buttons are and how big.
+    pub touch: crate::touch::Layout,
     /// Graphics preset and frame-rate limit (0 = none); see `graphics`.
     pub quality: crate::graphics::Quality,
     pub fps_cap: u32,
@@ -270,6 +274,8 @@ pub struct Settings {
     /// Team colours (colour-blind modes), the minimap and the headshot ding.
     pub colour_mode: crate::colours::ColourMode,
     pub language: crate::lang::Language,
+    /// Small text in percent of its normal size (`theme::TEXT_SIZES`).
+    pub text_size: u32,
     pub minimap: bool,
     pub headshot_ding: bool,
 }
@@ -286,11 +292,13 @@ impl Default for Settings {
             bindings: default(),
             pad_sensitivity: 1.,
             pad_invert: false,
+            touch: default(),
             quality: default(),
             fps_cap: 0,
             render_scale: 100,
             colour_mode: default(),
             language: default(),
+            text_size: 100,
             minimap: true,
             headshot_ding: true,
         }
@@ -341,6 +349,7 @@ pub fn input(
             Screen::Loading => Screen::Loading,
             Screen::Settings => session.settings_from,
             Screen::Controls => Screen::Settings,
+            Screen::TouchEdit => Screen::Controls,
             Screen::Replay => session.replay_from,
             Screen::Editor => Screen::EditorMenu,
             Screen::EditorMenu => Screen::Editor,
@@ -385,7 +394,9 @@ pub fn input(
 pub fn match_paused(session: &Session) -> bool {
     match session.screen {
         Screen::Paused | Screen::Dead => true,
-        Screen::Settings | Screen::Controls => session.settings_from == Screen::Paused,
+        Screen::Settings | Screen::Controls | Screen::TouchEdit => {
+            session.settings_from == Screen::Paused
+        }
         Screen::Maps => session.maps_from == Screen::Paused,
         _ => false,
     }

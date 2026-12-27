@@ -2,10 +2,12 @@
 //! colours). Your team is always "ally" and the other is "enemy":
 //! - Standard: blue and red;
 //! - Red-green safe (protanopia, deuteranopia): blue and orange;
-//! - Blue-yellow safe (tritanopia): teal and crimson.
+//! - Blue-yellow safe (tritanopia): teal and crimson;
+//! - Bright and dark (seeing no colours): deep blue and pale yellow.
 //!
 //! The mode recolours soldiers' team stripes, name tags, the scoreboard, the
-//! minimap, flags, dog tags and shot tracers.
+//! minimap, flags, dog tags and shot tracers. All but the standard one also
+//! put a mark before names, so nothing depends on colour alone.
 use crate::{game::Settings, score};
 use bevy::prelude::*;
 
@@ -15,18 +17,21 @@ pub enum ColourMode {
     Standard,
     RedGreen,
     BlueYellow,
+    Contrast,
 }
 impl ColourMode {
-    pub const ALL: [ColourMode; 3] = [
+    pub const ALL: [ColourMode; 4] = [
         ColourMode::Standard,
         ColourMode::RedGreen,
         ColourMode::BlueYellow,
+        ColourMode::Contrast,
     ];
     pub fn name(self) -> &'static str {
         match self {
             ColourMode::Standard => "STANDARD",
             ColourMode::RedGreen => "RED-GREEN SAFE",
             ColourMode::BlueYellow => "BLUE-YELLOW SAFE",
+            ColourMode::Contrast => "BRIGHT AND DARK",
         }
     }
     /// Short name used in the save file.
@@ -35,6 +40,7 @@ impl ColourMode {
             ColourMode::Standard => "standard",
             ColourMode::RedGreen => "red-green",
             ColourMode::BlueYellow => "blue-yellow",
+            ColourMode::Contrast => "contrast",
         }
     }
     pub fn from_key(key: &str) -> Option<Self> {
@@ -51,6 +57,8 @@ impl ColourMode {
             (ColourMode::RedGreen, false) => (0.95, 0.58, 0.02),
             (ColourMode::BlueYellow, true) => (0.0, 0.68, 0.62),
             (ColourMode::BlueYellow, false) => (0.88, 0.12, 0.36),
+            (ColourMode::Contrast, true) => (0.05, 0.16, 0.6),
+            (ColourMode::Contrast, false) => (1., 0.95, 0.55),
         }
     }
     /// Team score block fills on the HUD (your team `ally`).
@@ -62,6 +70,8 @@ impl ColourMode {
             (ColourMode::RedGreen, false) => Color::srgb(1., 0.62, 0.1),
             (ColourMode::BlueYellow, true) => Color::srgb(0., 0.74, 0.68),
             (ColourMode::BlueYellow, false) => Color::srgb(0.9, 0.16, 0.4),
+            (ColourMode::Contrast, true) => Color::srgb(0.42, 0.5, 0.85),
+            (ColourMode::Contrast, false) => Color::srgb(0.95, 0.9, 0.5),
         }
     }
     /// The lighter tint for text and the minimap.
@@ -73,6 +83,28 @@ impl ColourMode {
             (ColourMode::RedGreen, false) => Color::srgb(1., 0.72, 0.18),
             (ColourMode::BlueYellow, true) => Color::srgb(0.3, 0.95, 0.85),
             (ColourMode::BlueYellow, false) => Color::srgb(1., 0.4, 0.58),
+            (ColourMode::Contrast, true) => Color::srgb(0.5, 0.6, 0.9),
+            (ColourMode::Contrast, false) => Color::srgb(1., 0.97, 0.7),
+        }
+    }
+    /// What stands before a name: a dot for your team, a diamond for the
+    /// others. The standard colours do without.
+    pub fn mark(self, ally: bool) -> &'static str {
+        match (self, ally) {
+            (ColourMode::Standard, _) => "",
+            (_, true) => "\u{25CF} ",
+            (_, false) => "\u{25C6} ",
+        }
+    }
+    /// The health bar, with plenty and with little `low` left.
+    pub fn health(self, low: bool) -> Color {
+        match (self, low) {
+            (ColourMode::Standard | ColourMode::BlueYellow, false) => crate::theme::HEALTH,
+            (ColourMode::Standard | ColourMode::BlueYellow, true) => crate::theme::DANGER,
+            (ColourMode::RedGreen, false) => Color::srgb(0.3, 0.65, 1.),
+            (ColourMode::RedGreen, true) => Color::srgb(1., 0.62, 0.1),
+            (ColourMode::Contrast, false) => Color::srgb(0.5, 0.62, 0.78),
+            (ColourMode::Contrast, true) => Color::srgb(1., 0.55, 0.1),
         }
     }
 }
@@ -147,10 +179,18 @@ mod tests {
             let (a, e) = (mode.team(score::BLUE), mode.team(score::RED));
             let gap = (a.0 - e.0).abs() + (a.1 - e.1).abs() + (a.2 - e.2).abs();
             assert!(gap > 0.8, "{mode:?} teams too alike");
+            // Marks tell them apart too, but for the standard colours.
+            assert_eq!(
+                mode.mark(true) == mode.mark(false),
+                mode == ColourMode::Standard
+            );
         }
         assert_eq!(
-            crate::ui::step(&ColourMode::ALL, ColourMode::BlueYellow, true),
+            crate::ui::step(&ColourMode::ALL, ColourMode::Contrast, true),
             ColourMode::Standard
         );
+        // Without any colour, one is much brighter than the other.
+        let bright = |ally| ColourMode::Contrast.text(ally).to_linear().luminance();
+        assert!(bright(false) > bright(true) * 2.);
     }
 }

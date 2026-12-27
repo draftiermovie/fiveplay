@@ -53,11 +53,25 @@ pub fn setup(mut fonts: ResMut<Assets<Font>>) {
     let _ = fonts.insert(AssetId::default(), Font::from_bytes(MONO.to_vec()));
 }
 
+/// Text sizes offered in Settings, in percent.
+pub const TEXT_SIZES: [u32; 3] = [100, 120, 140];
+/// Text up to this size grows with the text size setting; headings and the
+/// big numbers are easy to read already.
+const SMALL: f32 = 16.;
+/// `size` (interface px), grown by the text size setting
+/// (`graphics::fit_ui` sets how much one rem is).
+pub fn text_size(size: f32) -> FontSize {
+    if size <= SMALL {
+        FontSize::Rem(size / bevy::text::DEFAULT_REM_SIZE_PX)
+    } else {
+        FontSize::Px(size)
+    }
+}
 /// JetBrains Mono at `size` and `weight` (500 medium, 700 bold, 800 extra
 /// bold).
 pub fn mono(size: f32, weight: u16) -> TextFont {
     TextFont {
-        font_size: size.into(),
+        font_size: text_size(size),
         weight: FontWeight(weight),
         ..default()
     }

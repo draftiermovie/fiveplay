@@ -208,7 +208,7 @@ fn main() {
         // Two chained groups (a single tuple is capped at 20 systems), run in order.
         (
             (
-                (lang::follow, gamepad::read, touch::read).chain(),
+                (lang::follow, gamepad::read, touch::read, touch::edit).chain(),
                 models::resolve,
                 (world::switch_map, weather::change).chain(),
                 ai::build_nav,

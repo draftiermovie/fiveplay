@@ -102,7 +102,7 @@ pub fn update(
     let alive = match session.screen {
         Screen::Playing => player.health > 0.,
         // The match goes on behind these online; offline it is paused.
-        Screen::Paused | Screen::Settings | Screen::Controls => net.active(),
+        Screen::Paused | Screen::Settings | Screen::Controls | Screen::TouchEdit => net.active(),
         _ => false,
     };
     if !alive {
